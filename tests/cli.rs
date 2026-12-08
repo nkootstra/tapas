@@ -1501,3 +1501,34 @@ fn commands_that_cannot_start_exit_like_a_shell() {
     }
     let _ = fs::remove_dir_all(home);
 }
+
+#[test]
+fn raw_mode_shows_a_prompt_without_a_newline_before_the_command_exits() {
+    use std::io::Read;
+    use std::time::{Duration, Instant};
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_tapas"))
+        .args(["--raw", "sh", "-c", "printf 'Continue? '; sleep 3"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn tapas");
+    let mut stdout = child.stdout.take().expect("stdout pipe");
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buffer = [0_u8; 64];
+        let read = stdout.read(&mut buffer).unwrap_or(0);
+        let _ = sender.send((buffer[..read].to_vec(), Instant::now()));
+    });
+    let started = Instant::now();
+    let (prompt, seen_at) = receiver
+        .recv_timeout(Duration::from_secs(10))
+        .expect("tapas output");
+    child.wait().expect("wait for tapas");
+    assert_eq!(prompt, b"Continue? ");
+    assert!(
+        seen_at.duration_since(started) < Duration::from_secs(2),
+        "the prompt was held until the command exited"
+    );
+}
