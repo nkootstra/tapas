@@ -258,6 +258,9 @@ struct StreamSide {
     line: Vec<u8>,
     processor: Processor,
     raw_passthrough: bool,
+    // An idle flush already showed the start of the current line, so its
+    // remaining bytes pass through untouched up to the next newline.
+    continuing_raw_line: bool,
     compacted: bool,
 }
 
@@ -284,6 +287,7 @@ impl StreamSide {
             line: Vec::new(),
             processor,
             raw_passthrough,
+            continuing_raw_line: false,
             compacted: false,
         }
     }
@@ -294,6 +298,14 @@ impl StreamSide {
         }
 
         let mut cursor = 0usize;
+        if self.continuing_raw_line {
+            let Some(newline) = bytes.iter().position(|byte| *byte == b'\n') else {
+                return writer.write_all(bytes);
+            };
+            writer.write_all(&bytes[..=newline])?;
+            self.continuing_raw_line = false;
+            cursor = newline + 1;
+        }
         while cursor < bytes.len() {
             let newline = bytes[cursor..]
                 .iter()
@@ -335,7 +347,13 @@ impl StreamSide {
     }
 
     fn idle_flush(&mut self, writer: &mut dyn Write) -> io::Result<()> {
-        self.processor.idle_flush(writer)
+        self.processor.idle_flush(writer)?;
+        if !self.raw_passthrough && !self.line.is_empty() {
+            writer.write_all(&self.line)?;
+            self.line.clear();
+            self.continuing_raw_line = true;
+        }
+        Ok(())
     }
 
     fn tick(&mut self, writer: &mut dyn Write, now: Instant) -> io::Result<()> {
@@ -621,5 +639,26 @@ mod tests {
             side.compacted,
             "idle-flushed transitions count as compaction"
         );
+    }
+
+    #[test]
+    fn idle_flush_shows_a_pending_prompt_and_keeps_its_answer_on_the_same_line() {
+        // Watch modes prompt without a trailing newline; holding the partial
+        // line until the next newline would hide the prompt while it waits.
+        let mut side = StreamSide::new(StreamKind::Jest);
+        let mut output = Vec::new();
+        side.feed(b"pattern \xe2\x80\xba ", &mut output).unwrap();
+        side.idle_flush(&mut output).unwrap();
+        assert_eq!(output, "pattern \u{203a} ".as_bytes());
+
+        side.feed(b"app\nPASS src/app.test.ts\n", &mut output)
+            .unwrap();
+        side.finish(&mut output).unwrap();
+        let text = String::from_utf8(output).unwrap();
+        assert!(
+            text.starts_with("pattern \u{203a} app\n"),
+            "the rest of the prompt line continues it verbatim: {text:?}"
+        );
+        assert!(text.contains("PASS src/app.test.ts"), "{text:?}");
     }
 }
