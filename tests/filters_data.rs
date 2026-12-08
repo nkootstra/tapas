@@ -216,6 +216,10 @@ fn json_falls_open_for_multiple_roots_malformed_input_and_stderr() {
     let cases: &[StreamsCase<'_>] = &[
         (&[b"aws"], b"{\"a\":1}\n{\"b\":2}\n", b""),
         (&[b"pup"], b"{\"a\":\"oops}\n", b""),
+        // Bracket-balanced text that is not JSON keeps its spaces.
+        (&[b"pup"], b"[hello world]\n", b""),
+        (&[b"pup"], b"[1 2]\n", b""),
+        (&[b"acli", b"--json"], b"{note: some text}\n", b""),
         (
             &[b"gh", b"issue", b"list", b"--json", b"number"],
             b"{\n \"a\": 1\n}\n",
