@@ -47,6 +47,15 @@ fn scan_jest(input: &[u8], output: &mut Vec<u8>) {
         {
             continue;
         }
+        if is_stack_location(line) {
+            // Frames inside dependencies and Node internals rarely help;
+            // the test's own file:line is what the agent needs.
+            if !is_dependency_frame(line) {
+                in_error_context = true;
+                append_line(output, line);
+            }
+            continue;
+        }
         if should_keep_jest(line) {
             in_error_context = true;
             append_line(output, line);
@@ -65,7 +74,6 @@ fn should_keep_jest(line: &[u8]) -> bool {
         b"Received:",
         b"expect(",
         b"Error:",
-        b"    at ",
         b"Test Suites:",
         b"Tests:",
         b"Test Files",
@@ -73,12 +81,22 @@ fn should_keep_jest(line: &[u8]) -> bool {
         "✕ ".as_bytes(),
         b" failed",
         b"Failed",
-        b"    > ",
         b">   ",
         b"E   ",
     ]
     .iter()
     .any(|needle| find_subslice(line, needle).is_some())
+}
+
+/// A stack frame (`at fn (file:line:col)`) or vitest's `❯ file:line:col`
+/// marker. Lines are trimmed before this check, so indentation is gone.
+fn is_stack_location(line: &[u8]) -> bool {
+    line.starts_with(b"at ") || line.starts_with("\u{276f} ".as_bytes())
+}
+
+fn is_dependency_frame(line: &[u8]) -> bool {
+    find_subslice(line, b"node_modules/").is_some()
+        || find_subslice(line, b"node:internal").is_some()
 }
 
 fn has_jest_failure(input: &[u8]) -> bool {

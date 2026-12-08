@@ -42,11 +42,14 @@ fn jest_pipe_filter_matches_the_pinned_oracle() {
         "|            ^\n",
         "15 |   });\n",
         "16 | });\n",
+        "at Object.<anonymous> (src/components/Button.test.tsx:14:12)\n",
         "FAIL  src/api/client.test.ts\n",
         "client\n",
         "✗ handles 401 (88 ms)\n",
         "● client › handles 401\n",
         "Error: Network timeout after 5000ms\n",
+        "at fetchJson (src/api/client.ts:42:11)\n",
+        "at async handleLogin (src/api/client.ts:58:3)\n",
         "Test Suites: 2 failed, 3 passed, 5 total\n",
         "Tests:       2 failed, 15 passed, 17 total\n",
     );
@@ -54,6 +57,39 @@ fn jest_pipe_filter_matches_the_pinned_oracle() {
     assert_eq!(
         test_tools::apply_matched(&input).unwrap(),
         FilterOutput::new(expected.as_bytes().to_vec(), EvidenceClass::FactComplete)
+    );
+}
+
+#[test]
+fn jest_and_vitest_keep_failure_locations_but_not_dependency_frames() {
+    let input = concat!(
+        " FAIL  src/a.test.ts > math > adds\n",
+        "AssertionError: expected 1 to be 2 // Object.is equality\n",
+        "\n",
+        " \u{276f} src/a.test.ts:4:13\n",
+        "\n",
+        "  \u{25cf} other\n",
+        "\n",
+        "    Error: boom\n",
+        "\n",
+        "      at run (src/other.ts:9:2)\n",
+        "      at Object.<anonymous> (node_modules/jest-circus/build/utils.js:298:28)\n",
+        "      at node:internal/process/task_queues:95:5\n",
+        "\n",
+        "Tests:       2 failed, 1 passed, 3 total\n",
+    );
+    let output = test_tools::apply_matched(input.as_bytes()).unwrap();
+    assert_eq!(
+        String::from_utf8(output.bytes).unwrap(),
+        concat!(
+            "FAIL  src/a.test.ts > math > adds\n",
+            "AssertionError: expected 1 to be 2 // Object.is equality\n",
+            "\u{276f} src/a.test.ts:4:13\n",
+            "\u{25cf} other\n",
+            "Error: boom\n",
+            "at run (src/other.ts:9:2)\n",
+            "Tests:       2 failed, 1 passed, 3 total\n",
+        )
     );
 }
 
