@@ -199,8 +199,15 @@ pub const PIPE_DETECTORS: &[&str] = &[
     "CurlCompactPipe",
     "GenericCompactPipe",
 ];
-pub const TRANSPARENT_RUNNERS: &[&str] =
-    &["bunx", "npx", "pnpm exec", "poetry run", "uv run", "uvx"];
+pub const TRANSPARENT_RUNNERS: &[&str] = &[
+    "bunx",
+    "npx",
+    "pnpm exec",
+    "poetry run",
+    "python -m",
+    "uv run",
+    "uvx",
+];
 pub const COMPACT_ROUTES: &[&str] = &[
     "pip/pip3:pip_table",
     "uv:uv_project",

@@ -173,7 +173,8 @@ written so a failed `cd` still stops the command. Any other chain, pipeline, or
 
 Claude and OpenCode can recognize supported commands through as many as four
 declared transparent runner layers (for example `npx`, `pnpm exec`, `uv run`,
-or `uvx`). Ambiguous chains and a fifth runner layer are left unchanged.
+`uvx`, or `python -m` for supported tools such as `pytest`, `ruff` and `mypy`).
+Ambiguous chains and a fifth runner layer are left unchanged.
 Codex keeps its narrower read-only allowlist.
 
 The OpenCode integration installs a dependency-free plugin at `${XDG_CONFIG_HOME:-$HOME/.config}/opencode/plugins/tapas.js`. The plugin invokes the absolute Tapas executable without a shell, changes only eligible Bash command text, preserves every other tool argument, and fails open to the original command if evaluation fails. OpenCode V1 and V2 both discover this one directory, so a single `tapas --setup opencode` covers both. The default export carries both entrypoints: `server()` for V1's `tool.execute.before` hook and `id`/`setup(ctx)` for V2's `ctx.tool.hook("execute.before", ...)`, sharing one rewrite core. `opencode` (V1) and `opencode2` (V2) load it independently. The V2 plugin API is beta, so the V2 entrypoint targets the current beta contract and may need to track it.
