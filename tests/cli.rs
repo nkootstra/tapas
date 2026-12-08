@@ -247,7 +247,15 @@ fn filters_report_the_canonical_commands_and_runners() {
             "missing {command:?} in {filters:?}"
         );
     }
-    for runner in ["bunx", "npx", "pnpm exec", "poetry run", "uv run", "uvx"] {
+    for runner in [
+        "bunx",
+        "npx",
+        "pnpm exec",
+        "poetry run",
+        "python -m",
+        "uv run",
+        "uvx",
+    ] {
         assert!(
             filters.contains(runner),
             "missing {runner:?} in {filters:?}"
@@ -484,6 +492,58 @@ fn rewrite_leaves_unsupported_and_already_wrapped_commands_unwrapped() {
     assert!(wrapped.status.success());
     assert_eq!(wrapped.stdout, b"/opt/tapas git status\n");
     assert!(wrapped.stderr.is_empty());
+}
+
+#[test]
+fn python_dash_m_is_a_transparent_runner_only_for_supported_tools() {
+    for command in [
+        "python -m pytest -x",
+        "python3 -m pytest",
+        "python3.12 -m ruff check .",
+        "python -m mypy src",
+        "python -m pip install requests",
+    ] {
+        let words = command.split(' ').collect::<Vec<_>>();
+        let mut args = vec!["--rewrite"];
+        args.extend(&words);
+        let output = tapas(&args);
+        assert_eq!(output.stdout, format!("tapas {command}\n").as_bytes());
+
+        for target in ["claude", "opencode"] {
+            let input = format!(r#"{{"tool_input":{{"command":{command:?}}}}}"#);
+            let hook = tapas_with_stdin(&["--hook-eval", target], input.as_bytes(), &[]);
+            let stdout = String::from_utf8(hook.stdout).expect("UTF-8 hook output");
+            assert!(stdout.contains(command), "{target}: {command}");
+            assert_eq!(stdout.matches(env!("CARGO_BIN_EXE_tapas")).count(), 1);
+        }
+    }
+
+    // Unsupported modules, Python options before `-m`, a missing or option-like
+    // module, and look-alike interpreter names are never wrapped.
+    for command in [
+        "python -m http.server",
+        "python -m venv .venv",
+        "python -u -m pytest",
+        "python script.py",
+        "python -m",
+        "python -m -x pytest",
+        "python3.x -m pytest",
+        "python3.12.1 -m pytest",
+        "pythonw -m pytest",
+    ] {
+        let words = command.split(' ').collect::<Vec<_>>();
+        let mut args = vec!["--rewrite"];
+        args.extend(&words);
+        assert!(!tapas(&args).stdout.starts_with(b"tapas "), "{command}");
+    }
+
+    let codex = tapas_with_stdin(
+        &["--hook-eval", "codex"],
+        br#"{"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"/tmp","tool_input":{"command":"python -m pytest"}}"#,
+        &[],
+    );
+    assert!(codex.status.success());
+    assert!(codex.stdout.is_empty());
 }
 
 #[test]

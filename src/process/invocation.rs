@@ -97,6 +97,8 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
     let command = basename(&argv[0]);
     let inner = if command == b"uv" && equals_at(argv, 1, b"run") {
         unwrap_direct(argv, 2, UV_VALUE, UV_BOOLEAN, &[])
+    } else if is_python(command) && equals_at(argv, 1, b"-m") {
+        python_module(argv)
     } else if command == b"uvx" {
         unwrap_direct(argv, 1, UVX_VALUE, UV_BOOLEAN, &[])
     } else if command == b"poetry" {
@@ -149,6 +151,23 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
         return RunnerStep::NotRunner;
     };
     inner.map_or(RunnerStep::Ambiguous, RunnerStep::Unwrapped)
+}
+
+// `python -m <module> ...` runs `<module>` as the tool. Python options before
+// `-m` are not recognised, so such forms stay ambiguous-free and unwrapped.
+fn python_module(argv: &[OsString]) -> Option<&[OsString]> {
+    let module = bytes(argv.get(2)?);
+    (!module.is_empty() && !module.starts_with(b"-")).then_some(&argv[2..])
+}
+
+fn is_python(command: &[u8]) -> bool {
+    command == b"python"
+        || command.strip_prefix(b"python3").is_some_and(|minor| {
+            minor.is_empty()
+                || minor
+                    .strip_prefix(b".")
+                    .is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit))
+        })
 }
 
 pub fn classify_stream(argv: &[OsString]) -> StreamDecision {
