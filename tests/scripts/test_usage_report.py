@@ -29,6 +29,24 @@ class UsageReportTests(unittest.TestCase):
             [("git", ["diff"])],
         )
 
+    def test_normalization_handles_continuations_groups_and_unknown_programs(self) -> None:
+        cases = {
+            "cd x && \\\ngrep foo": [("grep", ["foo"])],
+            "grep \\\n  -n foo": [("grep", ["-n", "foo"])],
+            "(cd web && bun test)": [("bun", ["test"])],
+            "{ cd web; bun test; }": [("bun", ["test"])],
+            "echo 'a \\\nb' && ls": [("echo", ["a \\\nb"]), ("ls", [])],
+            "git log $(git merge-base HEAD main)..HEAD": [
+                ("git", ["log", "$(git", "merge-base", "HEAD", "main)..HEAD"])
+            ],
+            "$B run && ls": [("ls", [])],
+        }
+        for command, expected in cases.items():
+            self.assertEqual(usage_report.normalize_invocation(command), expected, command)
+        # A function definition introduces names the report cannot resolve.
+        self.assertIsNone(usage_report.normalize_invocation("f(){ echo; }; f"))
+        self.assertIsNone(usage_report.normalize_invocation("f() { echo; }; f"))
+
     def test_normalization_reads_compound_commands_without_splitting_quoted_text(self) -> None:
         self.assertEqual(
             usage_report.normalize_invocation("git status && cargo test"),
