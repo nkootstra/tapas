@@ -9,6 +9,7 @@ pub(super) fn classify_golangci_lint(input: &[u8]) -> Option<RecognizedStream> {
     let mut output = Vec::with_capacity(input.len());
     let mut found_diagnostic = false;
     let mut in_diagnostic = false;
+    let mut in_summary = false;
     for raw in input.split(|byte| *byte == b'\n') {
         let clean = strip_ansi_csi(raw);
         let line = clean.trim_ascii_end();
@@ -16,13 +17,27 @@ pub(super) fn classify_golangci_lint(input: &[u8]) -> Option<RecognizedStream> {
             append_line(&mut output, line);
             found_diagnostic = true;
             in_diagnostic = true;
-        } else if in_diagnostic && clean.first().is_some_and(u8::is_ascii_whitespace) {
-            append_line(&mut output, line);
+            in_summary = false;
         } else if is_summary(line) {
             append_line(&mut output, line);
             in_diagnostic = false;
-        } else if !line.is_empty() {
+            in_summary = true;
+        } else if line.is_empty() {
             in_diagnostic = false;
+        } else if in_summary && line.starts_with(b"* ") {
+            append_line(&mut output, line);
+        } else if is_warning_or_error(line) {
+            append_line(&mut output, line);
+            in_diagnostic = false;
+        } else if is_info(line) {
+            in_diagnostic = false;
+        } else if in_diagnostic {
+            // The source line and caret printed under a diagnostic.
+            append_line(&mut output, line);
+        } else {
+            // Unknown output may carry facts the agent needs; leave the
+            // stream as golangci-lint printed it.
+            return None;
         }
     }
 
@@ -44,6 +59,23 @@ fn is_diagnostic(line: &[u8]) -> bool {
                     .iter()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
         })
+}
+
+fn is_warning_or_error(line: &[u8]) -> bool {
+    [
+        b"level=warning".as_slice(),
+        b"level=error",
+        b"WARN ",
+        b"ERRO ",
+    ]
+    .iter()
+    .any(|prefix| line.starts_with(prefix))
+}
+
+fn is_info(line: &[u8]) -> bool {
+    [b"level=info".as_slice(), b"level=debug", b"INFO ", b"DEBU "]
+        .iter()
+        .any(|prefix| line.starts_with(prefix))
 }
 
 fn is_summary(line: &[u8]) -> bool {

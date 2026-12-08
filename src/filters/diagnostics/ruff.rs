@@ -21,7 +21,7 @@ pub(super) fn classify_ruff(input: &[u8]) -> Option<RecognizedStream> {
         })
         .collect();
     if has_full_diagnostic(&lines) {
-        return Some(RecognizedStream::Diagnostics(compact_full(&lines)));
+        return compact_full(&lines).map(RecognizedStream::Diagnostics);
     }
 
     compact_concise(&lines)
@@ -37,21 +37,23 @@ fn has_full_diagnostic(lines: &[Cow<'_, [u8]>]) -> bool {
     })
 }
 
-fn compact_full(lines: &[Cow<'_, [u8]>]) -> Vec<u8> {
+fn compact_full(lines: &[Cow<'_, [u8]>]) -> Option<Vec<u8>> {
     let mut output = Vec::new();
     let mut in_diagnostic = false;
     for line in lines {
         if is_rule_header(line.as_ref()) {
             in_diagnostic = true;
             append_line(&mut output, line);
-        } else if is_summary(line.as_ref()) {
+        } else if is_summary(line.as_ref()) || is_message(line.as_ref()) {
             append_line(&mut output, line);
             in_diagnostic = false;
         } else if in_diagnostic {
             append_line(&mut output, line);
+        } else if !line.is_empty() {
+            return None;
         }
     }
-    output
+    Some(output)
 }
 
 fn compact_concise(lines: &[Cow<'_, [u8]>]) -> Option<RecognizedStream> {
@@ -76,13 +78,15 @@ fn compact_concise(lines: &[Cow<'_, [u8]>]) -> Option<RecognizedStream> {
             in_diagnostic = true;
         } else if in_diagnostic && line.first().is_some_and(u8::is_ascii_whitespace) {
             append_line(&mut output, line);
-        } else if is_summary(line) {
+        } else if is_summary(line) || is_message(line) {
             append_line(&mut output, line);
             found_clean_summary |= line.starts_with(b"All checks passed");
             current_path.clear();
             in_diagnostic = false;
         } else if !line.is_empty() {
-            in_diagnostic = false;
+            // Unknown output may carry facts the agent needs; leave the
+            // stream as Ruff printed it.
+            return None;
         }
     }
 
@@ -135,9 +139,17 @@ fn parse_location(line: &[u8]) -> Option<()> {
     (previous > 0 && line[previous + 1..last].iter().all(u8::is_ascii_digit)).then_some(())
 }
 
+/// Ruff's own warnings and errors, such as incompatible rules or a
+/// configuration it could not read.
+fn is_message(line: &[u8]) -> bool {
+    line.starts_with(b"warning: ") || line.starts_with(b"error: ")
+}
+
 fn is_summary(line: &[u8]) -> bool {
     line.starts_with(b"All checks passed")
         || line.starts_with(b"Found ")
+        || line.starts_with(b"[*] ")
+        || line.starts_with(b"No fixes available")
         || line.ends_with(b"would be reformatted")
         || line.ends_with(b"left unchanged")
         || find_subslice(line, b" files would be reformatted").is_some()

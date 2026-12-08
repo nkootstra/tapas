@@ -556,3 +556,87 @@ fn failing_lint_without_diagnostics_is_not_reported_as_ok() {
         b"Checked 3 files. No error or warning found.\n"
     );
 }
+
+fn lint_stdout(argv: &[&[u8]], stdout: &str) -> (String, EvidenceClass) {
+    let output =
+        diagnostics::dispatch_streams_argv(argv, stdout.as_bytes(), b"", 1, false).unwrap();
+    (String::from_utf8(output.stdout).unwrap(), output.evidence)
+}
+
+#[test]
+fn ruff_keeps_its_warnings_and_fix_hint_with_merged_streams() {
+    let (stdout, _) = lint_stdout(
+        &[b"ruff", b"check", b"."],
+        concat!(
+            "warning: `incorrect-blank-line-before-class` (D203) and `no-blank-line-before-class` (D211) are incompatible. Ignoring `incorrect-blank-line-before-class`.\n",
+            "src/app.py:1:8: F401 [*] `os` imported but unused\n",
+            "Found 1 error.\n",
+            "[*] 1 fixable with the `--fix` option.\n",
+        ),
+    );
+
+    assert_eq!(
+        stdout,
+        concat!(
+            "warning: `incorrect-blank-line-before-class` (D203) and `no-blank-line-before-class` (D211) are incompatible. Ignoring `incorrect-blank-line-before-class`.\n",
+            "src/app.py\n",
+            "  1:8 F401 [*] `os` imported but unused\n",
+            "Found 1 error.\n",
+            "[*] 1 fixable with the `--fix` option.\n",
+        )
+    );
+}
+
+#[test]
+fn ruff_and_golangci_lint_pass_unknown_lines_through_unchanged() {
+    let ruff = concat!(
+        "src/app.py:1:8: F401 `os` imported but unused\n",
+        "Something ruff printed that tapas does not know\n",
+        "Found 1 error.\n",
+    );
+    let golangci = concat!(
+        "pkg/a.go:12:4: shadow: declaration of \"err\" shadows declaration (govet)\n",
+        "\n",
+        "Something golangci-lint printed that tapas does not know\n",
+        "1 issues:\n",
+    );
+
+    for (argv, input) in [
+        (&[b"ruff".as_slice(), b"check", b"."][..], ruff),
+        (&[b"golangci-lint".as_slice(), b"run"][..], golangci),
+    ] {
+        let (stdout, evidence) = lint_stdout(argv, input);
+        assert_eq!(stdout, input, "{argv:?}");
+        assert_eq!(evidence, EvidenceClass::ByteExact, "{argv:?}");
+    }
+}
+
+#[test]
+fn golangci_lint_keeps_warnings_unindented_context_and_linter_counts() {
+    let (stdout, _) = lint_stdout(
+        &[b"golangci-lint", b"run"],
+        concat!(
+            "level=info msg=\"starting linters\"\n",
+            "level=warning msg=\"[runner] Can't run linter unused: buildir: failed to load package\"\n",
+            "WARN [config_reader] The configuration option `run.skip-dirs` is deprecated\n",
+            "main.go:3:6: func `unusedHelper` is unused (unused)\n",
+            "func unusedHelper() {}\n",
+            "     ^\n",
+            "1 issues:\n",
+            "* unused: 1\n",
+        ),
+    );
+
+    assert_eq!(
+        stdout,
+        concat!(
+            "level=warning msg=\"[runner] Can't run linter unused: buildir: failed to load package\"\n",
+            "WARN [config_reader] The configuration option `run.skip-dirs` is deprecated\n",
+            "main.go:3:6: func `unusedHelper` is unused (unused)\n",
+            "func unusedHelper() {}\n",
+            "     ^\n",
+            "1 issues:\n",
+            "* unused: 1\n",
+        )
+    );
+}
