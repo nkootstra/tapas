@@ -235,6 +235,8 @@ impl<'a> DrainState<'a> {
             self.mode = DrainMode::Overflowed;
             self.raw_stdout.write_all(&self.stdout)?;
             self.raw_stderr.write_all(&self.stderr)?;
+            self.raw_stdout.flush()?;
+            self.raw_stderr.flush()?;
             // Release the drained capacity; the buffers are no longer used.
             self.stdout = Vec::new();
             self.stderr = Vec::new();
@@ -242,11 +244,15 @@ impl<'a> DrainState<'a> {
         Ok(())
     }
 
+    // Streamed output must reach the caller as it arrives: a prompt without a
+    // trailing newline would otherwise wait in a line buffer until exit.
     fn write_raw(&mut self, stream: Stream, chunk: &[u8]) -> io::Result<()> {
-        match stream {
-            Stream::Stdout => self.raw_stdout.write_all(chunk),
-            Stream::Stderr => self.raw_stderr.write_all(chunk),
-        }
+        let writer = match stream {
+            Stream::Stdout => &mut *self.raw_stdout,
+            Stream::Stderr => &mut *self.raw_stderr,
+        };
+        writer.write_all(chunk)?;
+        writer.flush()
     }
 
     fn finish(self, exit_code: i32, outcome: CommandOutcome, incomplete: bool) -> CapturedOutput {
