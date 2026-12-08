@@ -532,3 +532,27 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         .windows(needle.len())
         .any(|window| window == needle)
 }
+
+#[test]
+fn failing_lint_without_diagnostics_is_not_reported_as_ok() {
+    // A crashed or misconfigured run mentions "error" and "warning" but has
+    // no diagnostic lines; claiming "lint ok" would hide the failure.
+    let crash = "Oops! Something went wrong! :(\nTypeError: plugin error, see warning above\n";
+    for command in [b"eslint".as_slice(), b"biome"] {
+        let output =
+            diagnostics::dispatch_streams_argv(&[command, b"."], b"", crash.as_bytes(), 2, false)
+                .unwrap();
+        assert_eq!(output.evidence, EvidenceClass::ByteExact);
+        assert_eq!(output.stderr, crash.as_bytes());
+    }
+
+    // A clean run still collapses to the short confirmation.
+    let clean = "Checked 3 files. No error or warning found.\n";
+    let output =
+        diagnostics::dispatch_streams_argv(&[b"biome", b"lint"], clean.as_bytes(), b"", 0, false)
+            .unwrap();
+    assert_eq!(
+        output.stdout,
+        b"Checked 3 files. No error or warning found.\n"
+    );
+}

@@ -18,6 +18,14 @@ pub(super) fn compact_lint(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     output
 }
 
+pub(super) fn lint_reports_findings(stdout: &[u8], stderr: &[u8]) -> bool {
+    let mut state = LintState::default();
+    let mut output = Vec::new();
+    scan_lint(stdout, &mut output, &mut state);
+    scan_lint(stderr, &mut output, &mut state);
+    state.emitted
+}
+
 #[derive(Default)]
 struct LintState {
     pending_file: Vec<u8>,

@@ -164,6 +164,9 @@ pub(crate) fn requests_query(argv: &[&[u8]]) -> bool {
                     || long_option(argument, b"--output")
                     || long_option(argument, b"--json")
             })
+        // eslint's short forms: `-f json` / `-fjson` and `-o report.txt`.
+        || command == b"eslint"
+            && (has_option(arguments, b"", b"-f", true) || has_option(arguments, b"", b"-o", true))
         || command == b"dotnet" && arguments.iter().any(|argument| is_dotnet_query(argument))
 }
 
@@ -768,4 +771,24 @@ fn ls_requests_exact(arguments: &[&[u8]]) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::requests_passthrough;
+
+    #[test]
+    fn eslint_format_and_output_options_bypass_compaction() {
+        for argv in [
+            &[b"eslint".as_slice(), b"--format", b"json", b"."][..],
+            &[b"eslint", b"--format=json", b"."],
+            &[b"eslint", b"-f", b"json", b"."],
+            &[b"eslint", b"-fjson", b"."],
+            &[b"eslint", b"-o", b"report.txt", b"."],
+        ] {
+            assert!(requests_passthrough(argv), "{argv:?}");
+        }
+        assert!(!requests_passthrough(&[b"eslint", b"--fix", b"."]));
+        assert!(!requests_passthrough(&[b"eslint", b"."]));
+    }
 }
