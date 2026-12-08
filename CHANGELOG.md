@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.12.1](https://github.com/nkootstra/tapas/compare/v0.12.0...v0.12.1) - 2026-12-08
+
+### Patch changes
+
+- refuse write-capable curl and compose options in auto mode ([#178](https://github.com/nkootstra/tapas/pull/178))
+
 ## [0.12.0](https://github.com/nkootstra/tapas/compare/v0.11.1...v0.12.0) - 2026-12-08
 
 ### Minor changes
