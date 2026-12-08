@@ -111,22 +111,26 @@ fn open_metrics_file(path: &Path) -> io::Result<File> {
 }
 
 fn append_metric_line(path: &Path, line: &str, max_bytes: u64) -> io::Result<()> {
-    let mut file = open_metrics_file(path)?;
-    let mut lock = FileLock::acquire(file.as_raw_fd())?;
-    if file.metadata()?.len() >= max_bytes {
-        // Only the holder of the lock on the file still at `path` rotates it.
-        // A writer that waited on a file another writer already rotated sees a
-        // different inode at `path` and simply moves on to the new file.
-        let open_inode = file.metadata()?.ino();
-        if std::fs::metadata(path).is_ok_and(|current| current.ino() == open_inode) {
+    // Each pass locks the file currently at `path`. A full file is rotated by
+    // whichever writer holds its lock while it is still at `path`; a writer
+    // that waited on a file someone else already rotated moves on. Either way
+    // the size is checked again on the next file, which may have filled up
+    // meanwhile. The pass limit only bounds pathological contention.
+    for _ in 0..8 {
+        let mut file = open_metrics_file(path)?;
+        let lock = FileLock::acquire(file.as_raw_fd())?;
+        let open = file.metadata()?;
+        if open.len() < max_bytes {
+            file.write_all(line.as_bytes())?;
+            drop(lock);
+            return Ok(());
+        }
+        if std::fs::metadata(path).is_ok_and(|current| current.ino() == open.ino()) {
             std::fs::rename(path, rotated_metrics_path(path))?;
         }
         drop(lock);
-        file = open_metrics_file(path)?;
-        lock = FileLock::acquire(file.as_raw_fd())?;
     }
-    file.write_all(line.as_bytes())?;
-    drop(lock);
+    // Metrics are best effort: skipping one line beats breaking the cap.
     Ok(())
 }
 
