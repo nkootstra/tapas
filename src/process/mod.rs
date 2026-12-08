@@ -7,7 +7,7 @@ pub mod invocation;
 mod stream;
 mod unix;
 
-pub(crate) use unix::spawn_with_text_busy_retry;
+pub(crate) use unix::{LaunchError, spawn_with_text_busy_retry};
 
 use crate::filters::{EvidenceClass, StreamFilterDecision, StreamFilterInput};
 use capture::CaptureMode;

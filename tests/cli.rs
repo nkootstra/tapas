@@ -1468,3 +1468,36 @@ fn compaction_metrics_failure_to_open_is_silent() {
     assert!(output.status.success(), "command must still succeed");
     assert!(output.stderr.is_empty(), "no telemetry complaints");
 }
+
+#[test]
+fn commands_that_cannot_start_exit_like_a_shell() {
+    for mode in [&[][..], &["--raw"][..], &["--explain"][..]] {
+        let mut args = mode.to_vec();
+        args.push("tapas-test-no-such-command");
+        let missing = tapas(&args);
+        assert_eq!(missing.status.code(), Some(127), "{args:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&missing.stderr),
+            "tapas: tapas-test-no-such-command: command not found\n",
+            "{args:?}"
+        );
+    }
+
+    let home = temp_home("not-executable");
+    let script = home.join("not-executable.sh");
+    fs::write(&script, "#!/bin/sh\necho hi\n").expect("write script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o644)).expect("chmod script");
+    let script = script.to_str().expect("utf-8 temp path");
+    for mode in [&[][..], &["--raw"][..]] {
+        let mut args = mode.to_vec();
+        args.push(script);
+        let denied = tapas(&args);
+        assert_eq!(denied.status.code(), Some(126), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&denied.stderr).ends_with(": permission denied\n"),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&denied.stderr)
+        );
+    }
+    let _ = fs::remove_dir_all(home);
+}
