@@ -803,6 +803,17 @@ fn claude_hook_in_auto_mode_rewrites_only_read_only_commands() {
         "curl -O https://example.com/file.tgz",
         "curl -X POST https://example.com/api",
         "curl --data payload https://example.com/api",
+        "curl --etag-save etag.txt https://example.com",
+        "curl --hsts hsts.txt https://example.com",
+        "curl --alt-svc cache.txt https://example.com",
+        "curl --stderr errors.txt https://example.com",
+        "curl -Q DELE ftp://example.com/",
+        "curl -sQ DELE ftp://example.com/",
+        "curl --quote DELE ftp://example.com/",
+        "docker compose config -o compose.yml",
+        "docker compose config -qo compose.yml",
+        "docker compose config --output=compose.yml",
+        "docker-compose config --output compose.yml",
         "docker run --rm alpine true",
         "docker exec container ls",
         "find . -delete",
@@ -826,6 +837,9 @@ fn claude_hook_in_auto_mode_rewrites_only_read_only_commands() {
         "curl -sL https://example.com",
         "docker ps",
         "docker logs container",
+        "docker compose config",
+        "docker compose config -q",
+        "curl -sI https://example.com",
     ];
     for command in read_only {
         assert!(!hook("auto", command).is_empty(), "auto: {command}");
