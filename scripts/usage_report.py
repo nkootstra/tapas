@@ -79,6 +79,49 @@ def _is_assignment(word: str) -> bool:
     return bool(re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word))
 
 
+def _join_continuations(command: str) -> str:
+    """Remove backslash-newline line continuations outside single quotes."""
+
+    output: list[str] = []
+    quote: str | None = None
+    index = 0
+    while index < len(command):
+        character = command[index]
+        if quote == "'":
+            if character == "'":
+                quote = None
+        elif character == "\\":
+            following = command[index + 1 : index + 2]
+            if following == "\n":
+                index += 2
+                continue
+            # Keep the escaped character with its backslash for the splitter.
+            output.append(command[index : index + 2])
+            index += 2
+            continue
+        elif character in {"'", '"'} and quote is None:
+            quote = character
+        elif character == quote:
+            quote = None
+        output.append(character)
+        index += 1
+    return "".join(output)
+
+
+_FUNCTION_DEFINITION = re.compile(r"^\s*(?:function\s+)?[A-Za-z_][\w.-]*\s*\(\s*\)")
+
+
+def _strip_grouping(segment: str) -> str:
+    """Drop subshell `( … )` and group `{ … }` delimiters around a segment."""
+
+    segment = segment.strip()
+    while segment.startswith("(") and not segment.startswith("(("):
+        segment = segment[1:].lstrip()
+    while segment.endswith(")") and segment.count(")") > segment.count("("):
+        segment = segment[:-1].rstrip()
+    return segment
+
+
 def _split_shell_commands(command: str) -> list[str] | None:
     """Split shell command chains without splitting quoted command text."""
 
@@ -162,6 +205,12 @@ def _normalize_words(words: list[str]) -> list[tuple[str, list[str]]] | None:
         if _is_assignment(word):
             index += 1
             continue
+        if word in {"{", "}"}:
+            index += 1
+            continue
+        if word.startswith("$"):
+            # The program is a variable or substitution; its name is unknown.
+            return normalized
         name = basename(word)
         if name in SHELL_BUILTINS:
             index += 1
@@ -204,12 +253,17 @@ def _normalize_words(words: list[str]) -> list[tuple[str, list[str]]] | None:
 def normalize_invocation(command: str) -> list[tuple[str, list[str]]] | None:
     """Return effective executables and argv after common wrappers."""
 
+    command = _join_continuations(command)
     segments = _split_shell_commands(command)
     if segments is None:
         return None
 
     normalized: list[tuple[str, list[str]]] = []
     for segment in segments:
+        if _FUNCTION_DEFINITION.match(segment):
+            # Calls to a locally defined function cannot be attributed.
+            return None
+        segment = _strip_grouping(segment)
         try:
             words = shlex.split(segment, posix=True)
         except ValueError:
