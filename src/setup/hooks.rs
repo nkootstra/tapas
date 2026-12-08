@@ -442,12 +442,17 @@ pub(crate) fn shell_words(command: &[u8]) -> Option<Vec<Vec<u8>>> {
                 } else if matches!(byte, b'`' | b'$') {
                     return None;
                 } else if byte == b'\\' {
-                    index += 1;
-                    let escaped = command.get(index).copied()?;
-                    if matches!(escaped, b'\n' | b'\r') {
-                        return None;
+                    // POSIX: inside double quotes a backslash escapes only
+                    // `$`, `` ` ``, `"`, `\` and newline; before any other
+                    // byte it is literal (`"foo\|bar"` keeps its backslash).
+                    match command.get(index + 1).copied()? {
+                        b'\n' | b'\r' => return None,
+                        escaped @ (b'$' | b'`' | b'"' | b'\\') => {
+                            index += 1;
+                            push_word_byte(&words, &mut word, escaped)?;
+                        }
+                        _ => push_word_byte(&words, &mut word, byte)?,
                     }
-                    push_word_byte(&words, &mut word, escaped)?;
                 } else {
                     push_word_byte(&words, &mut word, byte)?;
                 }
@@ -614,7 +619,56 @@ use std::process::{Command, Stdio};
 
 #[cfg(test)]
 mod tests {
-    use super::codex_words_read_only;
+    use super::{codex_words_read_only, shell_join, shell_words};
+
+    fn parsed(command: &str) -> Vec<String> {
+        shell_words(command.as_bytes())
+            .expect("command parses")
+            .into_iter()
+            .map(|word| String::from_utf8(word).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn double_quotes_keep_backslashes_that_do_not_escape() {
+        assert_eq!(
+            parsed(r#"grep "foo\|bar" src"#),
+            ["grep", r"foo\|bar", "src"]
+        );
+        assert_eq!(parsed(r#"rg "\bfoo\b""#), ["rg", r"\bfoo\b"]);
+        assert_eq!(parsed(r#"rg "a\.b""#), ["rg", r"a\.b"]);
+        assert_eq!(parsed(r#"rg "\d+\s""#), ["rg", r"\d+\s"]);
+    }
+
+    #[test]
+    fn double_quotes_consume_posix_escapes() {
+        assert_eq!(parsed(r#"echo "a\"b""#), ["echo", r#"a"b"#]);
+        assert_eq!(parsed(r#"echo "a\\b""#), ["echo", r"a\b"]);
+        assert_eq!(parsed(r#"echo "a\\\|b""#), ["echo", r"a\\|b"]);
+        assert_eq!(parsed(r#"echo "end\\""#), ["echo", r"end\"]);
+    }
+
+    #[test]
+    fn unquoted_and_single_quoted_backslashes_are_unchanged() {
+        assert_eq!(parsed(r"grep foo\|bar"), ["grep", "foo|bar"]);
+        assert_eq!(parsed(r"grep 'foo\|bar'"), ["grep", r"foo\|bar"]);
+    }
+
+    #[test]
+    fn rejoined_words_parse_back_to_the_same_words() {
+        for command in [
+            r#"grep "foo\|bar" src"#,
+            r#"rg "\bfoo\b" -g "*.rs""#,
+            r#"grep -E "a\.b|c\\d" ."#,
+        ] {
+            let words = shell_words(command.as_bytes()).unwrap();
+            assert_eq!(
+                shell_words(&shell_join(&words)).unwrap(),
+                words,
+                "{command}"
+            );
+        }
+    }
 
     fn words(command: &str) -> Vec<Vec<u8>> {
         command

@@ -903,6 +903,19 @@ fn codex_hook_allows_only_the_rewritten_command() {
     let diff_output = String::from_utf8(diff.stdout).expect("UTF-8 hook output");
     assert!(diff_output.contains("'diff' '--no-ext-diff' '--no-textconv' '--stat'"));
 
+    // A backslash in double quotes that escapes nothing is literal in POSIX
+    // shells; the rewrite must keep it or the regex silently changes.
+    let pattern = tapas_with_stdin(
+        &["--hook-eval", "codex"],
+        br#"{"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"/tmp","tool_input":{"command":"git log --grep \"fix\\|bug\" --oneline"}}"#,
+        &[("PATH", "/usr/bin:/bin")],
+    );
+    let pattern_output = String::from_utf8(pattern.stdout).expect("UTF-8 hook output");
+    assert!(
+        pattern_output.contains(r"'--grep' 'fix\\|bug' '--oneline'"),
+        "{pattern_output}"
+    );
+
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("time after epoch")
