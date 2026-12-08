@@ -1,6 +1,8 @@
 pub(crate) fn compact_json(input: &[u8]) -> Option<Vec<u8>> {
     let input = trim_bom_and_space(input);
-    if !is_single_top_level_container(input) {
+    // Bracket balance alone accepts text such as `[hello world]`, whose
+    // spaces are content. Only rewrite input that really is JSON.
+    if !is_single_top_level_container(input) || crate::json::parse(input).is_err() {
         return None;
     }
 
