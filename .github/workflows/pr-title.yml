@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   validate:
@@ -30,4 +31,40 @@ jobs:
           ):
               raise SystemExit("reserved release-intent prefix is malformed")
           # release-title-validator:end
+          PY
+
+      - name: Reject tool attribution in the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_COMMITS: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/commits
+        run: |
+          gh api --paginate "$PR_COMMITS" --jq '.[].commit.message' \
+            > "$RUNNER_TEMP/commit-messages"
+          ATTRIBUTION_FILES="$RUNNER_TEMP/commit-messages" python3 - <<'PY'
+          # attribution-validator:start
+          import os, re
+          tools = r"(?:claude|anthropic|codex|openai|chatgpt|copilot|cursor|gemini|devin|aider|opencode)"
+          attribution = re.compile(
+              rf"^.*(?:co-authored-by:.*\b{tools}\b"
+              rf"|generated (?:with|by) \[?{tools}\b"
+              r"|claude\.ai/code/session"
+              r"|\U0001F916).*$",
+              re.IGNORECASE | re.MULTILINE,
+          )
+          texts = {"pull request description": os.environ.get("PR_BODY", "")}
+          for path in filter(None, os.environ.get("ATTRIBUTION_FILES", "").split(os.pathsep)):
+              with open(path, encoding="utf-8", errors="replace") as handle:
+                  texts[path] = handle.read()
+          found = [
+              f"{name}: {match.group(0).strip()}"
+              for name, text in texts.items()
+              for match in attribution.finditer(text)
+          ]
+          if found:
+              raise SystemExit(
+                  "remove tool or model attribution from pull request descriptions, "
+                  "commit messages, and changelogs:\n" + "\n".join(found)
+              )
+          # attribution-validator:end
           PY

@@ -2,7 +2,7 @@
 
 Tapas reduces the tokens consumed by command-line output before that output reaches a coding agent. It is the maintained Rust successor to the archived [smll](https://github.com/nkootstra/smll) project, and it owns its command catalog and regression corpus directly.
 
-`0.3.0` continues the Tapas version line and intentionally has no `smll` executable alias, `SMLL_` environment aliases, or automatic `~/.smll` migration.
+Tapas intentionally has no `smll` executable alias, `SMLL_` environment aliases, or automatic `~/.smll` migration.
 
 ## Results
 
@@ -32,7 +32,7 @@ Inspect the static command and runner catalogs:
 tapas --filters
 ```
 
-The default catalog includes dedicated coverage for 55 common Git, GitHub,
+The default catalog includes dedicated coverage for common Git, GitHub,
 Graphite, Rust, JavaScript/TypeScript, Python, Go, Ruby, .NET, container,
 Kubernetes, file, cloud, and database workflows, alongside the existing
 package, build, test, Helm, and Docker routes. This includes common
@@ -204,9 +204,9 @@ curl -fsSL https://github.com/nkootstra/tapas/raw/refs/heads/main/install.sh | s
 
 Windows stable binaries are not published yet because the current runtime uses Unix-specific process and filesystem APIs. The PowerShell script currently supports development-build cleanup only.
 
-Use `--version 0.3.0` to install a specific tagged Unix release.
+Use `--version X.Y.Z` to install a specific tagged Unix release.
 
-Stable releases are prepared from pull request titles. Use `major:`, `minor:`, or `patch:` to trigger a release and select its version. An unprefixed pull request does not trigger a release, but it is included under **Other changes** when a later prefixed pull request triggers one. Use `skip:` for changes that should neither trigger nor appear in a release. Release-plz opens or updates a release pull request containing `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md`; GitHub automatically squash-merges it after the required checks pass and then creates a signed tag.
+Stable releases are prepared from pull request titles; the [release automation runbook](docs/github-app-release-automation.md#release-title-policy) defines the policy. Release-plz opens or updates a release pull request containing `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md`; GitHub automatically squash-merges it after the required checks pass and then creates a signed tag.
 
 The signed tag triggers the existing checked-artifact pipeline. It verifies the tag and package version, builds each supported target, and publishes the GitHub Release only after CI succeeds. See [GitHub App release automation](docs/github-app-release-automation.md) for setup, credential rotation, and recovery.
 
@@ -242,17 +242,6 @@ $script = Invoke-RestMethod 'https://github.com/nkootstra/tapas/raw/refs/heads/m
 Use `-InstallDir C:\path\to\bin` when development builds are stored outside the default directory. The script only removes `tapas-pr-*` files and leaves `tapas.exe` untouched.
 
 ## Verification
-
-Run the standard gates:
-
-```sh
-cargo fmt --all -- --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
-TAPAS_REQUIRE_PLUGIN_EXAMPLES=1 cargo test --locked --test plugin_examples
-python3 -m unittest discover --start-directory tests/scripts --pattern 'test_*.py'
-python3 scripts/audit_catalog.py
-```
 
 Run the regression parity harness against a built binary:
 
@@ -336,7 +325,7 @@ The command catalog in `src/catalog.rs` is tapas-owned and audited for internal 
 
 ## Current scope
 
-`0.3.0` covers command, pipe, process, streaming, and user-level integrations for Claude, Codex, and OpenCode (V1 and the V2 beta). Stats, history, discovery, failure tee storage, and other agent integrations are intentionally deferred to later Tapas versions.
+Tapas covers command, pipe, process, streaming, and user-level integrations for Claude, Codex, and OpenCode (V1 and the V2 beta). Stats, history, discovery, failure tee storage, and other agent integrations are intentionally deferred to later Tapas versions.
 
 ## License
 
