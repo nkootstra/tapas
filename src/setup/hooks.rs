@@ -272,10 +272,12 @@ const CLAUDE_AUTO_FORMS: &[&str] = &[
 const CLAUDE_AUTO_REFUSED: &[(&str, &str, &str, &str)] = &[
     (
         "curl",
-        "cdDFKoOTX",
+        "cdDFKoOQTX",
         "AbcCdDeEFHKmoPQrtTuUwxXyYz",
-        "--config --cookie-jar --create-dirs --data --dump-header --form --json --libcurl --output --remote-name --request --trace --upload-file",
+        "--alt-svc --config --cookie-jar --create-dirs --data --dump-header --etag-save --form --hsts --json --libcurl --output --quote --remote-name --request --stderr --trace --upload-file",
     ),
+    ("docker compose config", "o", "o", "--output"),
+    ("docker-compose config", "o", "o", "--output"),
     (
         "gh api",
         "XfF",
