@@ -896,3 +896,107 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         .windows(needle.len())
         .any(|window| window == needle)
 }
+
+fn compact_go_test(stdout: &str) -> String {
+    let output =
+        test_tools::dispatch_streams_argv(&[b"go", b"test"], stdout.as_bytes(), b"", 1, false)
+            .expect("go test output with failures is compacted");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn go_test_keeps_build_errors() {
+    let compacted = compact_go_test(concat!(
+        "# example.com/shop [example.com/shop.test]\n",
+        "./cart_test.go:14:2: undefined: applyDiscount\n",
+        "./cart_test.go:21:9: cannot use \"3\" (untyped string constant) as int value\n",
+        "FAIL\texample.com/shop [build failed]\n",
+        "FAIL\n",
+    ));
+
+    assert_eq!(
+        compacted,
+        concat!(
+            "# example.com/shop [example.com/shop.test]\n",
+            "./cart_test.go:14:2: undefined: applyDiscount\n",
+            "./cart_test.go:21:9: cannot use \"3\" (untyped string constant) as int value\n",
+            "FAIL\texample.com/shop [build failed]\n",
+        )
+    );
+}
+
+#[test]
+fn go_test_keeps_the_panic_and_the_frames_in_project_code() {
+    let compacted = compact_go_test(concat!(
+        "--- FAIL: TestTotal (0.00s)\n",
+        "panic: runtime error: index out of range [5] with length 3 [recovered]\n",
+        "\tpanic: runtime error: index out of range [5] with length 3\n",
+        "\n",
+        "goroutine 18 [running]:\n",
+        "testing.tRunner.func1.2({0x1004c5a40, 0x14000126018})\n",
+        "\t/usr/local/go/src/testing/testing.go:1632 +0x1bc\n",
+        "panic({0x1004c5a40?, 0x14000126018?})\n",
+        "\t/usr/local/go/src/runtime/panic.go:791 +0x124\n",
+        "example.com/shop.total(...)\n",
+        "\t/Users/dev/shop/cart.go:12\n",
+        "example.com/shop.TestTotal(0x1400011e9c0?)\n",
+        "\t/Users/dev/shop/cart_test.go:9 +0x28\n",
+        "testing.tRunner(0x1400011e9c0, 0x1004d2f10)\n",
+        "\t/usr/local/go/src/testing/testing.go:1690 +0xe4\n",
+        "created by testing.(*T).Run in goroutine 1\n",
+        "\t/usr/local/go/src/testing/testing.go:1743 +0x314\n",
+        "exit status 2\n",
+        "FAIL\texample.com/shop\t0.010s\n",
+    ));
+
+    assert_eq!(
+        compacted,
+        concat!(
+            "--- FAIL: TestTotal (0.00s)\n",
+            "panic: runtime error: index out of range [5] with length 3 [recovered]\n",
+            "panic: runtime error: index out of range [5] with length 3\n",
+            "goroutine 18 [running]:\n",
+            "example.com/shop.total(...)\n",
+            "/Users/dev/shop/cart.go:12\n",
+            "example.com/shop.TestTotal(0x1400011e9c0?)\n",
+            "/Users/dev/shop/cart_test.go:9 +0x28\n",
+            "FAIL\texample.com/shop\t0.010s\n",
+        )
+    );
+}
+
+#[test]
+fn go_test_keeps_data_race_reports() {
+    let compacted = compact_go_test(concat!(
+        "==================\n",
+        "WARNING: DATA RACE\n",
+        "Write at 0x00c000014108 by goroutine 8:\n",
+        "  example.com/shop.(*Cart).Add()\n",
+        "      /Users/dev/shop/cart.go:30 +0x44\n",
+        "\n",
+        "Previous read at 0x00c000014108 by goroutine 7:\n",
+        "  example.com/shop.(*Cart).Len()\n",
+        "      /Users/dev/shop/cart.go:35 +0x30\n",
+        "==================\n",
+        "--- FAIL: TestConcurrentAdd (0.00s)\n",
+        "    testing.go:1490: race detected during execution of test\n",
+        "FAIL\n",
+        "FAIL\texample.com/shop\t0.021s\n",
+    ));
+
+    assert_eq!(
+        compacted,
+        concat!(
+            "WARNING: DATA RACE\n",
+            "Write at 0x00c000014108 by goroutine 8:\n",
+            "example.com/shop.(*Cart).Add()\n",
+            "/Users/dev/shop/cart.go:30 +0x44\n",
+            "Previous read at 0x00c000014108 by goroutine 7:\n",
+            "example.com/shop.(*Cart).Len()\n",
+            "/Users/dev/shop/cart.go:35 +0x30\n",
+            "--- FAIL: TestConcurrentAdd (0.00s)\n",
+            "testing.go:1490: race detected during execution of test\n",
+            "FAIL\texample.com/shop\t0.021s\n",
+        )
+    );
+}

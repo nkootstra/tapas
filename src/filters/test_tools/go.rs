@@ -34,13 +34,73 @@ fn has_go_success(input: &[u8]) -> bool {
         || input.starts_with(b"PASS\n")
 }
 
+/// Failure output that Go prints outside the `--- FAIL:` blocks.
+enum Report {
+    None,
+    /// A `panic:` or `fatal error:` and the goroutine stacks after it.
+    Panic {
+        skip_frame_location: bool,
+    },
+    /// A race detector report between two `==================` lines.
+    DataRace,
+}
+
 fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut bool) {
     let mut pending = Vec::new();
     let mut last_fuzz_progress = Vec::new();
+    let mut report = Report::None;
     for raw in input.split(|byte| *byte == b'\n') {
         let stripped = strip_ansi(raw);
         let line = stripped.trim_ascii();
         if line.is_empty() {
+            continue;
+        }
+        match &mut report {
+            Report::DataRace => {
+                if line == RACE_SEPARATOR {
+                    report = Report::None;
+                } else {
+                    append_line(output, line);
+                }
+                continue;
+            }
+            Report::Panic {
+                skip_frame_location,
+            } if !is_package_result(line) => {
+                let is_location = raw.starts_with(b"\t");
+                if is_location && std::mem::take(skip_frame_location) {
+                    continue;
+                }
+                if is_go_internal_frame(line) {
+                    *skip_frame_location = true;
+                } else if !line.starts_with(b"exit status ") {
+                    append_line(output, line);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        if line == RACE_SEPARATOR {
+            continue;
+        }
+        if line == b"WARNING: DATA RACE" {
+            output.append(&mut pending);
+            append_line(output, line);
+            report = Report::DataRace;
+            continue;
+        }
+        let unindented = !raw.starts_with(b" ") && !raw.starts_with(b"\t");
+        if unindented && (line.starts_with(b"panic: ") || line.starts_with(b"fatal error: ")) {
+            output.append(&mut pending);
+            append_line(output, line);
+            report = Report::Panic {
+                skip_frame_location: false,
+            };
+            continue;
+        }
+        if unindented && (line.starts_with(b"# ") || is_go_diagnostic(line)) {
+            output.append(&mut pending);
+            append_line(output, line);
             continue;
         }
         if is_go_benchmark(line) {
@@ -78,12 +138,46 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
             append_line(&mut pending, line);
             continue;
         }
+        report = Report::None;
         output.append(&mut pending);
-        if line.starts_with(b"FAIL\t") || line.starts_with(b"ok\t") || line.starts_with(b"ok  ") {
+        if is_package_result(line) {
             append_line(output, line);
         }
     }
     output.extend_from_slice(&last_fuzz_progress);
+}
+
+const RACE_SEPARATOR: &[u8] = b"==================";
+
+fn is_package_result(line: &[u8]) -> bool {
+    line.starts_with(b"FAIL\t") || line.starts_with(b"ok\t") || line.starts_with(b"ok  ")
+}
+
+/// Stack frames from the Go runtime and the testing package. They appear in
+/// every panic and never point at the code under test.
+fn is_go_internal_frame(line: &[u8]) -> bool {
+    [
+        b"testing.".as_slice(),
+        b"runtime.",
+        b"panic(",
+        b"created by testing.",
+        b"created by runtime.",
+    ]
+    .iter()
+    .any(|prefix| line.starts_with(prefix))
+}
+
+/// A compiler or vet diagnostic such as `./cart_test.go:14:2: undefined: x`.
+fn is_go_diagnostic(line: &[u8]) -> bool {
+    let Some(extension) = find_subslice(line, b".go:") else {
+        return false;
+    };
+    if line[..extension].contains(&b' ') {
+        return false;
+    }
+    let rest = &line[extension + 4..];
+    let digits = rest.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    digits > 0 && rest.get(digits) == Some(&b':')
 }
 
 fn is_go_benchmark(line: &[u8]) -> bool {
