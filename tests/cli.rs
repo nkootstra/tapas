@@ -1532,3 +1532,34 @@ fn raw_mode_shows_a_prompt_without_a_newline_before_the_command_exits() {
         "the prompt was held until the command exited"
     );
 }
+
+#[test]
+fn a_reader_that_stops_early_ends_tapas_quietly_like_sigpipe() {
+    use std::io::{BufRead, BufReader, Read};
+
+    for mode in [&["--raw"][..], &[][..]] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_tapas"))
+            .args(mode)
+            .args(["sh", "-c", "while :; do echo line; done"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn tapas");
+        let mut first = String::new();
+        BufReader::new(child.stdout.take().expect("stdout pipe"))
+            .read_line(&mut first)
+            .expect("first line");
+        assert_eq!(first, "line\n");
+        let mut stderr = String::new();
+        child
+            .stderr
+            .take()
+            .expect("stderr pipe")
+            .read_to_string(&mut stderr)
+            .expect("stderr");
+        let status = child.wait().expect("wait for tapas");
+        assert_eq!(stderr, "", "mode {mode:?}");
+        assert_eq!(status.code(), Some(141), "mode {mode:?}");
+    }
+}

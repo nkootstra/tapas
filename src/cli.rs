@@ -14,6 +14,9 @@ pub fn main_entry() -> i32 {
 
     match run(&args, &mut stdin, &mut stdout, &mut stderr) {
         Ok(status) => status,
+        // The reader went away (`tapas … | head`). Rust ignores SIGPIPE, so end
+        // the way the shell reports a pipeline writer killed by it.
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => 128 + libc::SIGPIPE,
         Err(error) => {
             let _ = writeln!(stderr, "tapas: internal I/O error: {error}");
             1
