@@ -63,7 +63,7 @@ export function createRunner({ repository, environment, artifactRoot, timeoutMs 
         killTree("SIGTERM");
         escalate = setTimeout(() => killTree("SIGKILL"), KILL_GRACE_MS);
         hardDeadline = setTimeout(() => finish(null, "SIGKILL"), HARD_DEADLINE_MS);
-      }, timeoutMs);
+      }, options.timeoutMs ?? timeoutMs);
       child.stdout.on("data", (chunk) => stdout.push(chunk));
       child.stderr.on("data", (chunk) => stderr.push(chunk));
       child.on("error", (error) => {

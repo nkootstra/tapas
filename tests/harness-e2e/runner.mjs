@@ -254,7 +254,7 @@ stream_max_retries = 0
   };
 }
 
-function createOpenCodeAdapter() {
+function createOpenCodeAdapter({ installPluginDependencies = true } = {}) {
   return {
     binary: join(binaries, "opencode"),
     shellToolNames: ["bash"],
@@ -286,6 +286,9 @@ function createOpenCodeAdapter() {
         join(opencodeConfig, "opencode.json"),
         `${JSON.stringify(config, null, 2)}\n`,
       );
+      if (installPluginDependencies) {
+        await installOpenCodePluginDependencies(opencodeConfig);
+      }
     },
     invocation: () => [
       "run",
@@ -311,7 +314,7 @@ function createOpenCodeAdapter() {
 // generated plugin's V2 default export. The beta API may change; this adapter
 // follows the current contract and is gated to keep it non-blocking.
 function createOpenCodeV2Adapter() {
-  const base = createOpenCodeAdapter();
+  const base = createOpenCodeAdapter({ installPluginDependencies: false });
   return {
     ...base,
     binary: join(binaries, "opencode2"),
@@ -336,6 +339,26 @@ function createOpenCodeV2Adapter() {
       [join(xdgConfigHome, "opencode/opencode.json"), "opencode.json"],
     ],
   };
+}
+
+// On first start OpenCode V1 installs `@opencode-ai/plugin` into its config
+// directory with a fresh npm cache. That alone can take over a minute on a CI
+// runner, which pushes the first contract run past its timeout. Install the
+// same dependency up front, with its own budget, so the timed runs measure
+// the harness and not the npm registry.
+async function installOpenCodePluginDependencies(directory) {
+  const manifest = JSON.parse(
+    await readFile(join(testRoot, "node_modules/opencode-ai/package.json"), "utf8"),
+  );
+  await writeFile(
+    join(directory, "package.json"),
+    `${JSON.stringify({ dependencies: { "@opencode-ai/plugin": manifest.version } }, null, 2)}\n`,
+  );
+  await run("npm", ["install", "--no-audit", "--no-fund"], {
+    cwd: directory,
+    label: "opencode-plugin-dependencies",
+    timeoutMs: 5 * 60_000,
+  });
 }
 
 async function runTapas(...args) {
