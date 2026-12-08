@@ -142,6 +142,10 @@ fn setup_opencode(
     let config_after = match config_before.as_deref() {
         Some(input) => match opencode_config_without_predecessors(input, plugin_dir) {
             Ok(bytes) => Some(bytes),
+            // OpenCode reads comments and trailing commas in opencode.json.
+            // Tapas only edits the file to remove predecessor registrations,
+            // so a config it cannot parse but that registers none stays as is.
+            Err(()) if !contains_predecessor_marker(input) => Some(input.to_vec()),
             Err(()) => {
                 stderr.write_all(
                     b"opencode.json is invalid, JSONC, or ambiguous; no files were changed\n",

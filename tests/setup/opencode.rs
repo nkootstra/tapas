@@ -329,3 +329,52 @@ fn opencode_force_backs_up_recognized_predecessor_before_removal() {
     let backup = home.path(".tapas/setup/predecessors/rtk.ts");
     assert_eq!(fs::read(&backup).unwrap(), edited);
 }
+
+#[test]
+fn opencode_setup_leaves_a_commented_config_without_predecessors_untouched() {
+    let home = TestHome::new();
+    let xdg = home.path("xdg");
+    let root = xdg.join("opencode");
+    fs::create_dir_all(&root).unwrap();
+    let config = root.join("opencode.json");
+    let config_before =
+        b"{\n  // OpenCode accepts comments here\n  \"model\": \"anthropic/claude\",\n}\n";
+    fs::write(&config, config_before).unwrap();
+
+    let setup = tapas_with_env(
+        &home,
+        &["--setup", "opencode"],
+        b"",
+        &[("XDG_CONFIG_HOME", xdg.as_path())],
+    );
+
+    assert!(
+        setup.status.success(),
+        "{}",
+        String::from_utf8_lossy(&setup.stderr)
+    );
+    assert_eq!(fs::read(&config).unwrap(), config_before);
+    assert!(root.join("plugins/tapas.js").exists());
+}
+
+#[test]
+fn opencode_setup_still_refuses_a_commented_config_that_registers_a_predecessor() {
+    let home = TestHome::new();
+    let xdg = home.path("xdg");
+    let root = xdg.join("opencode");
+    fs::create_dir_all(&root).unwrap();
+    let config = root.join("opencode.json");
+    let config_before = b"{\n  // keep\n  \"plugin\": [\"smll-proxy\"]\n}\n";
+    fs::write(&config, config_before).unwrap();
+
+    let setup = tapas_with_env(
+        &home,
+        &["--setup", "opencode", "--force"],
+        b"",
+        &[("XDG_CONFIG_HOME", xdg.as_path())],
+    );
+
+    assert_eq!(setup.status.code(), Some(1));
+    assert_eq!(fs::read(&config).unwrap(), config_before);
+    assert!(!root.join("plugins/tapas.js").exists());
+}
