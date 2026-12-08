@@ -13,7 +13,7 @@ mod rubocop;
 mod ruff;
 
 use golangci_lint::classify_golangci_lint;
-use lint::{compact_lint, matches_lint};
+use lint::{compact_lint, lint_reports_findings, matches_lint};
 use mypy::classify_mypy;
 use plan::{compact_plan, matches_plan};
 use precommit::{compact_precommit, matches_precommit};
@@ -143,7 +143,12 @@ pub(crate) fn dispatch_streams_decision(
 
     type Compact = fn(&[u8], &[u8]) -> Vec<u8>;
     let output: Option<(Compact, EvidenceClass)> = match command {
-        b"eslint" | b"biome" if matches_lint(stdout) || matches_lint(stderr) => {
+        // A failing run with no recognizable findings (a crash or config
+        // error) stays as-is rather than collapsing to "lint ok".
+        b"eslint" | b"biome"
+            if (matches_lint(stdout) || matches_lint(stderr))
+                && (exit_code == 0 || lint_reports_findings(stdout, stderr)) =>
+        {
             Some((compact_lint, EvidenceClass::FactComplete))
         }
         b"pre-commit" if matches_precommit(stdout) || matches_precommit(stderr) => {
