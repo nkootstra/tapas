@@ -640,3 +640,119 @@ fn golangci_lint_keeps_warnings_unindented_context_and_linter_counts() {
         )
     );
 }
+
+const BIOME_CHECK: &str = "src/blocks/index.ts:28:1 suppressions/unused ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Suppression comment has no effect. Remove the suppression or make sure you are suppressing the correct rule.
+  
+    27 │ // biome-ignore lint/style/noDefaultExport: public entry point
+  > 28 │ export default Blocks;
+       │ ^^^^^^^^^^^^^^^^^^^^^^
+  
+
+src/normalize.ts format ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  × Formatter would have printed the following content:
+  
+     9  9 │             const kept = style
+    10 10 │               .split(\";\")
+    11    │ - ············.filter((decl)·=>·!/^(width|height):/.test(decl));
+       11 │ + ············.filter(
+       12 │ + ··············(decl)·=>·!/^(width|height):/.test(decl),
+       13 │ + ············);
+    12 14 │             return kept;
+  
+
+src/main.ts:3:5 lint/style/useConst  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  × This let declares a variable that is only assigned once.
+  
+    1 │ import { render } from \"./render\";
+    2 │ 
+  > 3 │ let root = document.getElementById(\"root\");
+      │ ^^^
+  
+  i 'root' is never reassigned.
+  
+  i Safe fix: Use const instead.
+  
+    3 │ - let·root·=·document.getElementById(\"root\");
+      3 │ + const·root·=·document.getElementById(\"root\");
+  
+
+The number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.
+Diagnostics not shown: 12.
+Checked 342 files in 31ms. No fixes applied.
+Found 14 errors.
+Found 1 warning.
+check ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  × Some errors were emitted while running checks.
+  
+
+";
+
+#[test]
+fn biome_check_keeps_each_diagnostic_header_with_its_message_and_the_summary() {
+    let output = diagnostics::dispatch_streams_argv(
+        &[b"biome", b"check", b"."],
+        BIOME_CHECK.as_bytes(),
+        b"",
+        1,
+        false,
+    )
+    .unwrap();
+    let expected = concat!(
+        "src/blocks/index.ts:28:1 suppressions/unused ! Suppression comment has no effect. Remove the suppression or make sure you are suppressing the correct rule.\n",
+        "src/normalize.ts format × Formatter would have printed the following content:\n",
+        "src/main.ts:3:5 lint/style/useConst  FIXABLE × This let declares a variable that is only assigned once.\n",
+        "The number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\n",
+        "Diagnostics not shown: 12.\n",
+        "Checked 342 files in 31ms. No fixes applied.\n",
+        "Found 14 errors.\n",
+        "Found 1 warning.\n",
+        "check × Some errors were emitted while running checks.\n",
+    );
+    assert_eq!(
+        output,
+        StreamFilterOutput::new(
+            expected.as_bytes().to_vec(),
+            Vec::new(),
+            EvidenceClass::FactComplete,
+        )
+    );
+}
+
+#[test]
+fn biome_clean_runs_split_across_streams_stay_as_they_are() {
+    let stdout = b"Checked 3 files in 27ms. No fixes applied.\n";
+    let output =
+        diagnostics::dispatch_streams_argv(&[b"biome", b"lint", b"src"], stdout, b"", 0, false)
+            .unwrap();
+    assert_eq!(output.stdout.as_slice(), stdout);
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn biome_unknown_shapes_and_other_reporters_pass_through() {
+    let unknown = "src/a.ts lint ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n  × boom\n\nsomething biome never printed before\n";
+    let output = diagnostics::dispatch_streams_argv(
+        &[b"biome", b"check", b"."],
+        unknown.as_bytes(),
+        b"",
+        1,
+        false,
+    )
+    .unwrap();
+    assert_eq!(output.stdout.as_slice(), unknown.as_bytes());
+
+    let output = diagnostics::dispatch_streams_argv(
+        &[b"biome", b"check", b"--reporter=summary", b"."],
+        BIOME_CHECK.as_bytes(),
+        b"",
+        1,
+        false,
+    )
+    .unwrap();
+    assert_eq!(output.stdout.as_slice(), BIOME_CHECK.as_bytes());
+}
