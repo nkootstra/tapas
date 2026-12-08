@@ -2,6 +2,28 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.12.0](https://github.com/nkootstra/tapas/compare/v0.11.1...v0.12.0) - 2026-12-08
+
+### Minor changes
+
+- compact biome check, lint, format and ci output ([#175](https://github.com/nkootstra/tapas/pull/175))
+
+### Other changes
+
+- keep signals ignored when the caller ignores them ([#170](https://github.com/nkootstra/tapas/pull/170))
+- end quietly with status 141 when the reader closes the pipe ([#174](https://github.com/nkootstra/tapas/pull/174))
+- cap the metrics file at 8 MiB by rotating it ([#176](https://github.com/nkootstra/tapas/pull/176))
+- show streamed prompts without a trailing newline as they arrive ([#171](https://github.com/nkootstra/tapas/pull/171))
+- set up OpenCode when opencode.json contains comments ([#173](https://github.com/nkootstra/tapas/pull/173))
+- keep lint warnings and pass unknown ruff and golangci-lint output through ([#168](https://github.com/nkootstra/tapas/pull/168))
+- show pending prompts in jest, tsc and log watch streams ([#172](https://github.com/nkootstra/tapas/pull/172))
+- read the lowercase npm warn lines of npm 10 and later ([#167](https://github.com/nkootstra/tapas/pull/167))
+- keep build errors, panics and data races in go test output ([#166](https://github.com/nkootstra/tapas/pull/166))
+- pass eslint -f/-o through and stop reporting failed lint runs as ok ([#161](https://github.com/nkootstra/tapas/pull/161))
+- compact JSON output only when it parses as JSON ([#164](https://github.com/nkootstra/tapas/pull/164))
+- keep jest and vitest failure locations ([#162](https://github.com/nkootstra/tapas/pull/162))
+- exit 127 or 126 when a wrapped command cannot start ([#160](https://github.com/nkootstra/tapas/pull/160))
+
 ## [0.11.1](https://github.com/nkootstra/tapas/compare/v0.11.0...v0.11.1) - 2026-12-08
 
 ### Patch changes
