@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.11.1](https://github.com/nkootstra/tapas/compare/v0.11.0...v0.11.1) - 2026-12-08
+
+### Patch changes
+
+- keep literal backslashes in double quotes when rewriting Codex commands ([#159](https://github.com/nkootstra/tapas/pull/159))
+
 ## [0.11.0](https://github.com/nkootstra/tapas/compare/v0.10.2...v0.11.0) - 2026-11-11
 
 ### Minor changes
