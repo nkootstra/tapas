@@ -9,7 +9,10 @@ pub(super) fn compact_npm(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
             if line.is_empty() {
                 continue;
             }
-            if let Some(rest) = line.strip_prefix(b"npm WARN deprecated ") {
+            if let Some(rest) = line
+                .strip_prefix(b"npm WARN deprecated ")
+                .or_else(|| line.strip_prefix(b"npm warn deprecated "))
+            {
                 deprecation_count += 1;
                 if deprecations.len() < 8 {
                     deprecations.push(deprecated_package_name(rest).to_vec());
@@ -17,6 +20,7 @@ pub(super) fn compact_npm(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
                 continue;
             }
             if line.starts_with(b"npm WARN")
+                || line.starts_with(b"npm warn")
                 || line.starts_with(b"npm ERR!")
                 || line.starts_with(b"npm error")
                 || line.starts_with(b"npm err!")
@@ -152,6 +156,7 @@ pub(super) fn should_keep_install_line(_line: &[u8]) -> bool {
     }
     [
         b"npm WARN".as_slice(),
+        b"npm warn",
         b"npm ERR!",
         b"npm error",
         b"npm err!",

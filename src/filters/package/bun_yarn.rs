@@ -86,6 +86,7 @@ fn yarn_tree_package(line: &[u8]) -> Option<&[u8]> {
 pub(super) fn looks_like_npm(input: &[u8]) -> bool {
     [
         b"npm WARN".as_slice(),
+        b"npm warn",
         b"npm notice",
         b"audited ",
         b"run `npm audit`",

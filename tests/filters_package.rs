@@ -179,6 +179,33 @@ fn npm_install_fixture_matches_the_pinned_summary_oracle() {
 }
 
 #[test]
+fn npm_install_reads_the_lowercase_warnings_of_npm_10_and_later() {
+    let merged = concat!(
+        "npm warn ERESOLVE overriding peer dependency\n",
+        "npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory.\n",
+        "npm warn deprecated glob@7.2.3: Glob versions prior to v9 are no longer supported\n",
+        "\n",
+        "added 3 packages, and audited 4 packages in 1s\n",
+        "\n",
+        "found 0 vulnerabilities\n",
+    );
+
+    let output =
+        package::dispatch_streams_argv(&[b"npm", b"install"], merged.as_bytes(), b"", 0, false)
+            .unwrap();
+
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "deprecated x2: inflight, glob\n",
+            "npm warn ERESOLVE overriding peer dependency\n",
+            "added 3 packages, and audited 4 packages in 1s\n",
+            "found 0 vulnerabilities\n",
+        )
+    );
+}
+
+#[test]
 fn npm_install_keeps_unprefixed_vulnerability_summaries() {
     for summary in [
         b"2 vulnerabilities (1 moderate, 1 high)\n".as_slice(),
