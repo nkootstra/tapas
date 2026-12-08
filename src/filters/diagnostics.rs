@@ -3,6 +3,7 @@ use super::{
     command_basename,
 };
 
+mod biome;
 mod golangci_lint;
 mod lint;
 mod mypy;
@@ -12,6 +13,7 @@ mod prettier;
 mod rubocop;
 mod ruff;
 
+use biome::classify_biome;
 use golangci_lint::classify_golangci_lint;
 use lint::{compact_lint, lint_reports_findings, matches_lint};
 use mypy::classify_mypy;
@@ -129,6 +131,17 @@ pub(crate) fn dispatch_streams_decision(
             ));
         }
         b"golangci-lint" => return Ok(StreamFilterDecision::Passthrough),
+        b"biome" if biome_default_report(argv) => {
+            return Ok(strict_route(
+                stdout,
+                stderr,
+                exit_code,
+                false,
+                classify_biome,
+            ));
+        }
+        // Biome never prints eslint's stylish format; other reporters stay exact.
+        b"biome" => return Ok(StreamFilterDecision::Passthrough),
         b"rubocop" => {
             return Ok(strict_route(
                 stdout,
@@ -145,7 +158,7 @@ pub(crate) fn dispatch_streams_decision(
     let output: Option<(Compact, EvidenceClass)> = match command {
         // A failing run with no recognizable findings (a crash or config
         // error) stays as-is rather than collapsing to "lint ok".
-        b"eslint" | b"biome"
+        b"eslint"
             if (matches_lint(stdout) || matches_lint(stderr))
                 && (exit_code == 0 || lint_reports_findings(stdout, stderr)) =>
         {
@@ -181,6 +194,17 @@ fn prettier_status_mode(argv: &[&[u8]]) -> bool {
     argv.iter()
         .skip(1)
         .any(|argument| matches!(*argument, b"--check" | b"-c" | b"--write" | b"-w"))
+}
+
+/// `biome check|lint|format|ci` with the default reporter. Other reporters
+/// (json, github, summary, …) are machine or already-compact output.
+fn biome_default_report(argv: &[&[u8]]) -> bool {
+    matches!(
+        argv.get(1).copied(),
+        Some(b"check" | b"lint" | b"format" | b"ci")
+    ) && !argv[2..]
+        .iter()
+        .any(|argument| argument.starts_with(b"--reporter"))
 }
 
 fn strict_route(

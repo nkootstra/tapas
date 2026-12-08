@@ -33,6 +33,7 @@
     "vitest": "tests/filters_test_tools.rs::stream_dispatch_routes_direct_and_script_test_runners",
     "tsc": "tests/filters_test_tools.rs::stream_dispatch_routes_direct_and_script_test_runners",
     "eslint": "tests/filters_diagnostics.rs::eslint_stylish_keeps_file_diagnostics_and_summary",
+    "biome": "tests/filters_diagnostics.rs::biome_check_keeps_each_diagnostic_header_with_its_message_and_the_summary",
     "pnpm_list": "tests/filters_package.rs::package_tree_ecosystems_match_the_pinned_fixture_oracles",
     "pnpm_outdated": "tests/filters_package.rs::pnpm_outdated_compacts_only_the_strict_human_table",
     "next_build": "tests/filters_build.rs::next_webpack_and_turbo_outputs_match_the_pinned_oracles",

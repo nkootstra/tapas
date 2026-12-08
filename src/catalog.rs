@@ -234,6 +234,7 @@ pub const COMPACT_ROUTES: &[&str] = &[
     "vitest:vitest",
     "tsc:tsc",
     "eslint:eslint",
+    "biome:biome",
     "pnpm:pnpm_list",
     "pnpm:pnpm_outdated",
     "next:next_build",
