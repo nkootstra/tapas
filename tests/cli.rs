@@ -727,6 +727,95 @@ fn claude_hook_updates_only_simple_supported_commands_without_granting_authority
 }
 
 #[test]
+fn claude_and_opencode_hooks_wrap_the_command_after_a_leading_cd() {
+    let executable = env!("CARGO_BIN_EXE_tapas");
+    for target in ["claude", "opencode"] {
+        let hook = |command: &str| {
+            let input = format!(r#"{{"tool_input":{{"command":{command:?}}}}}"#);
+            let output = tapas_with_stdin(&["--hook-eval", target], input.as_bytes(), &[]);
+            assert!(output.status.success(), "{target}: {command}");
+            String::from_utf8(output.stdout).expect("UTF-8 hook output")
+        };
+
+        for (command, wrapped) in [
+            ("cd web && cargo test", "cd web && '{exe}' cargo test"),
+            (
+                "cd 'my dir' &&  git status",
+                "cd 'my dir' &&  '{exe}' git status",
+            ),
+            (
+                "cd /tmp/x && npx vitest run",
+                "cd /tmp/x && '{exe}' npx vitest run",
+            ),
+        ] {
+            let stdout = hook(command);
+            let expected = wrapped.replace("{exe}", executable);
+            assert!(
+                stdout.contains(&expected),
+                "{target}: {command}: {stdout:?}"
+            );
+            assert_eq!(stdout.matches(executable).count(), 1);
+        }
+
+        // Anything beyond one plain `cd <dir> &&` in front of one supported
+        // command is left exactly as written.
+        for command in [
+            "cd web && cargo test && git status",
+            "cd web && cargo test | head",
+            "cd web; cargo test",
+            "cd -P web && cargo test",
+            "cd && cargo test",
+            "cd a b && cargo test",
+            "cd $HOME && cargo test",
+            "cd ~/web && cargo test",
+            "cd web && unknown-tool --flag",
+            "cd web && cat src/lib.rs",
+            "ls && cargo test",
+        ] {
+            assert!(hook(command).is_empty(), "{target}: {command}");
+        }
+    }
+
+    let codex = tapas_with_stdin(
+        &["--hook-eval", "codex"],
+        br#"{"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"/tmp","tool_input":{"command":"cd web && git status"}}"#,
+        &[],
+    );
+    assert!(codex.status.success());
+    assert!(codex.stdout.is_empty());
+}
+
+#[test]
+fn claude_hook_applies_worktree_and_auto_mode_rules_to_the_command_after_cd() {
+    let hook = |cwd: &str, mode: &str, command: &str| {
+        let input = format!(
+            r#"{{"cwd":"{cwd}","permission_mode":"{mode}","tool_input":{{"command":"{command}"}}}}"#
+        );
+        let output = tapas_with_stdin(&["--hook-eval", "claude"], input.as_bytes(), &[]);
+        assert!(output.status.success());
+        output.stdout
+    };
+    assert!(
+        hook(
+            "/repo/.claude/worktrees/f",
+            "default",
+            "cd web && git status"
+        )
+        .is_empty()
+    );
+    assert!(
+        !hook(
+            "/repo/.claude/worktrees/f",
+            "default",
+            "cd web && cargo test"
+        )
+        .is_empty()
+    );
+    assert!(!hook("/repo", "auto", "cd web && git status").is_empty());
+    assert!(hook("/repo", "auto", "cd web && git push").is_empty());
+}
+
+#[test]
 fn claude_hook_leaves_git_unwrapped_inside_claude_worktrees() {
     let event = |cwd: &str, command: &str| {
         format!(r#"{{"cwd":"{cwd}","tool_input":{{"command":"{command}"}}}}"#)

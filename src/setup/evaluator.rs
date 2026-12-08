@@ -46,6 +46,14 @@ pub fn hook_eval_for_target(
     let Some(command) = event_command(&value) else {
         return Ok(0);
     };
+    // Agents routinely write `cd <dir> && <command>`. Codex keeps its narrower
+    // allowlist; Claude and OpenCode wrap the command after the `cd`.
+    let (lead, command) = match target {
+        Target::Codex => (&b""[..], command),
+        Target::Claude | Target::OpenCode => {
+            split_cd_prefix(command).unwrap_or((&b""[..], command))
+        }
+    };
     if target == Target::Claude && runs_git_in_claude_worktree(command, &value) {
         return Ok(0);
     }
@@ -76,7 +84,8 @@ pub fn hook_eval_for_target(
     let (environment, command) = match target {
         Target::OpenCode if accepts_command(target, command) || dynamic => {
             let executable = std::env::current_exe()?;
-            let mut updated = shell_escape(executable.as_os_str());
+            let mut updated = lead.to_vec();
+            updated.extend_from_slice(&shell_escape(executable.as_os_str()));
             updated.push(b' ');
             updated.extend_from_slice(command);
             stdout.write_all(&updated)?;
@@ -103,7 +112,8 @@ pub fn hook_eval_for_target(
         .cloned()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "tool_input disappeared"))?;
     let executable = std::env::current_exe()?;
-    let mut updated_command = environment.to_vec();
+    let mut updated_command = lead.to_vec();
+    updated_command.extend_from_slice(environment);
     updated_command.extend_from_slice(&shell_escape(executable.as_os_str()));
     updated_command.push(b' ');
     updated_command.extend_from_slice(&command);
@@ -130,6 +140,24 @@ pub fn hook_eval_for_target(
     stdout.write_all(&json::serialize(&output))?;
     stdout.write_all(b"\n")?;
     Ok(0)
+}
+
+// Splits `cd <dir> && <rest>` into the verbatim `cd <dir> && ` prefix and the
+// remainder, so only the real command is wrapped. The prefix must be exactly a
+// `cd` with one plain, non-option directory word and a single `&&`; anything
+// the shell parser rejects (expansions, further operators) is left alone.
+fn split_cd_prefix(command: &[u8]) -> Option<(&[u8], &[u8])> {
+    let operator = command.windows(2).position(|pair| pair == b"&&")?;
+    let words = shell_words(&command[..operator])?;
+    let [program, directory] = words.as_slice() else {
+        return None;
+    };
+    if program != b"cd" || directory.first() == Some(&b'-') {
+        return None;
+    }
+    let rest = &command[operator + 2..];
+    let start = rest.iter().position(|byte| !byte.is_ascii_whitespace())?;
+    Some((&command[..operator + 2 + start], &rest[start..]))
 }
 
 fn accepts_command(target: Target, command: &[u8]) -> bool {
