@@ -309,7 +309,9 @@ python3 scripts/usage_report.py --compaction-metrics ~/.tapas/metrics.jsonl
 ```
 
 The file is local, created with owner-only permissions, and never sent
-anywhere; Tapas still makes no network calls. Tapas recognises a hook rewrite
+anywhere; Tapas still makes no network calls. Once it reaches 8 MiB it is
+renamed to `metrics.jsonl.1`, replacing any earlier one, so the two files
+together stay under about 16 MiB; the report reads both. Tapas recognises a hook rewrite
 by the absolute executable path the hook writes in front of the command, so a
 `tapas` command typed by a person or an agent is not recorded by default. Set
 `TAPAS_COMPACTION_METRICS=0` to turn the default off. To record every run,
