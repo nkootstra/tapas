@@ -267,6 +267,7 @@ pub(super) fn matches_npm_install(input: &[u8]) -> bool {
             b"npm error".as_slice(),
             b"npm ERR!",
             b"npm WARN",
+            b"npm warn",
             b"Packages: +",
             b"Packages: -",
             b"Already up to date",
