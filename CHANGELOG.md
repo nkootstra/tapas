@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.14.0](https://github.com/nkootstra/tapas/compare/v0.13.0...v0.14.0) - 2026-12-08
+
+### Minor changes
+
+- compact supported tools run through python -m ([#183](https://github.com/nkootstra/tapas/pull/183))
+
 ## [0.13.0](https://github.com/nkootstra/tapas/compare/v0.12.1...v0.13.0) - 2026-12-08
 
 ### Minor changes
