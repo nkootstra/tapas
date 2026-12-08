@@ -88,6 +88,23 @@ impl SignalForwarder {
                 return Err(error);
             }
             installed += 1;
+            // A signal the caller ignores (`nohup`, `trap '' HUP`) stays
+            // ignored: exec keeps SIG_IGN but resets a handler to the
+            // default, so handling it here would make the command killable
+            // by a signal its caller meant to shield it from.
+            if previous_actions[index].sa_sigaction == libc::SIG_IGN {
+                // SAFETY: the slot holds the disposition sigaction just
+                // returned for this signal.
+                if unsafe {
+                    libc::sigaction(signal, &previous_actions[index], std::ptr::null_mut())
+                } == -1
+                {
+                    let error = io::Error::last_os_error();
+                    restore_actions(&previous_actions, installed);
+                    let _ = restore_signal_mask(&previous_mask);
+                    return Err(error);
+                }
+            }
         }
         if let Err(error) = restore_signal_mask(&previous_mask) {
             restore_actions(&previous_actions, installed);

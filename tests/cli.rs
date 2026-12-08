@@ -1563,3 +1563,25 @@ fn a_reader_that_stops_early_ends_tapas_quietly_like_sigpipe() {
         assert_eq!(status.code(), Some(141), "mode {mode:?}");
     }
 }
+
+#[test]
+fn ignored_hangups_stay_ignored_for_the_wrapped_command() {
+    // `nohup` and `trap '' HUP` leave SIGHUP ignored, and an ignored signal
+    // survives exec. The wrapped command must inherit that, not die on hangup.
+    for tapas_options in ["", "--raw "] {
+        let script =
+            format!(r#"trap '' HUP; exec "$0" {tapas_options}sh -c 'kill -HUP $$; echo survived'"#);
+        let output = Command::new("/bin/sh")
+            .args(["-c", &script, env!("CARGO_BIN_EXE_tapas")])
+            .output()
+            .unwrap();
+
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "survived\n",
+            "options {tapas_options:?}, stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.status.code(), Some(0), "options {tapas_options:?}");
+    }
+}
