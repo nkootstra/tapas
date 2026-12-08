@@ -129,10 +129,26 @@ fn run_process(
             explain: true,
         },
     };
-    crate::process::run(command, stdout, stderr, options).map(|report| {
-        super::compaction::record_if_enabled(&report);
-        report.exit_code
-    })
+    match crate::process::run(command, stdout, stderr, options) {
+        Ok(report) => {
+            super::compaction::record_if_enabled(&report);
+            Ok(report.exit_code)
+        }
+        Err(error) => {
+            // Report a command that could not be started the way a shell
+            // does, so agents and scripts can tell it from a failing run.
+            let Some(code) = crate::process::LaunchError::exit_code(&error) else {
+                return Err(error);
+            };
+            stderr.write_all(b"tapas: ")?;
+            if let Some(program) = command.first() {
+                stderr.write_all(program.as_encoded_bytes())?;
+                stderr.write_all(b": ")?;
+            }
+            writeln!(stderr, "{error}")?;
+            Ok(code)
+        }
+    }
 }
 
 fn rewrite(command: &[OsString], stdout: &mut dyn Write) -> io::Result<i32> {

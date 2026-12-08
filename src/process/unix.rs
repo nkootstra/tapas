@@ -156,7 +156,7 @@ impl Drop for SignalForwarder {
 pub fn spawn_process_group(command: &mut Command) -> io::Result<(Child, SignalForwarder)> {
     let forwarder = SignalForwarder::install()?;
     command.process_group(0);
-    let mut child = spawn_with_text_busy_retry(command)?;
+    let mut child = spawn_with_text_busy_retry(command).map_err(LaunchError::wrap)?;
     let process_group = match libc::pid_t::try_from(child.id()) {
         Ok(process_group) => process_group,
         Err(_) => {
@@ -182,7 +182,7 @@ pub fn spawn_process_group(command: &mut Command) -> io::Result<(Child, SignalFo
 /// were sent to Tapas itself.
 pub fn spawn_foreground_child(command: &mut Command) -> io::Result<(Child, SignalForwarder)> {
     let forwarder = SignalForwarder::install()?;
-    let mut child = spawn_with_text_busy_retry(command)?;
+    let mut child = spawn_with_text_busy_retry(command).map_err(LaunchError::wrap)?;
     let pid = match libc::pid_t::try_from(child.id()) {
         Ok(pid) => pid,
         Err(_) => {
@@ -200,6 +200,42 @@ pub fn spawn_foreground_child(command: &mut Command) -> io::Result<(Child, Signa
     }
     Ok((child, forwarder))
 }
+
+/// The wrapped command could not be started (not found, not executable).
+///
+/// Carried inside an `io::Error` so callers can tell a failed launch, which a
+/// shell reports as exit 127 or 126, from an I/O failure while running it.
+#[derive(Debug)]
+pub(crate) struct LaunchError(io::Error);
+
+impl LaunchError {
+    fn wrap(error: io::Error) -> io::Error {
+        io::Error::new(error.kind(), Self(error))
+    }
+
+    /// The shell exit status for a failed launch: 127 when the program does
+    /// not exist, 126 when it exists but cannot be executed.
+    pub(crate) fn exit_code(error: &io::Error) -> Option<i32> {
+        let launch = error.get_ref()?.downcast_ref::<Self>()?;
+        Some(if launch.0.kind() == io::ErrorKind::NotFound {
+            127
+        } else {
+            126
+        })
+    }
+}
+
+impl std::fmt::Display for LaunchError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0.kind() {
+            io::ErrorKind::NotFound => formatter.write_str("command not found"),
+            io::ErrorKind::PermissionDenied => formatter.write_str("permission denied"),
+            _ => write!(formatter, "cannot execute: {}", self.0),
+        }
+    }
+}
+
+impl std::error::Error for LaunchError {}
 
 pub(crate) fn spawn_with_text_busy_retry(command: &mut Command) -> io::Result<Child> {
     const RETRIES: usize = 5;
