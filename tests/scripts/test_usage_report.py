@@ -655,6 +655,22 @@ class UsageReportTests(unittest.TestCase):
         self.assertEqual(metrics["git"]["saved_bytes"], 90)
         self.assertEqual(metrics["ls"]["saved_bytes"], 45)
 
+    def test_rotated_metrics_file_is_included_in_the_totals(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "metrics.jsonl"
+            pathlib.Path(tmp, "metrics.jsonl.1").write_text(
+                '{"command":"git","raw_bytes":100,"displayed_bytes":10,"changed":true}\n',
+                encoding="utf-8",
+            )
+            path.write_text(
+                '{"command":"git","raw_bytes":50,"displayed_bytes":20,"changed":true}\n',
+                encoding="utf-8",
+            )
+            metrics = usage_report.load_compaction_metrics(path)
+
+        self.assertEqual(metrics["git"]["invocations"], 2)
+        self.assertEqual(metrics["git"]["saved_bytes"], 120)
+
     def test_missing_metrics_file_is_not_an_error(self) -> None:
         self.assertEqual(
             usage_report.load_compaction_metrics(pathlib.Path("/nonexistent/metrics.jsonl")),

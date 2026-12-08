@@ -1,8 +1,8 @@
 use std::ffi::OsStr;
-use std::fs::{DirBuilder, OpenOptions};
+use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::process::RunReport;
@@ -88,14 +88,49 @@ fn record_metric(path: &Path, report: &RunReport, hook: bool) -> io::Result<()> 
             .mode(0o700)
             .create(parent)?;
     }
-    let mut file = OpenOptions::new()
+    append_metric_line(path, &format_metric_line(report, hook), MAX_METRICS_BYTES)
+}
+
+/// Size at which the metrics file is rotated to `<path>.1`, replacing any
+/// earlier rotation, so recording by default never grows without bound.
+/// At roughly 250 bytes a line this keeps the last tens of thousands of runs.
+const MAX_METRICS_BYTES: u64 = 8 * 1024 * 1024;
+
+fn rotated_metrics_path(path: &Path) -> PathBuf {
+    let mut rotated = path.as_os_str().to_os_string();
+    rotated.push(".1");
+    PathBuf::from(rotated)
+}
+
+fn open_metrics_file(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
         .create(true)
         .append(true)
         .mode(0o600)
-        .open(path)?;
-    let lock = FileLock::acquire(file.as_raw_fd())?;
-    file.write_all(format_metric_line(report, hook).as_bytes())?;
-    drop(lock);
+        .open(path)
+}
+
+fn append_metric_line(path: &Path, line: &str, max_bytes: u64) -> io::Result<()> {
+    // Each pass locks the file currently at `path`. A full file is rotated by
+    // whichever writer holds its lock while it is still at `path`; a writer
+    // that waited on a file someone else already rotated moves on. Either way
+    // the size is checked again on the next file, which may have filled up
+    // meanwhile. The pass limit only bounds pathological contention.
+    for _ in 0..8 {
+        let mut file = open_metrics_file(path)?;
+        let lock = FileLock::acquire(file.as_raw_fd())?;
+        let open = file.metadata()?;
+        if open.len() < max_bytes {
+            file.write_all(line.as_bytes())?;
+            drop(lock);
+            return Ok(());
+        }
+        if std::fs::metadata(path).is_ok_and(|current| current.ino() == open.ino()) {
+            std::fs::rename(path, rotated_metrics_path(path))?;
+        }
+        drop(lock);
+    }
+    // Metrics are best effort: skipping one line beats breaking the cap.
     Ok(())
 }
 
@@ -188,7 +223,10 @@ impl Drop for FileLock {
 
 #[cfg(test)]
 mod tests {
-    use super::{default_metrics_path, launched_by_hook_rewrite, resolve_metrics_path};
+    use super::{
+        append_metric_line, default_metrics_path, launched_by_hook_rewrite, resolve_metrics_path,
+        rotated_metrics_path,
+    };
     use std::ffi::OsStr;
     use std::path::{Path, PathBuf};
 
@@ -281,5 +319,74 @@ mod tests {
         ));
         assert!(!launched_by_hook_rewrite(None, Some(exe)));
         assert!(!launched_by_hook_rewrite(Some(OsStr::new(EXE)), None));
+    }
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("tapas-metrics-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn metrics_file_rotates_once_it_reaches_the_size_cap() {
+        let dir = scratch_dir("rotate");
+        let path = dir.join("metrics.jsonl");
+        let rotated = rotated_metrics_path(&path);
+        assert_eq!(rotated, dir.join("metrics.jsonl.1"));
+
+        append_metric_line(&path, "one\n", 8).unwrap();
+        append_metric_line(&path, "two\n", 8).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "one\ntwo\n");
+        assert!(!rotated.exists());
+
+        append_metric_line(&path, "three\n", 8).unwrap();
+        assert_eq!(std::fs::read_to_string(&rotated).unwrap(), "one\ntwo\n");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "three\n");
+
+        append_metric_line(&path, "four\n", 8).unwrap();
+        append_metric_line(&path, "five\n", 8).unwrap();
+        assert_eq!(std::fs::read_to_string(&rotated).unwrap(), "three\nfour\n");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "five\n");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn concurrent_writers_rotate_without_tearing_or_overfilling() {
+        let dir = scratch_dir("concurrent");
+        let path = dir.join("metrics.jsonl");
+        let threads: Vec<_> = (0..8)
+            .map(|writer| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for line in 0..50 {
+                        append_metric_line(&path, &format!("{writer}-{line}\n"), 64).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        for file in [path.clone(), rotated_metrics_path(&path)] {
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.ends_with('\n'));
+            // A file is rotated before the write that would start at the cap,
+            // so it holds at most the cap plus one line.
+            assert!(
+                text.len() < 64 + 6,
+                "{} overfilled: {}",
+                file.display(),
+                text.len()
+            );
+            for line in text.lines() {
+                let (writer, index) = line.split_once('-').unwrap();
+                assert!(writer.parse::<u8>().unwrap() < 8, "torn line {line:?}");
+                assert!(index.parse::<u8>().unwrap() < 50, "torn line {line:?}");
+            }
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

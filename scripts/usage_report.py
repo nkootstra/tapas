@@ -446,13 +446,24 @@ def load_compaction_metrics(path: pathlib.Path | None) -> dict[str, dict[str, An
 
     The metrics file holds one JSON object per wrapped command run, written by
     the CLI to `~/.tapas/metrics.jsonl` for agent hook rewrites, or to
-    `TAPAS_COMPACTION_METRICS_PATH` when that is set. Malformed lines are
-    skipped so a partially written or hand-edited file cannot break the report.
+    `TAPAS_COMPACTION_METRICS_PATH` when that is set. The CLI rotates a full
+    file to `<path>.1`, so that older file is read too when present. Malformed
+    lines are skipped so a partially written or hand-edited file cannot break
+    the report.
     """
 
-    if path is None or not path.is_file():
+    if path is None:
         return {}
     metrics: dict[str, dict[str, Any]] = {}
+    for source in (path.with_name(path.name + ".1"), path):
+        if source.is_file():
+            _aggregate_compaction_metrics(source, metrics)
+    return metrics
+
+
+def _aggregate_compaction_metrics(
+    path: pathlib.Path, metrics: dict[str, dict[str, Any]]
+) -> None:
     try:
         with path.open(encoding="utf-8", errors="replace") as handle:
             for line in handle:
@@ -491,8 +502,7 @@ def load_compaction_metrics(path: pathlib.Path | None) -> dict[str, dict[str, An
                 if bool(record.get("changed")) and saved > 0:
                     entry["saved_invocations"] += 1
     except OSError:
-        return metrics
-    return metrics
+        return
 
 
 def normalize_rows(rows: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
