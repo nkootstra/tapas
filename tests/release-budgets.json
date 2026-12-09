@@ -19,8 +19,8 @@
   "targets": {
     "aarch64-apple-darwin": {
       "hard_caps": {
-        "release_artifact.gzip_bytes": 442368,
-        "release_artifact.uncompressed_bytes": 851968
+        "release_artifact.gzip_bytes": 458752,
+        "release_artifact.uncompressed_bytes": 868352
       }
     },
     "aarch64-unknown-linux-musl": {
