@@ -56,6 +56,16 @@ fn launched_by_hook_rewrite(argv0: Option<&OsStr>, current_exe: Option<&Path>) -
     argv0.is_absolute() && argv0 == current_exe
 }
 
+/// The metrics file `--stats` reads: the explicit path when set, otherwise the
+/// default file under `$HOME`.
+pub(crate) fn metrics_read_path() -> Option<PathBuf> {
+    let explicit = std::env::var_os(METRICS_PATH_ENV).filter(|path| !path.is_empty());
+    match explicit {
+        Some(path) => Some(PathBuf::from(path)),
+        None => default_metrics_path(std::env::var_os("HOME")?.as_os_str()),
+    }
+}
+
 fn resolve_metrics_path(
     explicit: Option<&OsStr>,
     opt_out: Option<&OsStr>,

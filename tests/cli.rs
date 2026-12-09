@@ -68,7 +68,7 @@ fn help_exposes_only_the_milestone_cli_surface() {
     ] {
         assert!(help.contains(option), "missing {option:?} in {help:?}");
     }
-    for deferred in ["smll", "--stats", "--discover", "--err", "--test"] {
+    for deferred in ["smll", "--discover", "--err", "--test"] {
         assert!(
             !help.contains(deferred),
             "unexpected {deferred:?} in {help:?}"
@@ -634,7 +634,6 @@ fn rewrite_and_non_codex_hooks_follow_unambiguous_runner_chains() {
 #[test]
 fn deferred_state_modes_are_actionable_usage_errors() {
     for args in [
-        &["--stats"][..],
         &["--discover"][..],
         &["--err", "git", "status"][..],
         &["--test", "git", "status"][..],
@@ -1747,4 +1746,119 @@ fn ignored_hangups_stay_ignored_for_the_wrapped_command() {
         );
         assert_eq!(output.status.code(), Some(0), "options {tapas_options:?}");
     }
+}
+
+fn metric(command: &str, raw: u64, shown: u64, changed: bool, evidence: &str) -> String {
+    format!(
+        "{{\"ts\":1,\"command\":\"{command}\",\"filter_name\":\"f\",\"evidence\":\"{evidence}\",\"raw_bytes\":{raw},\"displayed_bytes\":{shown},\"diagnostic_bytes\":0,\"lines_dropped\":0,\"changed\":{changed},\"exit_code\":0,\"capture_complete\":true,\"capture_overflowed\":false,\"hook\":true}}\n"
+    )
+}
+
+#[test]
+fn stats_reports_recorded_savings_from_the_live_and_rotated_files() {
+    let home = temp_home("stats");
+    fs::create_dir_all(home.join(".tapas")).expect("metrics directory");
+    let live = home.join(".tapas/metrics.jsonl");
+    let rotated = home.join(".tapas/metrics.jsonl.1");
+    fs::write(
+        &rotated,
+        metric("cargo", 1000, 200, true, "fact_complete") + "garbage line\n",
+    )
+    .expect("rotated metrics");
+    fs::write(
+        &live,
+        metric("git", 4000, 100, true, "potentially_lossy")
+            + &metric("ls", 50, 50, false, "byte_exact"),
+    )
+    .expect("live metrics");
+    let home_text = home.to_str().expect("UTF-8 home");
+
+    let text = tapas_with_stdin(&["--stats"], b"", &[("HOME", home_text)]);
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).expect("UTF-8");
+    assert!(text.contains("3 recorded, 2 changed the output"), "{text}");
+    assert!(
+        text.contains("5050 raw -> 350 shown, 4700 saved (93.1%)"),
+        "{text}"
+    );
+    assert!(text.contains("~1175 saved (estimate: bytes / 4)"), "{text}");
+    assert!(
+        text.contains("1 changed runs used a filter that may omit facts"),
+        "{text}"
+    );
+    assert!(text.contains("1 unreadable lines were skipped."), "{text}");
+    let git = text.find("\n  git ").expect("git row");
+    let cargo = text.find("\n  cargo ").expect("cargo row");
+    assert!(git < cargo, "ranked by bytes saved: {text}");
+    assert!(!text.contains("\n  ls "), "no savings, no row: {text}");
+
+    let json = tapas_with_stdin(&["--stats", "--json"], b"", &[("HOME", home_text)]);
+    assert!(json.status.success());
+    let json = String::from_utf8(json.stdout).expect("UTF-8");
+    for expected in [
+        "\"runs\":3,",
+        "\"changed_runs\":2,",
+        "\"saved_bytes\":4700,",
+        "\"estimated_saved_tokens\":1175,",
+        "\"skipped_lines\":1,",
+        "{\"command\":\"git\",\"runs\":1,\"changed_runs\":1,\"raw_bytes\":4000,\"saved_bytes\":3900}",
+    ] {
+        assert!(json.contains(expected), "{expected}: {json}");
+    }
+
+    let explicit = home.join("elsewhere.jsonl");
+    fs::write(&explicit, metric("npm", 100, 10, true, "fact_complete")).expect("explicit");
+    let overridden = tapas_with_stdin(
+        &["--stats"],
+        b"",
+        &[
+            ("HOME", home_text),
+            (
+                "TAPAS_COMPACTION_METRICS_PATH",
+                explicit.to_str().expect("UTF-8"),
+            ),
+        ],
+    );
+    let overridden = String::from_utf8(overridden.stdout).expect("UTF-8");
+    assert!(overridden.contains("1 recorded"), "{overridden}");
+    assert!(overridden.contains("\n  npm "), "{overridden}");
+
+    fs::remove_dir_all(&home).ok();
+}
+
+#[test]
+fn stats_without_recorded_runs_explains_how_recording_works_and_bad_arguments_fail() {
+    let home = temp_home("stats-empty");
+    let home_text = home.to_str().expect("UTF-8 home");
+    let empty = tapas_with_stdin(&["--stats"], b"", &[("HOME", home_text)]);
+    assert!(empty.status.success());
+    let empty = String::from_utf8(empty.stdout).expect("UTF-8");
+    assert!(
+        empty.starts_with("No Tapas runs have been recorded yet."),
+        "{empty}"
+    );
+    assert!(empty.contains("TAPAS_COMPACTION_METRICS_PATH"), "{empty}");
+
+    let no_home = tapas_with_stdin(&["--stats", "--json"], b"", &[]);
+    assert!(no_home.status.success());
+    assert!(
+        String::from_utf8(no_home.stdout)
+            .expect("UTF-8")
+            .starts_with("{\"runs\":0,")
+    );
+
+    for args in [
+        &["--stats", "--bogus"][..],
+        &["--stats", "--json", "extra"][..],
+    ] {
+        let output = tapas_with_stdin(args, b"", &[("HOME", home_text)]);
+        assert_eq!(output.status.code(), Some(2), "args: {args:?}");
+        assert!(output.stdout.is_empty(), "args: {args:?}");
+        let error = String::from_utf8(output.stderr).expect("UTF-8");
+        assert!(
+            error.starts_with("tapas: --stats accepts only --json"),
+            "{error}"
+        );
+    }
+    fs::remove_dir_all(&home).ok();
 }

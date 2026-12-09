@@ -8,6 +8,9 @@ pub(super) enum Invocation<'a> {
     Version,
     Help,
     Filters,
+    Stats {
+        json: bool,
+    },
     Completions(spec::Shell),
     RawInput,
     Process {
@@ -44,6 +47,11 @@ pub(super) fn parse(args: &[OsString]) -> Invocation<'_> {
         Some(spec::Mode::Help) => Invocation::UsageError(b"--help does not accept arguments"),
         Some(spec::Mode::Filters) if args.len() == 1 => Invocation::Filters,
         Some(spec::Mode::Filters) => Invocation::UsageError(b"--filters does not accept arguments"),
+        Some(spec::Mode::Stats) => match &args[1..] {
+            [] => Invocation::Stats { json: false },
+            [flag] if flag == OsStr::new("--json") => Invocation::Stats { json: true },
+            _ => Invocation::UsageError(b"--stats accepts only --json"),
+        },
         Some(spec::Mode::Plugin) => unreachable!("--plugin is parsed before static modes"),
         Some(spec::Mode::Completions) => parse_completions(args),
         Some(spec::Mode::Raw) => parse_raw(&args[1..]),
@@ -277,7 +285,7 @@ fn setup_request(mode: spec::Mode, args: &[OsString]) -> Option<SetupRequest> {
 }
 
 fn is_deferred_mode(argument: &OsStr) -> bool {
-    ["--stats", "--discover", "--err", "--test"]
+    ["--discover", "--err", "--test"]
         .iter()
         .any(|deferred| argument == OsStr::new(deferred))
 }

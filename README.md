@@ -319,6 +319,20 @@ tapas git status      # one JSON line appended per wrapped command
 python3 scripts/usage_report.py --compaction-metrics "$TAPAS_COMPACTION_METRICS_PATH"
 ```
 
+Read the recorded totals without Python:
+
+```sh
+tapas --stats          # runs, bytes and estimated tokens saved, top commands
+tapas --stats --json   # the same totals for scripts
+```
+
+`--stats` reads the file named by `TAPAS_COMPACTION_METRICS_PATH`, or
+`~/.tapas/metrics.jsonl` and its rotated `.1` file, and never writes. Token
+figures are bytes divided by four, so use them to compare commands, not to
+predict a bill. The totals cover only the output Tapas handled, which is a
+fraction of an agent session, and `--stats` flags changed runs that used a
+filter able to omit facts.
+
 Recording never changes the wrapped command's output or exit status, and a file
 that cannot be written is skipped silently. Each run appends one line with the
 time of the run in Unix seconds, the command name (not its arguments), filter, evidence class, raw and displayed
@@ -331,7 +345,7 @@ The command catalog in `src/catalog.rs` is tapas-owned and audited for internal 
 
 ## Current scope
 
-Tapas covers command, pipe, process, streaming, and user-level integrations for Claude, Codex, and OpenCode (V1 and the V2 beta). Stats, history, discovery, failure tee storage, and other agent integrations are intentionally deferred to later Tapas versions.
+Tapas covers command, pipe, process, streaming, and user-level integrations for Claude, Codex, and OpenCode (V1 and the V2 beta). History, discovery, failure tee storage, and other agent integrations are intentionally deferred to later Tapas versions.
 
 ## License
 
