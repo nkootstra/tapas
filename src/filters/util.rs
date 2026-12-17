@@ -60,10 +60,14 @@ pub(crate) fn append_line(output: &mut Vec<u8>, line: &[u8]) {
 }
 
 pub(crate) fn contains_ignore_ascii_case(haystack: &[u8], needle: &[u8]) -> bool {
-    !needle.is_empty()
-        && haystack
-            .windows(needle.len())
-            .any(|window| window.eq_ignore_ascii_case(needle))
+    let Some(first) = needle.first().map(u8::to_ascii_lowercase) else {
+        return false;
+    };
+    // Checking the first byte inline skips the full comparison, which is not
+    // inlined in size-optimized releases, at almost every position.
+    haystack.windows(needle.len()).any(|window| {
+        window[0].to_ascii_lowercase() == first && window.eq_ignore_ascii_case(needle)
+    })
 }
 
 pub(crate) fn byte_after_lines(data: &[u8], line_count: usize) -> usize {
@@ -202,7 +206,7 @@ pub(crate) fn strip_ansi_csi(input: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::find_subslice;
+    use super::{contains_ignore_ascii_case, find_subslice};
 
     fn naive(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         if needle.is_empty() {
@@ -233,6 +237,36 @@ mod tests {
                 .collect();
             assert_eq!(
                 find_subslice(&haystack, &needle),
+                naive(&haystack, &needle),
+                "haystack {haystack:?} needle {needle:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn contains_ignore_ascii_case_matches_naive_search() {
+        fn naive(haystack: &[u8], needle: &[u8]) -> bool {
+            !needle.is_empty()
+                && haystack
+                    .windows(needle.len())
+                    .any(|window| window.eq_ignore_ascii_case(needle))
+        }
+        let mut state = 0x9e37_79b9_u32;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        for _ in 0..20_000 {
+            let haystack: Vec<u8> = (0..next() % 60)
+                .map(|_| b"aAbB:\n"[next() as usize % 6])
+                .collect();
+            let needle: Vec<u8> = (0..next() % 5)
+                .map(|_| b"aAbB:\n"[next() as usize % 6])
+                .collect();
+            assert_eq!(
+                contains_ignore_ascii_case(&haystack, &needle),
                 naive(&haystack, &needle),
                 "haystack {haystack:?} needle {needle:?}"
             );
