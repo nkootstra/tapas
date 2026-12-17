@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.5](https://github.com/nkootstra/tapas/compare/v0.15.4...v0.15.5) - 2026-12-17
+
+### Patch changes
+
+- stop re-running the npm install matcher inside the package pipe filter ([#199](https://github.com/nkootstra/tapas/pull/199))
+
 ## [0.15.4](https://github.com/nkootstra/tapas/compare/v0.15.3...v0.15.4) - 2026-12-17
 
 ### Patch changes
