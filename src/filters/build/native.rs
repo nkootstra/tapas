@@ -13,7 +13,7 @@ pub(super) fn compact_build(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         let input = input.strip_suffix(b"\n").unwrap_or(input);
         for raw in input.split(|byte| *byte == b'\n') {
             let clean = strip_ansi(raw);
-            let line = clean.as_slice();
+            let line = clean.as_ref();
             if is_make_directory_noise(line) {
                 continue;
             }

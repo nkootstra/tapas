@@ -11,8 +11,8 @@ mod util;
 
 pub(crate) use crate::catalog::command_basename_bytes as command_basename;
 pub(crate) use util::{
-    append_line, byte_after_lines, contains_ignore_ascii_case, find_subslice, normalize_log_line,
-    rfind_subslice, starts_with_any, strip_ansi, strip_ansi_csi, timestamp_end,
+    append_line, byte_after_lines, contains_ignore_ascii_case, find_subslice, memchr,
+    normalize_log_line, rfind_subslice, starts_with_any, strip_ansi, strip_ansi_csi, timestamp_end,
     trim_ascii_end_space,
 };
 
