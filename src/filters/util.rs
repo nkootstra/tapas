@@ -14,15 +14,19 @@ pub(crate) fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         return None;
     }
     let last_start = haystack.len() - needle.len();
-    let anchor = rarest_byte_index(needle);
+    let (anchor, check) = rarest_byte_indexes(needle);
     let anchor_byte = needle[anchor];
+    let check_byte = needle[check];
     // The anchor byte of a match at `start` sits at `start + anchor`, so only
     // anchors in `anchor..=last_start + anchor` can begin a full match.
     let mut from = anchor;
     while from <= last_start + anchor {
         let found = from + memchr(anchor_byte, &haystack[from..=last_start + anchor])?;
         let start = found - anchor;
-        if &haystack[start..start + needle.len()] == needle {
+        // The second rarest byte rejects most candidates without a call to
+        // `memcmp`, which size-optimized releases do not inline.
+        if haystack[start + check] == check_byte && &haystack[start..start + needle.len()] == needle
+        {
             return Some(start);
         }
         from = found + 1;
@@ -30,34 +34,42 @@ pub(crate) fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     None
 }
 
-/// Returns the index of the needle byte least likely to occur in command
-/// output, so `memchr` stops on as few false candidates as possible.
-fn rarest_byte_index(needle: &[u8]) -> usize {
-    // Inlined by hand: size-optimized releases otherwise call a function per
-    // needle byte, on every search.
-    #[inline(always)]
-    fn commonness(byte: u8) -> u8 {
-        match byte {
-            b' ' => 4,
-            b'a' | b'e' | b'i' | b'n' | b'o' | b'r' | b's' | b't' => 3,
-            b'a'..=b'z' | b'0'..=b'9' | b'.' | b'/' | b'-' | b':' | b'\n' => 2,
-            _ => 1,
-        }
-    }
-    let mut rarest = 0;
-    let mut rarest_commonness = u8::MAX;
+/// Returns the indexes of the rarest and second rarest needle bytes in
+/// command output: `memchr` stops only on the first, and the second filters
+/// those stops before a full comparison. A one-byte needle returns 0 twice.
+fn rarest_byte_indexes(needle: &[u8]) -> (usize, usize) {
+    let mut rarest = (0, u8::MAX);
+    let mut second = (0, u8::MAX);
     for (index, byte) in needle.iter().enumerate() {
-        let commonness = commonness(*byte);
-        if commonness < rarest_commonness {
-            rarest = index;
-            rarest_commonness = commonness;
-            if commonness == 1 {
-                break;
-            }
+        let rank = BYTE_RANK[usize::from(*byte)];
+        if rank < rarest.1 {
+            second = rarest;
+            rarest = (index, rank);
+        } else if rank < second.1 {
+            second = (index, rank);
         }
     }
-    rarest
+    (rarest.0, second.0)
 }
+
+/// How common each byte is in command output, from 0 (rarest) to 255 (the
+/// space). Ranked by mean per-fixture frequency over the regression
+/// fixtures; bytes that never occur there take the lowest ranks.
+static BYTE_RANK: [u8; 256] = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 195, 246, 9, 10, 166, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+    22, 23, 176, 24, 25, 26, 27, 255, 153, 225, 175, 28, 158, 140, 188, 204, 206, 169, 219, 208,
+    239, 245, 234, 241, 237, 232, 227, 228, 221, 223, 209, 216, 205, 231, 174, 179, 202, 189, 157,
+    203, 217, 183, 196, 198, 210, 185, 173, 172, 194, 154, 170, 186, 193, 197, 199, 191, 147, 201,
+    207, 214, 187, 167, 168, 156, 163, 159, 192, 145, 184, 160, 224, 165, 251, 230, 242, 244, 254,
+    233, 235, 229, 252, 178, 211, 243, 240, 248, 247, 238, 171, 249, 250, 253, 236, 213, 215, 226,
+    218, 212, 182, 190, 181, 164, 29, 200, 30, 177, 31, 151, 32, 132, 33, 34, 35, 36, 146, 136, 37,
+    38, 142, 39, 40, 133, 150, 222, 41, 137, 149, 42, 43, 44, 45, 180, 46, 47, 48, 161, 49, 50,
+    139, 51, 52, 148, 53, 54, 55, 56, 57, 155, 58, 59, 60, 61, 62, 138, 63, 64, 65, 66, 135, 67,
+    152, 143, 141, 68, 69, 70, 71, 72, 73, 162, 134, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 144,
+    84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 220, 103, 104,
+    105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123,
+    124, 125, 126, 127, 128, 129, 130, 131,
+];
 
 /// Returns the index of the first `byte` in `haystack`. libc's `memchr` is
 /// word- or SIMD-parallel on every supported target, independent of the
@@ -252,7 +264,9 @@ pub(crate) fn strip_ansi_csi(input: &[u8]) -> Vec<u8> {
 mod tests {
     use std::borrow::Cow;
 
-    use super::{contains_ignore_ascii_case, find_subslice, starts_with_any, strip_ansi};
+    use super::{
+        contains_ignore_ascii_case, find_subslice, rarest_byte_indexes, starts_with_any, strip_ansi,
+    };
 
     #[test]
     fn strip_ansi_borrows_plain_input_and_strips_escapes() {
@@ -349,6 +363,19 @@ mod tests {
                 "haystack {haystack:?} needle {needle:?}"
             );
         }
+    }
+
+    #[test]
+    fn rarest_byte_indexes_skip_common_bytes() {
+        // "error " anchors on neither the space nor 'e', the two most common
+        // bytes, and checks a different byte than it anchors on.
+        let (anchor, check) = rarest_byte_indexes(b"error ");
+        assert!(!matches!(b"error "[anchor], b' ' | b'e'));
+        assert_ne!(anchor, check);
+        // An uppercase or symbol byte outranks lowercase text.
+        let (anchor, _) = rarest_byte_indexes(b"npm ERR!");
+        assert!(!b"npm ERR!"[anchor].is_ascii_lowercase() && b"npm ERR!"[anchor] != b' ');
+        assert_eq!(rarest_byte_indexes(b"x"), (0, 0));
     }
 
     #[test]
