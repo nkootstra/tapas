@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.3](https://github.com/nkootstra/tapas/compare/v0.15.2...v0.15.3) - 2026-12-17
+
+### Patch changes
+
+- inline needle byte scoring in substring search ([#193](https://github.com/nkootstra/tapas/pull/193))
+
 ## [0.15.2](https://github.com/nkootstra/tapas/compare/v0.15.1...v0.15.2) - 2026-12-17
 
 ### Patch changes
