@@ -107,8 +107,8 @@ impl Signals {
     pub fn compute(input: &[u8]) -> Self {
         let mut bits = 0_u32;
         // Every needle is at least two bytes long, so none starts at the last byte.
-        for offset in 0..input.len().saturating_sub(1) {
-            let hash = pair_hash(input[offset], input[offset + 1]);
+        for (offset, pair) in input.windows(2).enumerate() {
+            let hash = pair_hash(pair[0], pair[1]);
             if NEEDLE_PAIRS[hash >> 6] >> (hash & 63) & 1 == 0 {
                 continue;
             }
