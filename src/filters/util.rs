@@ -78,6 +78,20 @@ pub(crate) fn rfind_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         .rposition(|window| window == needle)
 }
 
+/// Reports whether `line` starts with any of `prefixes`.
+///
+/// Releases are built at `opt-level = "z"`, where every `starts_with` is an out-of-line call
+/// into `memcmp`. Comparing the first byte inline first rejects most prefixes without a call,
+/// which matters for per-line checks against long prefix lists.
+pub(crate) fn starts_with_any(line: &[u8], prefixes: &[&[u8]]) -> bool {
+    prefixes.iter().any(|prefix| {
+        prefix
+            .first()
+            .is_none_or(|first| line.first() == Some(first))
+            && line.starts_with(prefix)
+    })
+}
+
 pub(crate) fn append_line(output: &mut Vec<u8>, line: &[u8]) {
     output.extend_from_slice(line);
     output.push(b'\n');
@@ -238,7 +252,7 @@ pub(crate) fn strip_ansi_csi(input: &[u8]) -> Vec<u8> {
 mod tests {
     use std::borrow::Cow;
 
-    use super::{contains_ignore_ascii_case, find_subslice, strip_ansi};
+    use super::{contains_ignore_ascii_case, find_subslice, starts_with_any, strip_ansi};
 
     #[test]
     fn strip_ansi_borrows_plain_input_and_strips_escapes() {
@@ -255,6 +269,21 @@ mod tests {
         assert_eq!(&*strip_ansi(b"x\x1b(By"), b"xBy");
         assert_eq!(&*strip_ansi(b"end\x1b"), b"end");
         assert_eq!(&*strip_ansi(b"cut\x1b[3"), b"cut");
+    }
+
+    #[test]
+    fn starts_with_any_matches_starts_with() {
+        let prefixes: &[&[u8]] = &[b"ab", b"b", b"abc"];
+        for line in [&b""[..], b"a", b"ab", b"abc", b"b", b"ba", b"c"] {
+            assert_eq!(
+                starts_with_any(line, prefixes),
+                prefixes.iter().any(|prefix| line.starts_with(prefix)),
+                "{line:?}"
+            );
+        }
+        assert!(starts_with_any(b"", &[b""]));
+        assert!(starts_with_any(b"x", &[b"", b"y"]));
+        assert!(!starts_with_any(b"x", &[]));
     }
 
     fn naive(haystack: &[u8], needle: &[u8]) -> Option<usize> {

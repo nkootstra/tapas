@@ -256,11 +256,7 @@ impl ByteSliceExt for [u8] {
 
 pub(super) fn matches_npm_install(input: &[u8]) -> bool {
     find_subslice(input, b"added ").is_some() && find_subslice(input, b"packages").is_some()
-        || input.split(|byte| *byte == b'\n').any(|line| {
-            find_subslice(line, b"up to date").is_some()
-                && (find_subslice(line, b"audited").is_some()
-                    || find_subslice(line, b"packages").is_some())
-        })
+        || has_up_to_date_summary(input)
         || find_subslice(input, b"audited ").is_some()
             && find_subslice(input, b"packages").is_some()
         || [
@@ -283,6 +279,73 @@ pub(super) fn matches_npm_install(input: &[u8]) -> bool {
         .any(|needle| find_subslice(input, needle).is_some())
         || find_subslice(input, b"Done in ").is_some() && find_subslice(input, b"s.").is_some()
 }
+/// Reports whether a line holds "up to date" together with "audited" or "packages".
+/// Only lines containing "up to date" are inspected, instead of searching every line.
+fn has_up_to_date_summary(input: &[u8]) -> bool {
+    let mut from = 0;
+    while let Some(found) = find_subslice(&input[from..], b"up to date") {
+        let at = from + found;
+        let start = input[..at]
+            .iter()
+            .rposition(|byte| *byte == b'\n')
+            .map_or(0, |newline| newline + 1);
+        let end = input[at..]
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(input.len(), |newline| at + newline);
+        let line = &input[start..end];
+        if find_subslice(line, b"audited").is_some() || find_subslice(line, b"packages").is_some() {
+            return true;
+        }
+        from = end;
+    }
+    false
+}
+
 use super::bun_yarn::first_token;
 use super::exact::trim_ascii;
 use super::{append_line, find_subslice, strip_ansi};
+
+#[cfg(test)]
+mod tests {
+    use super::{find_subslice, has_up_to_date_summary};
+
+    fn naive(input: &[u8]) -> bool {
+        input.split(|byte| *byte == b'\n').any(|line| {
+            find_subslice(line, b"up to date").is_some()
+                && (find_subslice(line, b"audited").is_some()
+                    || find_subslice(line, b"packages").is_some())
+        })
+    }
+
+    #[test]
+    fn up_to_date_summary_matches_per_line_search() {
+        let pieces: &[&[u8]] = &[
+            b"up to date",
+            b"audited",
+            b"packages",
+            b"\n",
+            b" ",
+            b"up to",
+        ];
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..5_000 {
+            let mut input = Vec::new();
+            for _ in 0..next() % 10 {
+                input.extend_from_slice(pieces[(next() % pieces.len() as u64) as usize]);
+            }
+            assert_eq!(
+                has_up_to_date_summary(&input),
+                naive(&input),
+                "{:?}",
+                String::from_utf8_lossy(&input)
+            );
+        }
+    }
+}

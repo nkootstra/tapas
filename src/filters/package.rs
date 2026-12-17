@@ -1,7 +1,7 @@
 use super::{
     EvidenceClass, FilterError, FilterOutput, StreamFilterDecision, StreamFilterInput,
-    StreamFilterOutput, append_line, byte_after_lines, command_basename, find_subslice, strip_ansi,
-    trim_ascii_end_space as trim_end,
+    StreamFilterOutput, append_line, byte_after_lines, command_basename, find_subslice,
+    starts_with_any, strip_ansi, trim_ascii_end_space as trim_end,
 };
 
 const TREE_PREFIXES: &[&[u8]] = &[
