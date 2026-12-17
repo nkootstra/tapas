@@ -9,13 +9,38 @@ pub(super) fn matches_js_test(input: &[u8]) -> bool {
 }
 
 fn matches_mocha(input: &[u8]) -> bool {
-    input.split(|byte| *byte == b'\n').any(|line| {
-        let line = line.trim_ascii();
-        is_number_summary(line, b" passing") || is_number_summary(line, b" failing")
-    })
+    has_number_summary_line(input, b" passing") || has_number_summary_line(input, b" failing")
+}
+
+/// Reports whether any trimmed line is a mocha `N <marker>` summary. Only the
+/// lines that contain `marker` are inspected, so input without it costs one
+/// substring search instead of a search per line.
+fn has_number_summary_line(input: &[u8], marker: &[u8]) -> bool {
+    let mut from = 0;
+    while let Some(found) = find_subslice(&input[from..], marker) {
+        let at = from + found;
+        let start = input[..at]
+            .iter()
+            .rposition(|byte| *byte == b'\n')
+            .map_or(0, |newline| newline + 1);
+        let end = input[at..]
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(input.len(), |newline| at + newline);
+        if is_number_summary(input[start..end].trim_ascii(), marker) {
+            return true;
+        }
+        from = end;
+    }
+    false
 }
 
 fn matches_node_test(input: &[u8]) -> bool {
+    // Every match needs a line starting with "# tests ", so input without
+    // that text skips the per-line scan.
+    if find_subslice(input, b"# tests ").is_none() {
+        return false;
+    }
     let mut has_tests = false;
     let mut has_result = false;
     for line in input.split(|byte| *byte == b'\n') {
@@ -163,3 +188,74 @@ fn is_node_trailer(line: &[u8]) -> bool {
         .any(|prefix| line.starts_with(prefix))
 }
 use super::{append_line, find_subslice, strip_ansi};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The per-line scans the whole-input searches replace.
+    fn matches_mocha_per_line(input: &[u8]) -> bool {
+        input.split(|byte| *byte == b'\n').any(|line| {
+            let line = line.trim_ascii();
+            is_number_summary(line, b" passing") || is_number_summary(line, b" failing")
+        })
+    }
+
+    fn matches_node_test_per_line(input: &[u8]) -> bool {
+        let mut has_tests = false;
+        let mut has_result = false;
+        for line in input.split(|byte| *byte == b'\n') {
+            let line = line.trim_ascii();
+            has_tests |= line.starts_with(b"# tests ");
+            has_result |= line.starts_with(b"# fail ")
+                || line.starts_with(b"# pass ")
+                || line.starts_with(b"not ok ")
+                || starts_with_unicode_failure(line);
+        }
+        has_tests && has_result
+    }
+
+    #[test]
+    fn js_matchers_match_per_line_scans() {
+        const PIECES: [&[u8]; 12] = [
+            b"3",
+            b"12",
+            b" passing",
+            b" failing",
+            b" (4ms)",
+            b"x",
+            b" ",
+            b"\n",
+            b"# tests ",
+            b"# pass ",
+            b"not ok ",
+            "\u{2716} ".as_bytes(),
+        ];
+        let mut state = 0x853c_49e6_748f_ea9b_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..50_000 {
+            let input: Vec<u8> = (0..next() % 12)
+                .flat_map(|_| {
+                    PIECES[(next() % PIECES.len() as u64) as usize]
+                        .iter()
+                        .copied()
+                })
+                .collect();
+            assert_eq!(
+                matches_mocha(&input),
+                matches_mocha_per_line(&input),
+                "{input:?}"
+            );
+            assert_eq!(
+                matches_node_test(&input),
+                matches_node_test_per_line(&input),
+                "{input:?}"
+            );
+        }
+    }
+}
