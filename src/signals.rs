@@ -98,7 +98,12 @@ impl Signals {
             }
             let past_last = PAST_LAST_NEEDLE[input[offset] as usize];
             for &(needle, bit) in &NEEDLES[first as usize..past_last as usize] {
-                if bits & bit == 0 && input[offset..].starts_with(needle) {
+                // Every needle is at least two bytes long; checking the second byte inline
+                // rejects most candidates without an out-of-line comparison call.
+                if bits & bit == 0
+                    && input.get(offset + 1) == Some(&needle[1])
+                    && input[offset..].starts_with(needle)
+                {
                     bits |= bit;
                 }
             }
@@ -135,5 +140,47 @@ impl Signals {
 
     pub fn npm_install(self) -> bool {
         self.bits & NPM_INSTALL != 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NEEDLES, Signals};
+
+    fn naive(input: &[u8]) -> Signals {
+        let bits = NEEDLES
+            .iter()
+            .filter(|(needle, _)| input.windows(needle.len()).any(|window| window == *needle))
+            .fold(0, |bits, (_, bit)| bits | bit);
+        Signals { bits }
+    }
+
+    #[test]
+    fn compute_matches_naive_search() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..5_000 {
+            let mut input = Vec::new();
+            for _ in 0..next() % 12 {
+                let (needle, _) = NEEDLES[(next() % NEEDLES.len() as u64) as usize];
+                // Append a random prefix of a needle, so inputs hold full matches,
+                // near misses and matches cut off at the end of the input.
+                let len = 1 + (next() % needle.len() as u64) as usize;
+                input.extend_from_slice(&needle[..len.max(needle.len() * (next() % 2) as usize)]);
+                input.push(b" \tx\n"[(next() % 4) as usize]);
+            }
+            input.truncate((next() % (input.len() as u64 + 1)) as usize);
+            assert_eq!(
+                Signals::compute(&input),
+                naive(&input),
+                "{:?}",
+                String::from_utf8_lossy(&input)
+            );
+        }
     }
 }
