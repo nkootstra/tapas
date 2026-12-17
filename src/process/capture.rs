@@ -1,6 +1,9 @@
-use std::ffi::OsString;
+use std::ffi::{CString, OsStr, OsString};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
@@ -82,9 +85,52 @@ pub(super) fn command(argv: &[OsString]) -> io::Result<Command> {
             "missing child command",
         ));
     };
-    let mut command = Command::new(program);
+    let mut command = match std::env::var_os("PATH")
+        .and_then(|search_path| resolve_in_search_path(program, &search_path))
+    {
+        Some(path) => {
+            let mut command = Command::new(path);
+            command.arg0(program);
+            command
+        }
+        None => Command::new(program),
+    };
     command.args(&argv[1..]);
     Ok(command)
+}
+
+/// Finds a bare program name in `search_path` the way `posix_spawnp` would:
+/// the first entry holding an executable regular file. Spawning that absolute
+/// path skips the failed spawn `posix_spawnp` makes in every earlier entry,
+/// which costs about a tenth of a millisecond each on macOS.
+///
+/// Returns `None`, leaving the lookup and its errors to the system, for a
+/// name with a slash, for no match, and when a relative entry comes before the
+/// match, since it would resolve against the working directory.
+fn resolve_in_search_path(program: &OsStr, search_path: &OsStr) -> Option<PathBuf> {
+    let name = program.as_bytes();
+    if name.is_empty() || name.contains(&b'/') {
+        return None;
+    }
+    for directory in search_path.as_bytes().split(|byte| *byte == b':') {
+        if !directory.starts_with(b"/") {
+            return None;
+        }
+        let candidate = Path::new(OsStr::from_bytes(directory)).join(program);
+        if is_executable_file(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(path_c) = CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `path_c` is a NUL-terminated string that outlives the call.
+    let executable = unsafe { libc::access(path_c.as_ptr(), libc::X_OK) } == 0;
+    executable && path.metadata().is_ok_and(|metadata| metadata.is_file())
 }
 
 fn drain_child(
@@ -268,5 +314,66 @@ impl<'a> DrainState<'a> {
             overflowed,
             input_bytes: self.input_bytes,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn write_file(path: &Path, mode: u32) {
+        std::fs::write(path, b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn search_path_resolution_picks_the_first_executable_file() {
+        let root = std::env::temp_dir().join(format!("tapas-resolve-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let [plain, directory, first, second] =
+            ["plain", "directory", "first", "second"].map(|name| root.join(name));
+        for path in [&plain, &directory, &first, &second] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        write_file(&plain.join("tool"), 0o644);
+        std::fs::create_dir(directory.join("tool")).unwrap();
+        write_file(&first.join("tool"), 0o755);
+        write_file(&second.join("tool"), 0o755);
+        let joined = |entries: &[&str]| OsString::from(entries.join(":"));
+        let [plain, directory, first, second] =
+            [&plain, &directory, &first, &second].map(|path| path.to_str().unwrap());
+        let resolve = |name: &str, entries: &[&str]| {
+            resolve_in_search_path(OsStr::new(name), &joined(entries))
+        };
+
+        assert_eq!(
+            resolve("tool", &["/nonexistent", plain, directory, first, second]),
+            Some(Path::new(first).join("tool"))
+        );
+        assert_eq!(
+            resolve("tool", &[first, "relative"]),
+            Some(Path::new(first).join("tool"))
+        );
+        assert_eq!(resolve("tool", &["relative", first]), None);
+        assert_eq!(resolve("tool", &["", first]), None);
+        assert_eq!(resolve("tool", &[plain, directory]), None);
+        assert_eq!(resolve("missing", &[first]), None);
+        assert_eq!(resolve("./tool", &[first]), None);
+        assert_eq!(resolve(&format!("{first}/tool"), &[second]), None);
+        assert_eq!(resolve("", &[first]), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn resolved_command_keeps_the_typed_program_name_as_argv0() {
+        let argv = ["sh", "-c", "ps -o args= -p $$; true"].map(OsString::from);
+        let output = command(&argv).unwrap().output().unwrap();
+        assert!(output.status.success());
+        assert!(
+            output.stdout.starts_with(b"sh -c"),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
     }
 }
