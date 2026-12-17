@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.4](https://github.com/nkootstra/tapas/compare/v0.15.3...v0.15.4) - 2026-12-17
+
+### Patch changes
+
+- check the second needle byte inline before comparing pipe signals ([#195](https://github.com/nkootstra/tapas/pull/195))
+
 ## [0.15.3](https://github.com/nkootstra/tapas/compare/v0.15.2...v0.15.3) - 2026-12-17
 
 ### Patch changes
