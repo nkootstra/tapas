@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.13](https://github.com/nkootstra/tapas/compare/v0.15.12...v0.15.13) - 2026-12-17
+
+### Patch changes
+
+- walk byte pairs with windows in Signals::compute ([#222](https://github.com/nkootstra/tapas/pull/222))
+
 ## [0.15.12](https://github.com/nkootstra/tapas/compare/v0.15.11...v0.15.12) - 2026-12-17
 
 ### Patch changes
