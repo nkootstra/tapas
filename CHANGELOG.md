@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.15](https://github.com/nkootstra/tapas/compare/v0.15.14...v0.15.15) - 2026-12-17
+
+### Patch changes
+
+- resolve the wrapped program on PATH before spawning it ([#227](https://github.com/nkootstra/tapas/pull/227))
+
 ## [0.15.14](https://github.com/nkootstra/tapas/compare/v0.15.13...v0.15.14) - 2026-12-17
 
 ### Patch changes
