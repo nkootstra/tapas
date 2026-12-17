@@ -64,11 +64,21 @@ const DEFAULT_FILTERS: &[FilterSpec] = &[
         infra::matches_container_pipe,
         infra::apply_container_pipe,
     ),
-    FilterSpec::ungated("package", package::matches_pipe, package::apply_pipe),
+    FilterSpec::new(
+        "package",
+        package_gate,
+        package::matches_pipe,
+        package::apply_pipe,
+    ),
     FilterSpec::routed("listing", None, listing::try_apply_matched),
     FilterSpec::ungated("curl", infra::matches_curl_pipe, infra::apply_curl_pipe),
     FilterSpec::ungated("generic", generic::matches, generic::apply_matched),
 ];
+
+// Every input the package pipe matcher accepts contains an npm-install signal needle.
+fn package_gate(signals: Signals) -> bool {
+    signals.npm_install()
+}
 
 fn test_tools_gate(signals: Signals) -> bool {
     signals.cargo_test()
@@ -158,5 +168,47 @@ fn passthrough(input: &[u8]) -> DispatchResult<'_> {
         bytes: Cow::Borrowed(input),
         filter_name: "passthrough",
         evidence: crate::filters::EvidenceClass::ByteExact,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Signals, package, package_gate};
+
+    #[test]
+    fn package_gate_admits_every_npm_install_shape() {
+        let inputs: &[&[u8]] = &[
+            b"added 12 packages in 3s",
+            b"\nup to date, audited 40 packages",
+            b"x up to date packages",
+            b"audited 40 packages",
+            b"npm error code E404",
+            b"npm ERR! missing script",
+            b"npm WARN deprecated",
+            b"npm warn deprecated",
+            b"Packages: +12",
+            b"Packages: -3",
+            b"Already up to date",
+            b"3 packages installed [1.2s]",
+            b"success Saved 1 new dependency.",
+            b"Package operations: 1 install",
+            b"Lock file operations: 1 install",
+            b"Nothing to install or update",
+            b"No security vulnerability advisories found",
+            b"Your requirements could not be resolved",
+            b"Done in 1.5s.",
+        ];
+        for input in inputs {
+            assert!(
+                package::matches_pipe(input),
+                "{}",
+                String::from_utf8_lossy(input)
+            );
+            assert!(
+                package_gate(Signals::compute(input)),
+                "{}",
+                String::from_utf8_lossy(input)
+            );
+        }
     }
 }
