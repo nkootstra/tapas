@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.10](https://github.com/nkootstra/tapas/compare/v0.15.9...v0.15.10) - 2026-12-17
+
+### Patch changes
+
+- search package error markers only when a decision needs them ([#215](https://github.com/nkootstra/tapas/pull/215))
+
 ## [0.15.9](https://github.com/nkootstra/tapas/compare/v0.15.8...v0.15.9) - 2026-12-17
 
 ### Patch changes
