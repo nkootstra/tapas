@@ -1,10 +1,48 @@
+/// Returns the index of the first occurrence of `needle` in `haystack`.
+///
+/// Matchers call this hundreds of times over the full input, so it must not
+/// pay a `memcmp` per byte. Blocks of candidate positions are screened by
+/// comparing only the needle's first and last bytes, a branch-free loop that
+/// LLVM vectorizes; the full comparison runs only where both bytes agree.
 pub(crate) fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() {
-        return Some(0);
+    const BLOCK: usize = 32;
+
+    let (&first, rest) = match needle.split_first() {
+        Some(split) => split,
+        None => return Some(0),
+    };
+    if rest.is_empty() {
+        return haystack.iter().position(|byte| *byte == first);
     }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
+    if needle.len() > haystack.len() {
+        return None;
+    }
+    let last_offset = rest.len();
+    let last = needle[last_offset];
+    // Every start in 0..starts leaves room for the whole needle.
+    let starts = haystack.len() - last_offset;
+    let matches_at = |start: usize| {
+        haystack[start] == first
+            && haystack[start + last_offset] == last
+            && &haystack[start + 1..start + needle.len()] == rest
+    };
+
+    let mut start = 0;
+    while start + BLOCK <= starts {
+        let heads: &[u8; BLOCK] = haystack[start..start + BLOCK].try_into().unwrap();
+        let tails: &[u8; BLOCK] = haystack[start + last_offset..start + last_offset + BLOCK]
+            .try_into()
+            .unwrap();
+        let mut candidate = false;
+        for (head, tail) in heads.iter().zip(tails) {
+            candidate |= (*head == first) & (*tail == last);
+        }
+        if candidate && let Some(offset) = (0..BLOCK).find(|offset| matches_at(start + offset)) {
+            return Some(start + offset);
+        }
+        start += BLOCK;
+    }
+    (start..starts).find(|start| matches_at(*start))
 }
 
 pub(crate) fn rfind_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -160,4 +198,57 @@ pub(crate) fn strip_ansi_csi(input: &[u8]) -> Vec<u8> {
         }
     }
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::find_subslice;
+
+    fn naive(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+        if needle.is_empty() {
+            return Some(0);
+        }
+        haystack
+            .windows(needle.len())
+            .position(|window| window == needle)
+    }
+
+    #[test]
+    fn find_subslice_matches_naive_search() {
+        // A small alphabet forces many partial first/last-byte candidates,
+        // and lengths around the block size exercise the block and tail paths.
+        let mut state = 0x2545_f491_u32;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        for _ in 0..20_000 {
+            let haystack: Vec<u8> = (0..next() % 100)
+                .map(|_| b"ab\n"[next() as usize % 3])
+                .collect();
+            let needle: Vec<u8> = (0..next() % 6)
+                .map(|_| b"ab\n"[next() as usize % 3])
+                .collect();
+            assert_eq!(
+                find_subslice(&haystack, &needle),
+                naive(&haystack, &needle),
+                "haystack {haystack:?} needle {needle:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn find_subslice_edges() {
+        assert_eq!(find_subslice(b"", b""), Some(0));
+        assert_eq!(find_subslice(b"", b"a"), None);
+        assert_eq!(find_subslice(b"ab", b"abc"), None);
+        assert_eq!(find_subslice(b"abc", b"abc"), Some(0));
+        let mut long = vec![b'x'; 70];
+        long.extend_from_slice(b"npm WARN");
+        assert_eq!(find_subslice(&long, b"npm WARN"), Some(70));
+        assert_eq!(find_subslice(&long, b"WARN"), Some(74));
+        assert_eq!(find_subslice(&long, b"npm WARN!"), None);
+    }
 }
