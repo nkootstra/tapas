@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.2](https://github.com/nkootstra/tapas/compare/v0.15.1...v0.15.2) - 2026-12-17
+
+### Patch changes
+
+- anchor substring search on libc memchr so size-optimized releases scan fast ([#190](https://github.com/nkootstra/tapas/pull/190))
+
 ## [0.15.1](https://github.com/nkootstra/tapas/compare/v0.15.0...v0.15.1) - 2026-12-17
 
 ### Patch changes
