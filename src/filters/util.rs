@@ -31,6 +31,9 @@ pub(crate) fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// Returns the index of the needle byte least likely to occur in command
 /// output, so `memchr` stops on as few false candidates as possible.
 fn rarest_byte_index(needle: &[u8]) -> usize {
+    // Inlined by hand: size-optimized releases otherwise call a function per
+    // needle byte, on every search.
+    #[inline(always)]
     fn commonness(byte: u8) -> u8 {
         match byte {
             b' ' => 4,
@@ -40,9 +43,15 @@ fn rarest_byte_index(needle: &[u8]) -> usize {
         }
     }
     let mut rarest = 0;
+    let mut rarest_commonness = u8::MAX;
     for (index, byte) in needle.iter().enumerate() {
-        if commonness(*byte) < commonness(needle[rarest]) {
+        let commonness = commonness(*byte);
+        if commonness < rarest_commonness {
             rarest = index;
+            rarest_commonness = commonness;
+            if commonness == 1 {
+                break;
+            }
         }
     }
     rarest
