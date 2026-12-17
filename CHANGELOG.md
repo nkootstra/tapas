@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.7](https://github.com/nkootstra/tapas/compare/v0.15.6...v0.15.7) - 2026-12-17
+
+### Patch changes
+
+- find each gh table row's whitespace runs once instead of per field ([#204](https://github.com/nkootstra/tapas/pull/204))
+
 ## [0.15.6](https://github.com/nkootstra/tapas/compare/v0.15.5...v0.15.6) - 2026-12-17
 
 ### Patch changes
