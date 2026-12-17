@@ -160,28 +160,33 @@ fn trim_end(mut input: &[u8]) -> &[u8] {
 }
 
 /// Appends `input` to `output` with each inner run of spaces and tabs collapsed to one
-/// space; leading indentation is kept as is. Copies whole runs, not byte by byte.
+/// space; leading indentation is kept as is. Copies the line once, then compacts the
+/// copy in place.
 fn push_collapsed_whitespace(output: &mut Vec<u8>, input: &[u8]) {
-    let is_blank = |byte: &u8| matches!(byte, b' ' | b'\t');
-    let leading = input
+    let start = output.len();
+    output.extend_from_slice(input);
+    let line = &mut output[start..];
+    let leading = line
         .iter()
-        .position(|byte| !is_blank(byte))
-        .unwrap_or(input.len());
-    output.extend_from_slice(&input[..leading]);
-    let mut rest = &input[leading..];
-    while !rest.is_empty() {
-        let word = rest.iter().position(is_blank).unwrap_or(rest.len());
-        output.extend_from_slice(&rest[..word]);
-        rest = &rest[word..];
-        let blanks = rest
-            .iter()
-            .position(|byte| !is_blank(byte))
-            .unwrap_or(rest.len());
-        if blanks > 0 {
-            output.push(b' ');
+        .position(|byte| !matches!(byte, b' ' | b'\t'))
+        .unwrap_or(line.len());
+    let mut write = leading;
+    let mut after_blank = false;
+    for read in leading..line.len() {
+        let byte = line[read];
+        if matches!(byte, b' ' | b'\t') {
+            if !after_blank {
+                line[write] = b' ';
+                write += 1;
+            }
+            after_blank = true;
+        } else {
+            line[write] = byte;
+            write += 1;
+            after_blank = false;
         }
-        rest = &rest[blanks..];
     }
+    output.truncate(start + write);
 }
 
 fn append_output_line(output: &mut Vec<u8>, line: &[u8], count: usize) {
