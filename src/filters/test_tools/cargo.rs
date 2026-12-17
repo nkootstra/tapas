@@ -84,17 +84,18 @@ fn should_keep_cargo(line: &[u8]) -> bool {
     if line.starts_with(b"error: test failed, to rerun pass") {
         return false;
     }
-    [
-        b"error[".as_slice(),
-        b"error:",
-        b"warning:",
-        b"test result:",
-        b"panicked at",
-        b"---- ",
-        b"bench:",
-    ]
-    .iter()
-    .any(|needle| find_subslice(line, needle).is_some())
+    contains_any(
+        line,
+        &[
+            b"error[".as_slice(),
+            b"error:",
+            b"warning:",
+            b"test result:",
+            b"panicked at",
+            b"---- ",
+            b"bench:",
+        ],
+    )
 }
 
 fn is_cargo_error_context(line: &[u8]) -> bool {
@@ -162,5 +163,5 @@ pub(super) fn head_tail(input: Vec<u8>, head: usize, tail: usize) -> Vec<u8> {
     }
     output
 }
-use super::{append_line, find_subslice, strip_ansi};
+use super::{append_line, contains_any, find_subslice, strip_ansi};
 use std::collections::VecDeque;

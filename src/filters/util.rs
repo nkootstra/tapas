@@ -34,6 +34,35 @@ pub(crate) fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     None
 }
 
+/// Reports whether any needle occurs in `haystack`, like calling
+/// `find_subslice` once per needle. Meant for short haystacks such as single
+/// lines: it makes one pass and checks needles only at bytes that start one,
+/// where separate searches would each pay their own setup and libc call.
+pub(crate) fn contains_any(haystack: &[u8], needles: &[&[u8]]) -> bool {
+    let mut first_bytes = [0u64; 4];
+    for needle in needles {
+        let Some(&byte) = needle.first() else {
+            return true;
+        };
+        first_bytes[usize::from(byte >> 6)] |= 1 << (byte & 63);
+    }
+    for (start, &byte) in haystack.iter().enumerate() {
+        if first_bytes[usize::from(byte >> 6)] >> (byte & 63) & 1 == 0 {
+            continue;
+        }
+        let rest = &haystack[start..];
+        if needles.iter().any(|needle| {
+            needle[0] == byte
+                && needle.len() <= rest.len()
+                && (needle.len() < 2 || rest[1] == needle[1])
+                && rest.starts_with(needle)
+        }) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Returns the indexes of the rarest and second rarest needle bytes in
 /// command output: `memchr` stops only on the first, and the second filters
 /// those stops before a full comparison. A one-byte needle returns 0 twice.
@@ -265,7 +294,8 @@ mod tests {
     use std::borrow::Cow;
 
     use super::{
-        contains_ignore_ascii_case, find_subslice, rarest_byte_indexes, starts_with_any, strip_ansi,
+        contains_any, contains_ignore_ascii_case, find_subslice, rarest_byte_indexes,
+        starts_with_any, strip_ansi,
     };
 
     #[test]
@@ -376,6 +406,37 @@ mod tests {
         let (anchor, _) = rarest_byte_indexes(b"npm ERR!");
         assert!(!b"npm ERR!"[anchor].is_ascii_lowercase() && b"npm ERR!"[anchor] != b' ');
         assert_eq!(rarest_byte_indexes(b"x"), (0, 0));
+    }
+
+    #[test]
+    fn contains_any_matches_per_needle_search() {
+        let mut state = 0x2545_f491_u32;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        for _ in 0..20_000 {
+            let haystack: Vec<u8> = (0..next() % 40)
+                .map(|_| b"ab \xe2"[next() as usize % 4])
+                .collect();
+            let needles: Vec<Vec<u8>> = (0..next() % 5)
+                .map(|_| {
+                    (0..next() % 4)
+                        .map(|_| b"ab \xe2"[next() as usize % 4])
+                        .collect()
+                })
+                .collect();
+            let needles: Vec<&[u8]> = needles.iter().map(Vec::as_slice).collect();
+            assert_eq!(
+                contains_any(&haystack, &needles),
+                needles
+                    .iter()
+                    .any(|needle| find_subslice(&haystack, needle).is_some()),
+                "haystack {haystack:?} needles {needles:?}"
+            );
+        }
     }
 
     #[test]

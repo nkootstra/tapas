@@ -66,26 +66,27 @@ fn scan_jest(input: &[u8], output: &mut Vec<u8>) {
 }
 
 fn should_keep_jest(line: &[u8]) -> bool {
-    [
-        b"FAIL ".as_slice(),
-        b"FAIL\t",
-        "● ".as_bytes(),
-        b"Expected:",
-        b"Received:",
-        b"expect(",
-        b"Error:",
-        b"Test Suites:",
-        b"Tests:",
-        b"Test Files",
-        "✗ ".as_bytes(),
-        "✕ ".as_bytes(),
-        b" failed",
-        b"Failed",
-        b">   ",
-        b"E   ",
-    ]
-    .iter()
-    .any(|needle| find_subslice(line, needle).is_some())
+    contains_any(
+        line,
+        &[
+            b"FAIL ".as_slice(),
+            b"FAIL\t",
+            "● ".as_bytes(),
+            b"Expected:",
+            b"Received:",
+            b"expect(",
+            b"Error:",
+            b"Test Suites:",
+            b"Tests:",
+            b"Test Files",
+            "✗ ".as_bytes(),
+            "✕ ".as_bytes(),
+            b" failed",
+            b"Failed",
+            b">   ",
+            b"E   ",
+        ],
+    )
 }
 
 /// A stack frame (`at fn (file:line:col)`) or vitest's `❯ file:line:col`
@@ -122,4 +123,4 @@ pub(super) fn nonzero_count_before(line: &[u8], marker: &[u8]) -> bool {
     start < end - 1 && line[start..end - 1].iter().any(|byte| *byte != b'0')
 }
 use super::cargo::head_tail;
-use super::{append_line, find_subslice, strip_ansi};
+use super::{append_line, contains_any, find_subslice, strip_ansi};

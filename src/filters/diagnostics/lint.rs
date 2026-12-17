@@ -1,4 +1,4 @@
-use super::super::{append_line, find_subslice, strip_ansi_csi as strip_ansi};
+use super::super::{append_line, contains_any, find_subslice, strip_ansi_csi as strip_ansi};
 
 pub(super) fn matches_lint(input: &[u8]) -> bool {
     find_subslice(input, b" problems").is_some()
@@ -74,10 +74,7 @@ fn looks_like_file_header(line: &[u8]) -> bool {
 }
 
 fn looks_like_lint_diagnostic(line: &[u8]) -> bool {
-    if ![b"error".as_slice(), b"warning", b"lint/"]
-        .iter()
-        .any(|needle| find_subslice(line, needle).is_some())
-    {
+    if !contains_any(line, &[b"error".as_slice(), b"warning", b"lint/"]) {
         return false;
     }
     if numeric_location_prefix(line) {

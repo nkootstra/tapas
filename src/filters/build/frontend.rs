@@ -318,12 +318,8 @@ pub(super) fn classify_build_line(line: &[u8]) -> BuildLine {
     {
         return BuildLine::MakeProgress;
     }
-    if [b"error:".as_slice(), b"error[", b"ERROR", b"FAIL"]
-        .iter()
-        .any(|needle| find_subslice(line, needle).is_some())
-        || [b"warning:".as_slice(), b"WARN"]
-            .iter()
-            .any(|needle| find_subslice(line, needle).is_some())
+    if contains_any(line, &[b"error:".as_slice(), b"error[", b"ERROR", b"FAIL"])
+        || contains_any(line, &[b"warning:".as_slice(), b"WARN"])
     {
         return BuildLine::Kept;
     }
@@ -331,4 +327,6 @@ pub(super) fn classify_build_line(line: &[u8]) -> BuildLine {
 }
 use super::exact::{strip_ansi, trim_ascii};
 use super::native::ninja_completed;
-use super::{append_line, byte_after_lines, find_subslice, trim_ascii_end, trim_ascii_start};
+use super::{
+    append_line, byte_after_lines, contains_any, find_subslice, trim_ascii_end, trim_ascii_start,
+};
