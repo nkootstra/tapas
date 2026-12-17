@@ -12,7 +12,7 @@ pub(super) fn classify_ruff(input: &[u8]) -> Option<RecognizedStream> {
         .split(|byte| *byte == b'\n')
         .map(|line| {
             if line.contains(&0x1b) {
-                let mut clean = strip_ansi_csi(line);
+                let mut clean = strip_ansi_csi(line).into_owned();
                 clean.truncate(clean.trim_ascii_end().len());
                 Cow::Owned(clean)
             } else {

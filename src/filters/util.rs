@@ -313,11 +313,20 @@ pub(crate) fn strip_ansi(input: &[u8]) -> Cow<'_, [u8]> {
     Cow::Owned(output)
 }
 
-pub(crate) fn strip_ansi_csi(input: &[u8]) -> Vec<u8> {
+/// Removes CSI escape sequences (`ESC [` … final byte). Input without an
+/// escape byte, the common case, is returned borrowed; otherwise the text
+/// between escapes is copied in whole segments. A lone ESC that does not
+/// start a CSI sequence is kept.
+pub(crate) fn strip_ansi_csi(input: &[u8]) -> Cow<'_, [u8]> {
+    let Some(first_escape) = memchr(0x1b, input) else {
+        return Cow::Borrowed(input);
+    };
     let mut output = Vec::with_capacity(input.len());
-    let mut cursor = 0;
-    while cursor < input.len() {
-        if input[cursor] == 0x1b && input.get(cursor + 1) == Some(&b'[') {
+    output.extend_from_slice(&input[..first_escape]);
+    let mut cursor = first_escape;
+    loop {
+        // `cursor` is at an ESC byte.
+        if input.get(cursor + 1) == Some(&b'[') {
             cursor += 2;
             while cursor < input.len() {
                 let byte = input[cursor];
@@ -327,11 +336,21 @@ pub(crate) fn strip_ansi_csi(input: &[u8]) -> Vec<u8> {
                 }
             }
         } else {
-            output.push(input[cursor]);
+            output.push(0x1b);
             cursor += 1;
         }
+        let rest = &input[cursor..];
+        match memchr(0x1b, rest) {
+            Some(next) => {
+                output.extend_from_slice(&rest[..next]);
+                cursor += next;
+            }
+            None => {
+                output.extend_from_slice(rest);
+                return Cow::Owned(output);
+            }
+        }
     }
-    output
 }
 
 #[cfg(test)]
@@ -340,7 +359,7 @@ mod tests {
 
     use super::{
         AsciiCaseNeedles, contains_any, contains_ignore_ascii_case, find_subslice,
-        rarest_byte_indexes, starts_with_any, strip_ansi,
+        rarest_byte_indexes, starts_with_any, strip_ansi, strip_ansi_csi,
     };
 
     #[test]
@@ -526,5 +545,43 @@ mod tests {
         assert_eq!(find_subslice(&long, b"npm WARN"), Some(70));
         assert_eq!(find_subslice(&long, b"WARN"), Some(74));
         assert_eq!(find_subslice(&long, b"npm WARN!"), None);
+    }
+
+    #[test]
+    fn strip_ansi_csi_matches_per_byte_strip() {
+        fn per_byte(input: &[u8]) -> Vec<u8> {
+            let mut output = Vec::with_capacity(input.len());
+            let mut cursor = 0;
+            while cursor < input.len() {
+                if input[cursor] == 0x1b && input.get(cursor + 1) == Some(&b'[') {
+                    cursor += 2;
+                    while cursor < input.len() {
+                        let byte = input[cursor];
+                        cursor += 1;
+                        if (0x40..=0x7e).contains(&byte) {
+                            break;
+                        }
+                    }
+                } else {
+                    output.push(input[cursor]);
+                    cursor += 1;
+                }
+            }
+            output
+        }
+        assert!(matches!(strip_ansi_csi(b"plain"), Cow::Borrowed(b"plain")));
+        let mut state = 0x2545_f491_u32;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        for _ in 0..20_000 {
+            let input: Vec<u8> = (0..next() % 24)
+                .map(|_| b"\x1b[;3mx "[next() as usize % 7])
+                .collect();
+            assert_eq!(*strip_ansi_csi(&input), *per_byte(&input), "{input:?}");
+        }
     }
 }
