@@ -99,52 +99,25 @@ pub(super) fn write_name_summary(
 /// advice lines that follow identify the fix; dropping them hides a security
 /// finding behind an otherwise successful install summary.
 fn is_audit_line(line: &[u8]) -> bool {
-    find_subslice(line, b"vulnerabilit").is_some()
-        || line.starts_with(b"To address ")
-        || line.starts_with(b"Some issues need review")
-        || line.starts_with(b"a different dependency")
-        || line.starts_with(b"npm audit fix")
-        || line.starts_with(b"run `npm audit`")
-        || line.starts_with(b"Run `npm audit`")
+    find_subslice(line, b"vulnerabilit").is_some() || starts_with_any(line, AUDIT_PREFIXES)
 }
+
+const AUDIT_PREFIXES: &[&[u8]] = &[
+    b"To address ",
+    b"Some issues need review",
+    b"a different dependency",
+    b"npm audit fix",
+    b"run `npm audit`",
+    b"Run `npm audit`",
+];
 
 pub(super) fn should_keep_install_line(_line: &[u8]) -> bool {
     let line = _line;
     if is_audit_line(line) {
         return true;
     }
-    if line.starts_with(b"npm notice")
+    if starts_with_any(line, DROPPED_INSTALL_PREFIXES)
         || find_subslice(line, b"packages are looking for funding").is_some()
-        || line.starts_with(b"run `npm ")
-        || line.starts_with(b"Progress: ")
-        || line.starts_with(b"Lockfile is up to date")
-        || line.starts_with(b"bun add v")
-        || line.starts_with(b"bun install v")
-        || line.starts_with(b"bun remove v")
-        || line.starts_with(b"yarn add v")
-        || line.starts_with(b"yarn install v")
-        || line.starts_with(b"yarn remove v")
-        || line.starts_with(b"[1/4]")
-        || line.starts_with(b"[2/4]")
-        || line.starts_with(b"[3/4]")
-        || line.starts_with(b"[4/4]")
-        || line.starts_with(b"info ")
-        || line.starts_with(b"installed ")
-        || line.starts_with(b"Loading composer repositories")
-        || line.starts_with(b"Updating dependencies")
-        || line.starts_with(b"Installing dependencies from lock file")
-        || line.starts_with(b"Writing lock file")
-        || line.starts_with(b"Generating ")
-        || line.starts_with(b"Verifying lock file")
-        || line.starts_with(b"Running composer ")
-        || line.starts_with(b"Discovered Package:")
-        || line.starts_with(b"Use the `composer ")
-        || line.starts_with(b"./composer.json has been updated")
-        || line.starts_with(b"> @")
-        || line.starts_with(b"- Downloading ")
-        || line.starts_with(b"- Installing ")
-        || line.starts_with(b"- Locking ")
-        || line.starts_with(b"- Removing ")
         || find_subslice(line, b"packages you rely on are looking for funding").is_some()
     {
         return false;
@@ -154,39 +127,73 @@ pub(super) fn should_keep_install_line(_line: &[u8]) -> bool {
     {
         return true;
     }
-    [
-        b"npm WARN".as_slice(),
-        b"npm warn",
-        b"npm ERR!",
-        b"npm error",
-        b"npm err!",
-        b"WARN ",
-        b"ERROR ",
-        b"warn:",
-        b"error:",
-        b"warning ",
-        b"error ",
-        b"added ",
-        b"removed ",
-        b"changed ",
-        b"up to date",
-        b"up-to-date",
-        b"Already up to date",
-        b"audited ",
-        b"found 0 vulnerabilities",
-        b"found ",
-        b"Packages: ",
-        b"Done in ",
-        b"success ",
-        b"Package operations:",
-        b"Lock file operations:",
-        b"Nothing to install",
-        b"No security vulnerability",
-        b"Your requirements could not be resolved",
-    ]
-    .iter()
-    .any(|prefix| line.starts_with(prefix))
+    starts_with_any(line, KEPT_INSTALL_PREFIXES)
 }
+
+const DROPPED_INSTALL_PREFIXES: &[&[u8]] = &[
+    b"npm notice",
+    b"run `npm ",
+    b"Progress: ",
+    b"Lockfile is up to date",
+    b"bun add v",
+    b"bun install v",
+    b"bun remove v",
+    b"yarn add v",
+    b"yarn install v",
+    b"yarn remove v",
+    b"[1/4]",
+    b"[2/4]",
+    b"[3/4]",
+    b"[4/4]",
+    b"info ",
+    b"installed ",
+    b"Loading composer repositories",
+    b"Updating dependencies",
+    b"Installing dependencies from lock file",
+    b"Writing lock file",
+    b"Generating ",
+    b"Verifying lock file",
+    b"Running composer ",
+    b"Discovered Package:",
+    b"Use the `composer ",
+    b"./composer.json has been updated",
+    b"> @",
+    b"- Downloading ",
+    b"- Installing ",
+    b"- Locking ",
+    b"- Removing ",
+];
+
+const KEPT_INSTALL_PREFIXES: &[&[u8]] = &[
+    b"npm WARN",
+    b"npm warn",
+    b"npm ERR!",
+    b"npm error",
+    b"npm err!",
+    b"WARN ",
+    b"ERROR ",
+    b"warn:",
+    b"error:",
+    b"warning ",
+    b"error ",
+    b"added ",
+    b"removed ",
+    b"changed ",
+    b"up to date",
+    b"up-to-date",
+    b"Already up to date",
+    b"audited ",
+    b"found 0 vulnerabilities",
+    b"found ",
+    b"Packages: ",
+    b"Done in ",
+    b"success ",
+    b"Package operations:",
+    b"Lock file operations:",
+    b"Nothing to install",
+    b"No security vulnerability",
+    b"Your requirements could not be resolved",
+];
 
 pub(super) fn head_tail(
     data: Vec<u8>,
@@ -229,4 +236,4 @@ pub(super) fn matches_package_tree(input: &[u8]) -> bool {
 }
 use super::exact::trim_ascii;
 use super::tree::{contains_tree_marker, is_pnpm_list};
-use super::{byte_after_lines, find_subslice, strip_ansi};
+use super::{byte_after_lines, find_subslice, starts_with_any, strip_ansi};
