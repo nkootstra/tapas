@@ -28,11 +28,11 @@ pub(crate) fn apply_matched(input: &[u8]) -> Result<FilterOutput, FilterError> {
     // Store cleaned lines in one buffer with offsets instead of one Vec per
     // line: a newline-heavy input would otherwise allocate a descriptor per
     // (often empty) line. The trailing offset marks the end of the last line.
-    let mut lines = Vec::new();
+    let mut lines = Vec::with_capacity(input.len());
     let mut offsets = Vec::new();
     let mut start = 0;
     for raw in input.split(|byte| *byte == b'\n') {
-        lines.extend_from_slice(&collapse_whitespace(trim_end(&strip_ansi(raw))));
+        push_collapsed_whitespace(&mut lines, trim_end(&strip_ansi(raw)));
         offsets.push(start);
         start = lines.len();
     }
@@ -159,26 +159,29 @@ fn trim_end(mut input: &[u8]) -> &[u8] {
     input
 }
 
-fn collapse_whitespace(input: &[u8]) -> Vec<u8> {
+/// Appends `input` to `output` with each inner run of spaces and tabs collapsed to one
+/// space; leading indentation is kept as is. Copies whole runs, not byte by byte.
+fn push_collapsed_whitespace(output: &mut Vec<u8>, input: &[u8]) {
+    let is_blank = |byte: &u8| matches!(byte, b' ' | b'\t');
     let leading = input
         .iter()
-        .position(|byte| !matches!(byte, b' ' | b'\t'))
+        .position(|byte| !is_blank(byte))
         .unwrap_or(input.len());
-    let mut output = Vec::with_capacity(input.len());
     output.extend_from_slice(&input[..leading]);
-    let mut index = leading;
-    while index < input.len() {
-        if matches!(input[index], b' ' | b'\t') {
+    let mut rest = &input[leading..];
+    while !rest.is_empty() {
+        let word = rest.iter().position(is_blank).unwrap_or(rest.len());
+        output.extend_from_slice(&rest[..word]);
+        rest = &rest[word..];
+        let blanks = rest
+            .iter()
+            .position(|byte| !is_blank(byte))
+            .unwrap_or(rest.len());
+        if blanks > 0 {
             output.push(b' ');
-            while index < input.len() && matches!(input[index], b' ' | b'\t') {
-                index += 1;
-            }
-        } else {
-            output.push(input[index]);
-            index += 1;
         }
+        rest = &rest[blanks..];
     }
-    output
 }
 
 fn append_output_line(output: &mut Vec<u8>, line: &[u8], count: usize) {
@@ -193,6 +196,50 @@ fn append_output_line(output: &mut Vec<u8>, line: &[u8], count: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn collapse_whitespace_per_byte(input: &[u8]) -> Vec<u8> {
+        let leading = input
+            .iter()
+            .position(|byte| !matches!(byte, b' ' | b'\t'))
+            .unwrap_or(input.len());
+        let mut output = input[..leading].to_vec();
+        let mut index = leading;
+        while index < input.len() {
+            if matches!(input[index], b' ' | b'\t') {
+                output.push(b' ');
+                while index < input.len() && matches!(input[index], b' ' | b'\t') {
+                    index += 1;
+                }
+            } else {
+                output.push(input[index]);
+                index += 1;
+            }
+        }
+        output
+    }
+
+    #[test]
+    fn collapsed_whitespace_matches_per_byte_collapse() {
+        let mut state = 0x853c_49e6_748f_ea9b_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..5_000 {
+            let input: Vec<u8> = (0..next() % 16)
+                .map(|_| b" \tab\r"[(next() % 5) as usize])
+                .collect();
+            let mut output = b"prefix".to_vec();
+            push_collapsed_whitespace(&mut output, &input);
+            assert_eq!(
+                output[6..],
+                collapse_whitespace_per_byte(&input),
+                "{input:?}"
+            );
+        }
+    }
 
     #[test]
     fn keeps_repeated_patch_lines_in_place() {
