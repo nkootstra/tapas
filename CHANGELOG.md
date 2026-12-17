@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.9](https://github.com/nkootstra/tapas/compare/v0.15.8...v0.15.9) - 2026-12-17
+
+### Patch changes
+
+- skip signal positions whose first two bytes begin no needle ([#211](https://github.com/nkootstra/tapas/pull/211))
+
 ## [0.15.8](https://github.com/nkootstra/tapas/compare/v0.15.7...v0.15.8) - 2026-12-17
 
 ### Patch changes
