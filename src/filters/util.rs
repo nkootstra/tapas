@@ -62,7 +62,7 @@ fn rarest_byte_index(needle: &[u8]) -> usize {
 /// Returns the index of the first `byte` in `haystack`. libc's `memchr` is
 /// word- or SIMD-parallel on every supported target, independent of the
 /// optimization level Tapas itself is built with.
-fn memchr(byte: u8, haystack: &[u8]) -> Option<usize> {
+pub(crate) fn memchr(byte: u8, haystack: &[u8]) -> Option<usize> {
     // SAFETY: the pointer and length describe the live `haystack` slice, and
     // a non-null result points inside it.
     let found = unsafe { libc::memchr(haystack.as_ptr().cast(), i32::from(byte), haystack.len()) };
