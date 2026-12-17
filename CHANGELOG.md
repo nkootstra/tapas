@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.11](https://github.com/nkootstra/tapas/compare/v0.15.10...v0.15.11) - 2026-12-17
+
+### Patch changes
+
+- borrow escape-free lines in strip_ansi_csi instead of copying them ([#212](https://github.com/nkootstra/tapas/pull/212))
+
 ## [0.15.10](https://github.com/nkootstra/tapas/compare/v0.15.9...v0.15.10) - 2026-12-17
 
 ### Patch changes
