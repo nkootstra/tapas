@@ -1,7 +1,7 @@
 use super::{
     AsciiCaseNeedles, EvidenceClass, FilterError, StreamFilterDecision, StreamFilterInput,
     StreamFilterOutput, append_line, byte_after_lines, command_basename, contains_any,
-    contains_ignore_ascii_case, find_subslice, trim_ascii_end_space as trim_ascii_end,
+    contains_ignore_ascii_case, find_subslice, memchr, trim_ascii_end_space as trim_ascii_end,
 };
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
@@ -44,8 +44,6 @@ pub(crate) fn dispatch_streams_decision(
 
     let command = command_basename(argv[0]);
     let arg1 = argv.get(1).copied().unwrap_or_default();
-    let runner_package_prelude = matches!(command, b"poetry" | b"pnpm" | b"npx" | b"bunx")
-        && (has_package_prelude(stdout) || has_package_prelude(stderr));
     if command == b"prisma" {
         let Some(route) = prisma::route(argv) else {
             return Ok(StreamFilterDecision::Passthrough);
@@ -79,8 +77,10 @@ pub(crate) fn dispatch_streams_decision(
         }
         return Ok(StreamFilterDecision::Passthrough);
     }
-    let recognized_failure = has_recognized_failure(stdout) || has_recognized_failure(stderr);
-    if exit_code != 0 && !stderr.is_empty() && !recognized_failure {
+    if exit_code != 0
+        && !stderr.is_empty()
+        && !(has_recognized_failure(stdout) || has_recognized_failure(stderr))
+    {
         return Ok(StreamFilterDecision::Unchanged);
     }
     if matches!(command, b"docker" | b"docker-compose")
@@ -203,7 +203,9 @@ pub(crate) fn dispatch_streams_decision(
             compact_apple_build,
         ));
     }
-    if runner_package_prelude {
+    if matches!(command, b"poetry" | b"pnpm" | b"npx" | b"bunx")
+        && (has_package_prelude(stdout) || has_package_prelude(stderr))
+    {
         return Ok(StreamFilterDecision::compact_single_stream(
             stdout,
             stderr,
@@ -215,22 +217,37 @@ pub(crate) fn dispatch_streams_decision(
     Ok(StreamFilterDecision::Unchanged)
 }
 
+/// Reports whether a line, after leading spaces, tabs or carriage returns,
+/// starts with one of `PACKAGE_PRELUDE_PREFIXES` and goes on to mention
+/// ` package`. Searches the whole input for each prefix and checks only the
+/// lines that hold one.
 pub(crate) fn has_package_prelude(input: &[u8]) -> bool {
-    input.split(|byte| *byte == b'\n').any(|raw| {
-        let line = trim_ascii_end(trim_ascii_start(raw));
-        [
-            b"Installed ".as_slice(),
-            b"Resolved ",
-            b"Prepared ",
-            b"Downloaded ",
-        ]
-        .iter()
-        .any(|prefix| {
-            line.strip_prefix(*prefix)
-                .is_some_and(|rest| find_subslice(rest, b" package").is_some())
-        })
+    PACKAGE_PRELUDE_PREFIXES.iter().any(|prefix| {
+        let mut from = 0;
+        while let Some(found) = find_subslice(&input[from..], prefix) {
+            let at = from + found;
+            let indent = input[..at]
+                .iter()
+                .rev()
+                .take_while(|byte| matches!(byte, b' ' | b'\t' | b'\r'))
+                .count();
+            let line_start = at - indent;
+            if line_start == 0 || input[line_start - 1] == b'\n' {
+                let rest_start = at + prefix.len();
+                let line_end =
+                    memchr(b'\n', &input[rest_start..]).map_or(input.len(), |end| rest_start + end);
+                if find_subslice(&input[rest_start..line_end], b" package").is_some() {
+                    return true;
+                }
+            }
+            from = at + 1;
+        }
+        false
     })
 }
+
+const PACKAGE_PRELUDE_PREFIXES: &[&[u8]] =
+    &[b"Installed ", b"Resolved ", b"Prepared ", b"Downloaded "];
 
 mod apple;
 mod catalog_routes;
@@ -249,3 +266,58 @@ use exact::trim_ascii_start;
 use frontend::{compact_build_output, matches_build_compact};
 use java::{compact_gradle, compact_maven, matches_maven};
 use native::compact_build;
+
+#[cfg(test)]
+mod tests {
+    use super::exact::trim_ascii_start;
+    use super::{find_subslice, has_package_prelude, trim_ascii_end};
+
+    #[test]
+    fn package_prelude_matches_per_line_scan() {
+        fn per_line(input: &[u8]) -> bool {
+            input.split(|byte| *byte == b'\n').any(|raw| {
+                let line = trim_ascii_end(trim_ascii_start(raw));
+                [
+                    b"Installed ".as_slice(),
+                    b"Resolved ",
+                    b"Prepared ",
+                    b"Downloaded ",
+                ]
+                .iter()
+                .any(|prefix| {
+                    line.strip_prefix(*prefix)
+                        .is_some_and(|rest| find_subslice(rest, b" package").is_some())
+                })
+            })
+        }
+        const PIECES: [&[u8]; 9] = [
+            b"Installed ",
+            b"Resolved ",
+            b" package",
+            b"package",
+            b"x",
+            b" ",
+            b"\t",
+            b"\r",
+            b"\n",
+        ];
+        let mut state = 0x2d1b_9a4f_u32;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        for _ in 0..20_000 {
+            let input: Vec<u8> = (0..next() % 10)
+                .flat_map(|_| PIECES[next() as usize % PIECES.len()].iter().copied())
+                .collect();
+            assert_eq!(
+                has_package_prelude(&input),
+                per_line(&input),
+                "input {:?}",
+                String::from_utf8_lossy(&input)
+            );
+        }
+    }
+}
