@@ -283,12 +283,16 @@ pub fn kill_process_group_and_reap(child: &mut Child) {
 }
 
 pub fn wait_for_child(child: &mut Child, forwarder: &SignalForwarder) -> io::Result<ExitStatus> {
+    // A child's pipes reach EOF moments before its exit can be reaped, so the
+    // first checks come after 1 ms and back off to the usual poll interval.
+    let mut timeout_ms = 1;
     loop {
         forwarder.forward_pending()?;
         if let Some(status) = child.try_wait()? {
             return Ok(status);
         }
-        poll_readable(None, None)?;
+        poll_fds(None, None, timeout_ms)?;
+        timeout_ms = (timeout_ms * 2).min(POLL_INTERVAL_MS);
     }
 }
 
@@ -375,7 +379,18 @@ pub fn set_nonblocking(fd: RawFd) -> io::Result<()> {
     Ok(())
 }
 
+/// How long one poll waits for child output before re-checking signals and exit.
+const POLL_INTERVAL_MS: libc::c_int = 25;
+
 pub fn poll_readable(stdout_fd: Option<RawFd>, stderr_fd: Option<RawFd>) -> io::Result<()> {
+    poll_fds(stdout_fd, stderr_fd, POLL_INTERVAL_MS)
+}
+
+fn poll_fds(
+    stdout_fd: Option<RawFd>,
+    stderr_fd: Option<RawFd>,
+    timeout_ms: libc::c_int,
+) -> io::Result<()> {
     let mut descriptors = [
         libc::pollfd {
             fd: stdout_fd.unwrap_or(-1),
@@ -391,7 +406,8 @@ pub fn poll_readable(stdout_fd: Option<RawFd>, stderr_fd: Option<RawFd>) -> io::
     loop {
         // SAFETY: descriptors points to two initialized pollfd values for the
         // duration of this call.
-        let result = unsafe { libc::poll(descriptors.as_mut_ptr(), descriptors.len() as _, 25) };
+        let result =
+            unsafe { libc::poll(descriptors.as_mut_ptr(), descriptors.len() as _, timeout_ms) };
         if result >= 0 {
             return Ok(());
         }
