@@ -131,12 +131,11 @@ struct FindEntry<'a> {
     is_dir: bool,
 }
 
+/// Expects input that `matches_find_ls` accepted, so every non-empty line is
+/// already known to be a `find -ls` line and is not validated again.
 pub(super) fn apply_find_ls(input: &[u8]) -> Vec<u8> {
     let mut entries = Vec::new();
     for line in input.split(|byte| *byte == b'\n') {
-        if line.is_empty() || !is_find_ls_line(line) {
-            continue;
-        }
         let Some(path) = field_remainder(line, 10) else {
             continue;
         };
