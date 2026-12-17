@@ -20,7 +20,7 @@ pub(super) fn route(argv: &[&[u8]], stdout: &[u8]) -> Option<(Vec<u8>, EvidenceC
 
 fn clean_utf8(input: &[u8]) -> Option<String> {
     let clean = strip_ansi(input);
-    String::from_utf8(clean).ok()
+    String::from_utf8(clean.into_owned()).ok()
 }
 
 fn compact_default_log(input: &[u8]) -> Option<Vec<u8>> {

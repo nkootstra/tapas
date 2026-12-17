@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 /// Returns the index of the first occurrence of `needle` in `haystack`.
 ///
 /// Matchers call this many times over the full input. Releases are built at
@@ -165,9 +167,15 @@ pub(crate) fn timestamp_end(line: &[u8]) -> usize {
     cursor
 }
 
-pub(crate) fn strip_ansi(input: &[u8]) -> Vec<u8> {
+/// Removes ANSI escape sequences. Input without an escape byte, the usual case
+/// for one line of output, is returned borrowed rather than copied.
+pub(crate) fn strip_ansi(input: &[u8]) -> Cow<'_, [u8]> {
+    let Some(first_escape) = memchr(0x1b, input) else {
+        return Cow::Borrowed(input);
+    };
     let mut output = Vec::with_capacity(input.len());
-    let mut index = 0usize;
+    output.extend_from_slice(&input[..first_escape]);
+    let mut index = first_escape;
     while index < input.len() {
         let Some(relative) = input[index..].iter().position(|byte| *byte == 0x1b) else {
             output.extend_from_slice(&input[index..]);
@@ -202,7 +210,7 @@ pub(crate) fn strip_ansi(input: &[u8]) -> Vec<u8> {
             None => index += 1,
         }
     }
-    output
+    Cow::Owned(output)
 }
 
 pub(crate) fn strip_ansi_csi(input: &[u8]) -> Vec<u8> {
@@ -228,7 +236,26 @@ pub(crate) fn strip_ansi_csi(input: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{contains_ignore_ascii_case, find_subslice};
+    use std::borrow::Cow;
+
+    use super::{contains_ignore_ascii_case, find_subslice, strip_ansi};
+
+    #[test]
+    fn strip_ansi_borrows_plain_input_and_strips_escapes() {
+        assert!(matches!(
+            strip_ansi(b"plain line"),
+            Cow::Borrowed(b"plain line")
+        ));
+        assert_eq!(&*strip_ansi(b""), b"");
+        assert_eq!(&*strip_ansi(b"a\x1b[31mred\x1b[0m b"), b"ared b");
+        assert_eq!(
+            &*strip_ansi(b"\x1b]8;;https://x\x07link\x1b]8;;\x1b\\!"),
+            b"link!"
+        );
+        assert_eq!(&*strip_ansi(b"x\x1b(By"), b"xBy");
+        assert_eq!(&*strip_ansi(b"end\x1b"), b"end");
+        assert_eq!(&*strip_ansi(b"cut\x1b[3"), b"cut");
+    }
 
     fn naive(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         if needle.is_empty() {
