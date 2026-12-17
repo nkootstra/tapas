@@ -66,14 +66,20 @@ pub(super) fn apply_ls_long(input: &[u8]) -> Option<Vec<u8>> {
     (parsed_any || !had_content).then_some(output)
 }
 
-fn field_remainder(mut line: &[u8], fields: usize) -> Option<&[u8]> {
+/// Returns what follows the first `fields` space-separated fields of `line`,
+/// trimmed, or `None` when nothing does. Walks the line once by index; a line
+/// that runs out early leaves an empty remainder.
+fn field_remainder(line: &[u8], fields: usize) -> Option<&[u8]> {
+    let mut index = 0;
     for _ in 0..fields {
-        line = trim_ascii_start_space(line);
-        let field_end = line.iter().position(|byte| matches!(byte, b' ' | b'\t'))?;
-        line = &line[field_end..];
+        while index < line.len() && matches!(line[index], b' ' | b'\t') {
+            index += 1;
+        }
+        while index < line.len() && !matches!(line[index], b' ' | b'\t') {
+            index += 1;
+        }
     }
-    line = trim_ascii_start_space(line);
-    let line = trim_ascii_end_space(line);
+    let line = trim_ascii_end_space(trim_ascii_start_space(&line[index..]));
     (!line.is_empty()).then_some(line)
 }
 
@@ -257,3 +263,40 @@ pub(super) fn write_find_boundary(
     }
 }
 use super::tree_pipe::{parse_ascii_tree_line, unicode_tree_line};
+
+#[cfg(test)]
+mod tests {
+    use super::{field_remainder, trim_ascii_end_space, trim_ascii_start_space};
+
+    #[test]
+    fn field_remainder_matches_field_by_field_scan() {
+        fn field_by_field(mut line: &[u8], fields: usize) -> Option<&[u8]> {
+            for _ in 0..fields {
+                line = trim_ascii_start_space(line);
+                let field_end = line.iter().position(|byte| matches!(byte, b' ' | b'\t'))?;
+                line = &line[field_end..];
+            }
+            line = trim_ascii_start_space(line);
+            let line = trim_ascii_end_space(line);
+            (!line.is_empty()).then_some(line)
+        }
+        let mut state = 0x51ed_270b_u32;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        for _ in 0..20_000 {
+            let line: Vec<u8> = (0..next() % 24)
+                .map(|_| b"ab \t\r"[next() as usize % 5])
+                .collect();
+            let fields = next() as usize % 5;
+            assert_eq!(
+                field_remainder(&line, fields),
+                field_by_field(&line, fields),
+                "line {line:?} fields {fields}"
+            );
+        }
+    }
+}
