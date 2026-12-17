@@ -1,48 +1,61 @@
 /// Returns the index of the first occurrence of `needle` in `haystack`.
 ///
-/// Matchers call this hundreds of times over the full input, so it must not
-/// pay a `memcmp` per byte. Blocks of candidate positions are screened by
-/// comparing only the needle's first and last bytes, a branch-free loop that
-/// LLVM vectorizes; the full comparison runs only where both bytes agree.
+/// Matchers call this many times over the full input. Releases are built at
+/// `opt-level = "z"`, which turns off LLVM's loop vectorizer, so the scan is
+/// handed to libc's `memchr` on the needle's rarest byte, and only those
+/// candidates are compared in full.
 pub(crate) fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    const BLOCK: usize = 32;
-
-    let (&first, rest) = match needle.split_first() {
-        Some(split) => split,
-        None => return Some(0),
-    };
-    if rest.is_empty() {
-        return haystack.iter().position(|byte| *byte == first);
+    if needle.is_empty() {
+        return Some(0);
     }
     if needle.len() > haystack.len() {
         return None;
     }
-    let last_offset = rest.len();
-    let last = needle[last_offset];
-    // Every start in 0..starts leaves room for the whole needle.
-    let starts = haystack.len() - last_offset;
-    let matches_at = |start: usize| {
-        haystack[start] == first
-            && haystack[start + last_offset] == last
-            && &haystack[start + 1..start + needle.len()] == rest
-    };
-
-    let mut start = 0;
-    while start + BLOCK <= starts {
-        let heads: &[u8; BLOCK] = haystack[start..start + BLOCK].try_into().unwrap();
-        let tails: &[u8; BLOCK] = haystack[start + last_offset..start + last_offset + BLOCK]
-            .try_into()
-            .unwrap();
-        let mut candidate = false;
-        for (head, tail) in heads.iter().zip(tails) {
-            candidate |= (*head == first) & (*tail == last);
+    let last_start = haystack.len() - needle.len();
+    let anchor = rarest_byte_index(needle);
+    let anchor_byte = needle[anchor];
+    // The anchor byte of a match at `start` sits at `start + anchor`, so only
+    // anchors in `anchor..=last_start + anchor` can begin a full match.
+    let mut from = anchor;
+    while from <= last_start + anchor {
+        let found = from + memchr(anchor_byte, &haystack[from..=last_start + anchor])?;
+        let start = found - anchor;
+        if &haystack[start..start + needle.len()] == needle {
+            return Some(start);
         }
-        if candidate && let Some(offset) = (0..BLOCK).find(|offset| matches_at(start + offset)) {
-            return Some(start + offset);
-        }
-        start += BLOCK;
+        from = found + 1;
     }
-    (start..starts).find(|start| matches_at(*start))
+    None
+}
+
+/// Returns the index of the needle byte least likely to occur in command
+/// output, so `memchr` stops on as few false candidates as possible.
+fn rarest_byte_index(needle: &[u8]) -> usize {
+    fn commonness(byte: u8) -> u8 {
+        match byte {
+            b' ' => 4,
+            b'a' | b'e' | b'i' | b'n' | b'o' | b'r' | b's' | b't' => 3,
+            b'a'..=b'z' | b'0'..=b'9' | b'.' | b'/' | b'-' | b':' | b'\n' => 2,
+            _ => 1,
+        }
+    }
+    let mut rarest = 0;
+    for (index, byte) in needle.iter().enumerate() {
+        if commonness(*byte) < commonness(needle[rarest]) {
+            rarest = index;
+        }
+    }
+    rarest
+}
+
+/// Returns the index of the first `byte` in `haystack`. libc's `memchr` is
+/// word- or SIMD-parallel on every supported target, independent of the
+/// optimization level Tapas itself is built with.
+fn memchr(byte: u8, haystack: &[u8]) -> Option<usize> {
+    // SAFETY: the pointer and length describe the live `haystack` slice, and
+    // a non-null result points inside it.
+    let found = unsafe { libc::memchr(haystack.as_ptr().cast(), i32::from(byte), haystack.len()) };
+    (!found.is_null()).then(|| found as usize - haystack.as_ptr() as usize)
 }
 
 pub(crate) fn rfind_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
