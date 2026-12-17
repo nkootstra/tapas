@@ -149,6 +149,51 @@ pub(crate) fn contains_ignore_ascii_case(haystack: &[u8], needle: &[u8]) -> bool
     })
 }
 
+/// A fixed set of needles, each at least two bytes long, matched ignoring
+/// ASCII case. Built at compile time with a bitmap of each needle's first two
+/// bytes, so `contains` checks only the positions where some needle could
+/// start, in one pass over the haystack.
+pub(crate) struct AsciiCaseNeedles<'a> {
+    needles: &'a [&'a [u8]],
+    pairs: [u64; 64],
+}
+
+const fn ascii_case_pair(first: u8, second: u8) -> usize {
+    ((first.to_ascii_lowercase() as usize) << 4 ^ second.to_ascii_lowercase() as usize) & 4095
+}
+
+impl<'a> AsciiCaseNeedles<'a> {
+    pub(crate) const fn new(needles: &'a [&'a [u8]]) -> Self {
+        let mut pairs = [0u64; 64];
+        let mut index = 0;
+        while index < needles.len() {
+            let needle = needles[index];
+            assert!(needle.len() >= 2, "needles must be at least two bytes");
+            let pair = ascii_case_pair(needle[0], needle[1]);
+            pairs[pair >> 6] |= 1 << (pair & 63);
+            index += 1;
+        }
+        Self { needles, pairs }
+    }
+
+    /// Reports whether any needle occurs in `haystack`, ignoring ASCII case.
+    pub(crate) fn contains(&self, haystack: &[u8]) -> bool {
+        for start in 0..haystack.len().saturating_sub(1) {
+            let pair = ascii_case_pair(haystack[start], haystack[start + 1]);
+            if self.pairs[pair >> 6] >> (pair & 63) & 1 == 0 {
+                continue;
+            }
+            let rest = &haystack[start..];
+            if self.needles.iter().any(|needle| {
+                needle.len() <= rest.len() && rest[..needle.len()].eq_ignore_ascii_case(needle)
+            }) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
 pub(crate) fn byte_after_lines(data: &[u8], line_count: usize) -> usize {
     if line_count == 0 {
         return 0;
@@ -294,8 +339,8 @@ mod tests {
     use std::borrow::Cow;
 
     use super::{
-        contains_any, contains_ignore_ascii_case, find_subslice, rarest_byte_indexes,
-        starts_with_any, strip_ansi,
+        AsciiCaseNeedles, contains_any, contains_ignore_ascii_case, find_subslice,
+        rarest_byte_indexes, starts_with_any, strip_ansi,
     };
 
     #[test]
@@ -406,6 +451,37 @@ mod tests {
         let (anchor, _) = rarest_byte_indexes(b"npm ERR!");
         assert!(!b"npm ERR!"[anchor].is_ascii_lowercase() && b"npm ERR!"[anchor] != b' ');
         assert_eq!(rarest_byte_indexes(b"x"), (0, 0));
+    }
+
+    #[test]
+    fn ascii_case_needles_match_per_needle_search() {
+        let mut state = 0x1b87_3593_u32;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        for _ in 0..20_000 {
+            let haystack: Vec<u8> = (0..next() % 40)
+                .map(|_| b"aAb: \xe2"[next() as usize % 6])
+                .collect();
+            let needles: Vec<Vec<u8>> = (0..next() % 5)
+                .map(|_| {
+                    (0..2 + next() % 3)
+                        .map(|_| b"aBb: \xe2"[next() as usize % 6])
+                        .collect()
+                })
+                .collect();
+            let needles: Vec<&[u8]> = needles.iter().map(Vec::as_slice).collect();
+            assert_eq!(
+                AsciiCaseNeedles::new(&needles).contains(&haystack),
+                needles
+                    .iter()
+                    .any(|needle| contains_ignore_ascii_case(&haystack, needle)),
+                "haystack {haystack:?} needles {needles:?}"
+            );
+        }
     }
 
     #[test]

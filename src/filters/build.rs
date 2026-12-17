@@ -1,7 +1,7 @@
 use super::{
-    EvidenceClass, FilterError, StreamFilterDecision, StreamFilterInput, StreamFilterOutput,
-    append_line, byte_after_lines, command_basename, contains_any, contains_ignore_ascii_case,
-    find_subslice, trim_ascii_end_space as trim_ascii_end,
+    AsciiCaseNeedles, EvidenceClass, FilterError, StreamFilterDecision, StreamFilterInput,
+    StreamFilterOutput, append_line, byte_after_lines, command_basename, contains_any,
+    contains_ignore_ascii_case, find_subslice, trim_ascii_end_space as trim_ascii_end,
 };
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {

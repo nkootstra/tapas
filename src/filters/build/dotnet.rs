@@ -15,40 +15,44 @@ pub(super) fn compact_dotnet(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     output
 }
 
+static DOTNET_KEEP_NEEDLES: AsciiCaseNeedles = AsciiCaseNeedles::new(&[
+    b": error ",
+    b": warning ",
+    b"build failed",
+    b"build succeeded",
+    b"restore failed",
+    b"restore succeeded",
+    b"test run failed",
+    b"error message:",
+    b"stack trace:",
+    b"failed!",
+    b"passed!",
+    b"failed:",
+    b"passed:",
+    b"total tests:",
+    b"failed tests:",
+    b"format complete",
+    b"formatted code file",
+    b"would be formatted",
+]);
+
 fn should_keep_dotnet(line: &[u8]) -> bool {
     let trimmed = trim_ascii(line);
     if trimmed.is_empty() {
         return false;
     }
-    contains_ignore_ascii_case(trimmed, b": error ")
-        || contains_ignore_ascii_case(trimmed, b": warning ")
+    DOTNET_KEEP_NEEDLES.contains(trimmed)
         || find_subslice(trimmed, b" error CS").is_some()
         || find_subslice(trimmed, b" warning CS").is_some()
-        || contains_ignore_ascii_case(trimmed, b"build failed")
-        || contains_ignore_ascii_case(trimmed, b"build succeeded")
         || trimmed.ends_with(b" Error(s)")
         || trimmed.ends_with(b" Warning(s)")
         || trimmed.starts_with(b"Restored ")
-        || contains_ignore_ascii_case(trimmed, b"restore failed")
-        || contains_ignore_ascii_case(trimmed, b"restore succeeded")
-        || contains_ignore_ascii_case(trimmed, b"test run failed")
         || trimmed.starts_with(b"[xUnit.net ") && find_subslice(trimmed, b"[FAIL]").is_some()
         || trimmed.starts_with(b"Failed ")
-        || contains_ignore_ascii_case(trimmed, b"error message:")
         || find_subslice(trimmed, b"Assert.").is_some()
         || trimmed.starts_with(b"Expected:")
         || trimmed.starts_with(b"Actual:")
-        || contains_ignore_ascii_case(trimmed, b"stack trace:")
         || trimmed.starts_with(b"at ") && find_subslice(trimmed, b".cs:line ").is_some()
-        || contains_ignore_ascii_case(trimmed, b"failed!")
-        || contains_ignore_ascii_case(trimmed, b"passed!")
-        || contains_ignore_ascii_case(trimmed, b"failed:")
-        || contains_ignore_ascii_case(trimmed, b"passed:")
-        || contains_ignore_ascii_case(trimmed, b"total tests:")
-        || contains_ignore_ascii_case(trimmed, b"failed tests:")
-        || contains_ignore_ascii_case(trimmed, b"format complete")
-        || contains_ignore_ascii_case(trimmed, b"formatted code file")
-        || contains_ignore_ascii_case(trimmed, b"would be formatted")
 }
 
 pub(super) fn matches_command_output(command: &[u8], input: &[u8]) -> bool {
@@ -127,5 +131,6 @@ pub(super) fn matches_build_output(input: &[u8]) -> bool {
 }
 use super::exact::{strip_ansi, trim_ascii};
 use super::{
-    EvidenceClass, append_line, contains_ignore_ascii_case, find_subslice, trim_ascii_end,
+    AsciiCaseNeedles, EvidenceClass, append_line, contains_ignore_ascii_case, find_subslice,
+    trim_ascii_end,
 };
