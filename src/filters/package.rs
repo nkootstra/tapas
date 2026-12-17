@@ -1,3 +1,5 @@
+use std::cell::LazyCell;
+
 use super::{
     EvidenceClass, FilterError, FilterOutput, StreamFilterDecision, StreamFilterInput,
     StreamFilterOutput, append_line, byte_after_lines, command_basename, find_subslice,
@@ -79,8 +81,11 @@ pub(crate) fn dispatch_streams_decision(
             ))
         }));
     }
-    let recognized_error = has_package_error_marker(stdout) || has_package_error_marker(stderr);
-    if exit_code != 0 && !stderr.is_empty() && !recognized_error {
+    // Searched only when a decision needs it: most successful runs settle on
+    // a cheaper install marker first.
+    let recognized_error =
+        LazyCell::new(|| has_package_error_marker(stdout) || has_package_error_marker(stderr));
+    if exit_code != 0 && !stderr.is_empty() && !*recognized_error {
         return Ok(StreamFilterDecision::Unchanged);
     }
 
@@ -103,7 +108,7 @@ pub(crate) fn dispatch_streams_decision(
             b"install" | b"require" | b"update" | b"upgrade" | b"remove" | b"create-project"
         );
     if (js_install_route || composer_route)
-        && (matches_npm_install(stdout) || matches_npm_install(stderr) || recognized_error)
+        && (matches_npm_install(stdout) || matches_npm_install(stderr) || *recognized_error)
     {
         // A Composer solver failure states the conflict in `Problem N` blocks
         // that the install allowlist does not retain; keep the stream whole.
@@ -137,7 +142,7 @@ pub(crate) fn dispatch_streams_decision(
     }
     let pip_install_route = pip_command && matches!(arg1, b"install" | b"download" | b"wheel");
     if pip_install_route
-        && (looks_like_pip_install(stdout) || looks_like_pip_install(stderr) || recognized_error)
+        && (looks_like_pip_install(stdout) || looks_like_pip_install(stderr) || *recognized_error)
     {
         let evidence = if exit_code == 0 {
             EvidenceClass::PotentiallyLossy
@@ -167,12 +172,27 @@ pub(crate) fn dispatch_streams_decision(
     Ok(StreamFilterDecision::Unchanged)
 }
 
+/// Reports whether a line, ignoring surrounding whitespace, starts with
+/// `Problem ` and a digit. Searches for `Problem ` across the whole input and
+/// checks only the lines that hold it.
 fn has_composer_conflict(input: &[u8]) -> bool {
-    input.split(|byte| *byte == b'\n').any(|raw| {
-        raw.trim_ascii()
-            .strip_prefix(b"Problem ")
-            .is_some_and(|rest| rest.first().is_some_and(u8::is_ascii_digit))
-    })
+    let mut from = 0;
+    while let Some(found) = find_subslice(&input[from..], b"Problem ") {
+        let at = from + found;
+        let indent = input[..at]
+            .iter()
+            .rev()
+            .take_while(|byte| **byte != b'\n' && byte.is_ascii_whitespace())
+            .count();
+        let line_start = at - indent;
+        if (line_start == 0 || input[line_start - 1] == b'\n')
+            && input.get(at + 8).is_some_and(u8::is_ascii_digit)
+        {
+            return true;
+        }
+        from = at + 1;
+    }
+    false
 }
 
 fn matches_uv_output(stdout: &[u8], stderr: &[u8]) -> bool {
@@ -250,3 +270,38 @@ use npm::{has_package_error_marker, matches_package_tree};
 use npm_install::compact_npm_install;
 use pip::{compact_pip, compact_pip_table, looks_like_pip_install, matches_npm_install};
 use tree::compact_package_tree;
+
+#[cfg(test)]
+mod tests {
+    use super::has_composer_conflict;
+
+    #[test]
+    fn composer_conflict_matches_per_line_scan() {
+        fn per_line(input: &[u8]) -> bool {
+            input.split(|byte| *byte == b'\n').any(|raw| {
+                raw.trim_ascii()
+                    .strip_prefix(b"Problem ")
+                    .is_some_and(|rest| rest.first().is_some_and(u8::is_ascii_digit))
+            })
+        }
+        const PIECES: [&[u8]; 8] = [b"Problem ", b"1", b"x", b" ", b"\t", b"\r", b"\n", b"P"];
+        let mut state = 0x6c07_8965_u32;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        for _ in 0..20_000 {
+            let input: Vec<u8> = (0..next() % 12)
+                .flat_map(|_| PIECES[next() as usize % PIECES.len()].iter().copied())
+                .collect();
+            assert_eq!(
+                has_composer_conflict(&input),
+                per_line(&input),
+                "input {:?}",
+                String::from_utf8_lossy(&input)
+            );
+        }
+    }
+}
