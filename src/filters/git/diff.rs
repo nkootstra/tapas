@@ -7,7 +7,7 @@ pub(super) fn apply_diff(input: &[u8]) -> Vec<u8> {
 
     for raw in content.split(|byte| *byte == b'\n') {
         let stripped = strip_ansi(raw);
-        let line = stripped.as_slice();
+        let line = stripped.as_ref();
         let transformed = if line.starts_with(b"diff --git a/") {
             in_hunk = false;
             let rest = &line[b"diff --git a/".len()..];
