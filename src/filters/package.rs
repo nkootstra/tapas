@@ -230,10 +230,8 @@ pub fn matches_pipe(input: &[u8]) -> bool {
     matches_npm_install(input)
 }
 
+/// Pipe dispatch calls this only after `matches_pipe` accepted the input.
 pub fn apply_pipe(input: &[u8]) -> Result<FilterOutput, FilterError> {
-    if !matches_pipe(input) {
-        return Err(FilterError::InvalidInput);
-    }
     Ok(FilterOutput::new(
         compact_npm_install(input, b""),
         EvidenceClass::PotentiallyLossy,
