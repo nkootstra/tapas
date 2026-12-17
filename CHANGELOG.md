@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.14](https://github.com/nkootstra/tapas/compare/v0.15.13...v0.15.14) - 2026-12-17
+
+### Patch changes
+
+- back off from 1 ms when waiting for a child whose pipes closed ([#225](https://github.com/nkootstra/tapas/pull/225))
+
 ## [0.15.13](https://github.com/nkootstra/tapas/compare/v0.15.12...v0.15.13) - 2026-12-17
 
 ### Patch changes
