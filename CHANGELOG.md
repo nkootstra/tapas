@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.1](https://github.com/nkootstra/tapas/compare/v0.15.0...v0.15.1) - 2026-12-17
+
+### Patch changes
+
+- speed up substring search used by every filter matcher ([#188](https://github.com/nkootstra/tapas/pull/188))
+
 ## [0.15.0](https://github.com/nkootstra/tapas/compare/v0.14.0...v0.15.0) - 2026-12-09
 
 ### Minor changes
