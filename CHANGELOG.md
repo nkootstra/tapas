@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.12](https://github.com/nkootstra/tapas/compare/v0.15.11...v0.15.12) - 2026-12-17
+
+### Patch changes
+
+- skip pipe test-tool matchers whose signal is absent ([#220](https://github.com/nkootstra/tapas/pull/220))
+
 ## [0.15.11](https://github.com/nkootstra/tapas/compare/v0.15.10...v0.15.11) - 2026-12-17
 
 ### Patch changes
