@@ -48,6 +48,26 @@ const FIRST_NEEDLE: [u8; 256] = build_first_needle();
 const PAST_LAST_NEEDLE: [u8; 256] = build_past_last_needle();
 const SIGNAL_BITS_BY_FIRST_BYTE: [u32; 256] = build_signal_bits_by_first_byte();
 const ALL_SIGNALS: u32 = CARGO_TEST | JEST | JS_TEST | TSC | GO_TEST | PYTEST | NPM_INSTALL;
+/// A bit per hashed pair of leading needle bytes. Most input positions start
+/// no needle's first two bytes, so one bit test skips them; collisions only
+/// cost a needle comparison.
+const NEEDLE_PAIRS: [u64; 64] = build_needle_pairs();
+
+const fn pair_hash(first: u8, second: u8) -> usize {
+    ((first as usize) << 4 ^ second as usize) & 4095
+}
+
+const fn build_needle_pairs() -> [u64; 64] {
+    let mut table = [0_u64; 64];
+    let mut index = 0;
+    while index < NEEDLES.len() {
+        let needle = NEEDLES[index].0;
+        let hash = pair_hash(needle[0], needle[1]);
+        table[hash >> 6] |= 1 << (hash & 63);
+        index += 1;
+    }
+    table
+}
 
 const fn build_first_needle() -> [u8; 256] {
     let mut table = [NO_NEEDLE; 256];
@@ -86,7 +106,12 @@ const fn build_signal_bits_by_first_byte() -> [u32; 256] {
 impl Signals {
     pub fn compute(input: &[u8]) -> Self {
         let mut bits = 0_u32;
-        for offset in 0..input.len() {
+        // Every needle is at least two bytes long, so none starts at the last byte.
+        for offset in 0..input.len().saturating_sub(1) {
+            let hash = pair_hash(input[offset], input[offset + 1]);
+            if NEEDLE_PAIRS[hash >> 6] >> (hash & 63) & 1 == 0 {
+                continue;
+            }
             let first = FIRST_NEEDLE[input[offset] as usize];
             if first == NO_NEEDLE {
                 continue;
@@ -98,10 +123,10 @@ impl Signals {
             }
             let past_last = PAST_LAST_NEEDLE[input[offset] as usize];
             for &(needle, bit) in &NEEDLES[first as usize..past_last as usize] {
-                // Every needle is at least two bytes long; checking the second byte inline
-                // rejects most candidates without an out-of-line comparison call.
+                // Checking the second byte inline rejects hash collisions and other
+                // needles that share the first byte without an out-of-line comparison call.
                 if bits & bit == 0
-                    && input.get(offset + 1) == Some(&needle[1])
+                    && input[offset + 1] == needle[1]
                     && input[offset..].starts_with(needle)
                 {
                     bits |= bit;
