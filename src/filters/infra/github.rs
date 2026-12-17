@@ -48,80 +48,66 @@ fn has_json_selection(argv: &[&[u8]]) -> bool {
 }
 
 fn compact_gh_table(input: &[u8]) -> Option<Vec<u8>> {
-    let lines = input
+    let mut lines = input
         .split(|byte| *byte == b'\n')
-        .filter(|line| !line.trim_ascii().is_empty())
-        .collect::<Vec<_>>();
-    let header = lines.first()?.trim_ascii_end();
+        .filter(|line| !line.trim_ascii().is_empty());
+    let header = lines.next()?.trim_ascii_end();
     let starts = column_starts(header);
     if starts.len() < 2 {
         return None;
     }
 
     let mut output = Vec::with_capacity(input.len());
-    for (index, raw) in lines.iter().enumerate() {
+    push_table_row(&mut output, header, &starts);
+    let mut fields = Vec::with_capacity(starts.len());
+    let mut scratch = RowScratch::default();
+    for raw in lines {
         let line = raw.trim_ascii_end();
-        if index > 0 && (line.starts_with(b"Showing ") || line.starts_with(b"No ")) {
+        if line.starts_with(b"Showing ") || line.starts_with(b"No ") {
             output.extend_from_slice(&collapse_table(line));
             continue;
         }
-        let row_starts = if index == 0 {
-            starts.clone()
-        } else {
-            row_starts(line, &starts)
-        };
-        for (field_index, start) in row_starts.iter().enumerate() {
-            if field_index > 0 {
-                output.push(b'\t');
-            }
-            let end = row_starts
-                .get(field_index + 1)
-                .copied()
-                .unwrap_or(line.len())
-                .min(line.len());
-            if *start < end {
-                output.extend_from_slice(line[*start..end].trim_ascii());
-            }
-        }
-        output.push(b'\n');
+        row_starts(line, &starts, &mut fields, &mut scratch);
+        push_table_row(&mut output, line, &fields);
     }
     Some(output)
 }
 
-fn row_starts(line: &[u8], header_starts: &[usize]) -> Vec<usize> {
-    let mut starts = vec![header_starts.first().copied().unwrap_or(0)];
-    let mut cursor = starts[0];
-    for field_index in 1..header_starts.len() {
-        let nominal = header_starts[field_index];
-        let start = nearest_column_boundary(
-            line,
-            cursor,
-            nominal,
-            header_starts.get(field_index + 1).copied(),
-            header_starts.len() - field_index,
-        )
-        .unwrap_or(nominal);
-        starts.push(start);
-        cursor = start;
+fn push_table_row(output: &mut Vec<u8>, line: &[u8], row_starts: &[usize]) {
+    for (field_index, start) in row_starts.iter().enumerate() {
+        if field_index > 0 {
+            output.push(b'\t');
+        }
+        let end = row_starts
+            .get(field_index + 1)
+            .copied()
+            .unwrap_or(line.len())
+            .min(line.len());
+        if *start < end {
+            output.extend_from_slice(line[*start..end].trim_ascii());
+        }
     }
-    starts
+    output.push(b'\n');
 }
 
-fn nearest_column_boundary(
+/// Buffers reused across table rows.
+#[derive(Default)]
+struct RowScratch {
+    /// Each run of two or more whitespace bytes that ends before the line
+    /// does, as `(start, end)`.
+    runs: Vec<(usize, usize)>,
+    overflow: Vec<usize>,
+}
+
+/// Fills `starts` with the field offsets of `line`.
+fn row_starts(
     line: &[u8],
-    cursor: usize,
-    nominal: usize,
-    next_nominal: Option<usize>,
-    boundaries_remaining: usize,
-) -> Option<usize> {
-    let mut index = cursor.min(line.len());
-    let mut before = None;
-    let mut aligned = None;
-    let mut within = None;
-    let mut within_count = 0;
-    let mut crossing = None;
-    let mut overflow = Vec::new();
-    let mut after = None;
+    header_starts: &[usize],
+    starts: &mut Vec<usize>,
+    scratch: &mut RowScratch,
+) {
+    scratch.runs.clear();
+    let mut index = 0;
     while index < line.len() {
         if line[index].is_ascii_whitespace() {
             let start = index;
@@ -129,28 +115,73 @@ fn nearest_column_boundary(
                 index += 1;
             }
             if index - start >= 2 && index < line.len() {
-                if next_nominal.is_some_and(|next| start <= nominal && index >= next) {
-                    return Some(nominal.max(cursor));
-                }
-                if start < nominal && index >= nominal {
-                    aligned.get_or_insert(index);
-                } else if index <= nominal {
-                    before = Some(index);
-                } else if let Some(next) = next_nominal {
-                    if index <= next {
-                        within = Some(index);
-                        within_count += 1;
-                    } else if start >= next {
-                        overflow.push(index);
-                    } else {
-                        crossing.get_or_insert(index);
-                    }
-                } else {
-                    after.get_or_insert(index);
-                }
+                scratch.runs.push((start, index));
             }
         } else {
             index += 1;
+        }
+    }
+    starts.clear();
+    let mut cursor = header_starts.first().copied().unwrap_or(0);
+    starts.push(cursor);
+    for field_index in 1..header_starts.len() {
+        let nominal = header_starts[field_index];
+        let start = nearest_column_boundary(
+            cursor,
+            nominal,
+            header_starts.get(field_index + 1).copied(),
+            header_starts.len() - field_index,
+            scratch,
+        )
+        .unwrap_or(nominal);
+        starts.push(start);
+        cursor = start;
+    }
+}
+
+/// Scans the whitespace runs at or after `cursor`. A run that `cursor` cuts
+/// counts from `cursor`, as if the line started there.
+fn nearest_column_boundary(
+    cursor: usize,
+    nominal: usize,
+    next_nominal: Option<usize>,
+    boundaries_remaining: usize,
+    scratch: &mut RowScratch,
+) -> Option<usize> {
+    let overflow = &mut scratch.overflow;
+    let mut before = None;
+    let mut aligned = None;
+    let mut within = None;
+    let mut within_count = 0;
+    let mut crossing = None;
+    overflow.clear();
+    let mut after = None;
+    for &(run_start, index) in &scratch.runs {
+        if index <= cursor {
+            continue;
+        }
+        let start = run_start.max(cursor);
+        if index - start < 2 {
+            continue;
+        }
+        if next_nominal.is_some_and(|next| start <= nominal && index >= next) {
+            return Some(nominal.max(cursor));
+        }
+        if start < nominal && index >= nominal {
+            aligned.get_or_insert(index);
+        } else if index <= nominal {
+            before = Some(index);
+        } else if let Some(next) = next_nominal {
+            if index <= next {
+                within = Some(index);
+                within_count += 1;
+            } else if start >= next {
+                overflow.push(index);
+            } else {
+                crossing.get_or_insert(index);
+            }
+        } else {
+            after.get_or_insert(index);
         }
     }
     if aligned.is_some() {
@@ -330,20 +361,34 @@ fn compact_gh_run_list(stdout: &[u8]) -> Option<Vec<u8>> {
     }
     let mut rows = 0usize;
     for line in lines {
-        let fields = line.split(|byte| *byte == b'\t').collect::<Vec<_>>();
-        if fields.len() != 8
-            || fields.iter().any(|field| field.is_empty())
-            || !matches!(
-                fields[0],
-                b"completed" | b"in_progress" | b"queued" | b"failure" | b"cancelled"
-            )
-            || !fields[5].iter().all(u8::is_ascii_digit)
-        {
+        if !is_run_list_row(line) {
             return None;
         }
         rows += 1;
     }
     (rows > 0).then(|| collapse_table(&table))
+}
+
+/// A run row has exactly eight non-empty tab-separated fields, a known status
+/// first and a numeric run id sixth.
+fn is_run_list_row(line: &[u8]) -> bool {
+    let mut count = 0;
+    for field in line.split(|byte| *byte == b'\t') {
+        let valid = !field.is_empty()
+            && match count {
+                0 => matches!(
+                    field,
+                    b"completed" | b"in_progress" | b"queued" | b"failure" | b"cancelled"
+                ),
+                5 => field.iter().all(u8::is_ascii_digit),
+                _ => true,
+            };
+        if !valid {
+            return false;
+        }
+        count += 1;
+    }
+    count == 8
 }
 
 fn compact_gh_run_view(stdout: &[u8]) -> Vec<u8> {
@@ -519,3 +564,120 @@ fn gh_footer(line: &[u8]) -> bool {
 }
 use super::table::collapse_table;
 use super::{append_line, find_subslice};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The per-field rescan that the precomputed whitespace runs replace.
+    fn nearest_column_boundary_per_byte(
+        line: &[u8],
+        cursor: usize,
+        nominal: usize,
+        next_nominal: Option<usize>,
+        boundaries_remaining: usize,
+    ) -> Option<usize> {
+        let mut index = cursor.min(line.len());
+        let mut before = None;
+        let mut aligned = None;
+        let mut within = None;
+        let mut within_count = 0;
+        let mut crossing = None;
+        let mut overflow = Vec::new();
+        let mut after = None;
+        while index < line.len() {
+            if line[index].is_ascii_whitespace() {
+                let start = index;
+                while index < line.len() && line[index].is_ascii_whitespace() {
+                    index += 1;
+                }
+                if index - start >= 2 && index < line.len() {
+                    if next_nominal.is_some_and(|next| start <= nominal && index >= next) {
+                        return Some(nominal.max(cursor));
+                    }
+                    if start < nominal && index >= nominal {
+                        aligned.get_or_insert(index);
+                    } else if index <= nominal {
+                        before = Some(index);
+                    } else if let Some(next) = next_nominal {
+                        if index <= next {
+                            within = Some(index);
+                            within_count += 1;
+                        } else if start >= next {
+                            overflow.push(index);
+                        } else {
+                            crossing.get_or_insert(index);
+                        }
+                    } else {
+                        after.get_or_insert(index);
+                    }
+                }
+            } else {
+                index += 1;
+            }
+        }
+        if aligned.is_some() {
+            return aligned;
+        }
+        if next_nominal.is_some() {
+            if crossing.is_some() {
+                return before.or(crossing);
+            }
+            let candidate_count = within_count + overflow.len();
+            if candidate_count > boundaries_remaining {
+                let skipped = candidate_count - boundaries_remaining;
+                if skipped >= within_count {
+                    return overflow
+                        .get(skipped - within_count)
+                        .copied()
+                        .or_else(|| overflow.last().copied());
+                }
+            }
+            return within.or_else(|| overflow.first().copied()).or(before);
+        }
+        after.or(before)
+    }
+
+    #[test]
+    fn row_starts_match_per_field_rescan() {
+        let mut state = 0x853c_49e6_748f_ea9b_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut starts = Vec::new();
+        let mut scratch = RowScratch::default();
+        for _ in 0..20_000 {
+            let header: Vec<u8> = (0..2 + next() % 6)
+                .flat_map(|_| {
+                    let mut field = vec![b'H'; 1 + (next() % 6) as usize];
+                    field.resize(field.len() + 2 + (next() % 4) as usize, b' ');
+                    field
+                })
+                .collect();
+            let header_starts = column_starts(header.trim_ascii_end());
+            let line: Vec<u8> = (0..next() % 48)
+                .map(|_| b"  	ab"[(next() % 5) as usize])
+                .collect();
+            row_starts(&line, &header_starts, &mut starts, &mut scratch);
+            let mut expected = vec![header_starts[0]];
+            for field_index in 1..header_starts.len() {
+                let cursor = *expected.last().unwrap();
+                let nominal = header_starts[field_index];
+                expected.push(
+                    nearest_column_boundary_per_byte(
+                        &line,
+                        cursor,
+                        nominal,
+                        header_starts.get(field_index + 1).copied(),
+                        header_starts.len() - field_index,
+                    )
+                    .unwrap_or(nominal),
+                );
+            }
+            assert_eq!(starts, expected, "{header:?} {line:?}");
+        }
+    }
+}
