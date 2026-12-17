@@ -2,6 +2,14 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.15.8](https://github.com/nkootstra/tapas/compare/v0.15.7...v0.15.8) - 2026-12-17
+
+### Patch changes
+
+- check per-line needle lists in one pass instead of one search per needle ([#209](https://github.com/nkootstra/tapas/pull/209))
+- stop re-validating find -ls lines after the matcher accepted them ([#208](https://github.com/nkootstra/tapas/pull/208))
+- search the whole input before per-line checks in the JS test matchers ([#207](https://github.com/nkootstra/tapas/pull/207))
+
 ## [0.15.7](https://github.com/nkootstra/tapas/compare/v0.15.6...v0.15.7) - 2026-12-17
 
 ### Patch changes
