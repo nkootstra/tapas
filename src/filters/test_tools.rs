@@ -2,17 +2,22 @@ use super::{
     EvidenceClass, FilterError, FilterOutput, StreamFilterDecision, StreamFilterInput,
     StreamFilterOutput, append_line, command_basename, contains_any, find_subslice, strip_ansi,
 };
+use crate::signals::Signals;
 
+type Gate = fn(Signals) -> bool;
 type Matcher = fn(&[u8]) -> bool;
 type Apply = fn(&[u8], &[u8]) -> Option<Vec<u8>>;
 
-const PIPE_FILTERS: &[(Matcher, Apply)] = &[
-    (matches_cargo_test, apply_cargo_test),
-    (matches_jest, apply_jest),
-    (matches_js_test, apply_js_test),
-    (matches_tsc, apply_tsc),
-    (matches_go_test, apply_go_test),
-    (matches_pytest, apply_pytest),
+/// Each matcher accepts only input holding one of its gate's signal needles,
+/// so a matcher whose signal is absent can be skipped without changing which
+/// filter applies.
+const PIPE_FILTERS: &[(Gate, Matcher, Apply)] = &[
+    (Signals::cargo_test, matches_cargo_test, apply_cargo_test),
+    (Signals::jest, matches_jest, apply_jest),
+    (Signals::js_test, matches_js_test, apply_js_test),
+    (Signals::tsc, matches_tsc, apply_tsc),
+    (Signals::go_test, matches_go_test, apply_go_test),
+    (Signals::pytest, matches_pytest, apply_pytest),
 ];
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
@@ -39,7 +44,7 @@ pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
 }
 
 pub fn matches(input: &[u8]) -> bool {
-    PIPE_FILTERS.iter().any(|(matches, _)| matches(input))
+    PIPE_FILTERS.iter().any(|(_, matches, _)| matches(input))
 }
 
 pub fn apply_matched(input: &[u8]) -> Result<FilterOutput, FilterError> {
@@ -47,8 +52,24 @@ pub fn apply_matched(input: &[u8]) -> Result<FilterOutput, FilterError> {
 }
 
 pub(crate) fn try_apply_matched(input: &[u8]) -> Result<Option<FilterOutput>, FilterError> {
-    Ok(PIPE_FILTERS.iter().find_map(|(matches, apply)| {
-        matches(input)
+    try_apply_gated(input, None)
+}
+
+/// Like `try_apply_matched`, but skips the matchers whose signal `signals`
+/// does not hold.
+pub(crate) fn try_apply_signaled(
+    input: &[u8],
+    signals: Signals,
+) -> Result<Option<FilterOutput>, FilterError> {
+    try_apply_gated(input, Some(signals))
+}
+
+fn try_apply_gated(
+    input: &[u8],
+    signals: Option<Signals>,
+) -> Result<Option<FilterOutput>, FilterError> {
+    Ok(PIPE_FILTERS.iter().find_map(|(gate, matches, apply)| {
+        (signals.is_none_or(*gate) && matches(input))
             .then(|| apply(input, b""))
             .flatten()
             .map(|bytes| FilterOutput::new(bytes, EvidenceClass::FactComplete))
@@ -266,3 +287,67 @@ use javascript::{apply_js_test, matches_js_test};
 use jest::{apply_jest, matches_jest};
 use pytest::{apply_pytest, matches_pytest};
 use tsc::{apply_tsc, matches_tsc};
+
+#[cfg(test)]
+mod tests {
+    use super::{PIPE_FILTERS, Signals};
+
+    /// `try_apply_signaled` skips a matcher whose gate is false, which is only
+    /// sound if the matcher never accepts input without its signal.
+    #[test]
+    fn pipe_matchers_accept_only_input_with_their_signal() {
+        let mut inputs: Vec<Vec<u8>> = [
+            "test result: ok. 3 passed",
+            "running 3 tests",
+            "Test Suites: 1 passed",
+            "Test Files  2 passed",
+            "Tests: 3 passed",
+            "x\nTests: 3 passed",
+            "  3 passing (5ms)",
+            "  1 failing",
+            "# tests 3\n# pass 3",
+            "src/a.ts(1,2): error TS2322: bad",
+            "Found 0 errors.",
+            "Found 2 errors in 1 file.",
+            "=== RUN   TestA",
+            "--- FAIL: TestA (0.00s)",
+            "--- PASS: TestA (0.00s)",
+            "BenchmarkA-8 100 10 ns/op",
+            "x\nBenchmarkA-8 100 10 ns/op",
+            "=== FUZZ  FuzzA",
+            "ok  \texample.com/a\t0.1s",
+            "x\nok  \texample.com/a\t0.1s",
+            "FAIL\texample.com/a\t0.1s",
+            "x\nFAIL\texample.com/a\t0.1s",
+            "=== test session starts ===",
+            "=== 3 passed in 0.1s ===",
+            "=== 1 failed in 0.1s ===",
+            "collected 3 items",
+        ]
+        .iter()
+        .map(|input| input.as_bytes().to_vec())
+        .collect();
+        let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/regression/fixtures");
+        for entry in std::fs::read_dir(fixtures).expect("fixtures directory") {
+            let path = entry.expect("fixture entry").path();
+            if path.is_file() {
+                inputs.push(std::fs::read(path).expect("fixture"));
+            }
+        }
+        let mut accepted = vec![0; PIPE_FILTERS.len()];
+        for input in &inputs {
+            let signals = Signals::compute(input);
+            for (index, (gate, matches, _)) in PIPE_FILTERS.iter().enumerate() {
+                if matches(input) {
+                    accepted[index] += 1;
+                    assert!(
+                        gate(signals),
+                        "matcher {index} accepts input without its signal: {}",
+                        String::from_utf8_lossy(&input[..input.len().min(200)])
+                    );
+                }
+            }
+        }
+        assert!(accepted.iter().all(|count| *count > 0), "{accepted:?}");
+    }
+}
