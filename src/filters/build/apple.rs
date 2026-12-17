@@ -27,19 +27,20 @@ fn scan_apple_build(input: &[u8], output: &mut Vec<u8>) {
 fn should_keep_apple_build(line: &[u8]) -> bool {
     contains_ignore_ascii_case(line, b"error:")
         || contains_ignore_ascii_case(line, b"warning:")
-        || [
-            b"** BUILD FAILED **".as_slice(),
-            b"** BUILD SUCCEEDED **",
-            b"** TEST FAILED **",
-            b"** TEST SUCCEEDED **",
-            b"SwiftCompile",
-            b"CompileSwift",
-            b"Failing tests:",
-            b"Test Suite",
-            b"Executed ",
-        ]
-        .iter()
-        .any(|needle| find_subslice(line, needle).is_some())
+        || contains_any(
+            line,
+            &[
+                b"** BUILD FAILED **".as_slice(),
+                b"** BUILD SUCCEEDED **",
+                b"** TEST FAILED **",
+                b"** TEST SUCCEEDED **",
+                b"SwiftCompile",
+                b"CompileSwift",
+                b"Failing tests:",
+                b"Test Suite",
+                b"Executed ",
+            ],
+        )
 }
 
 pub(super) fn compact_package_tool(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
@@ -106,5 +107,6 @@ pub(super) fn matches_gradle(input: &[u8]) -> bool {
 }
 use super::exact::strip_ansi;
 use super::{
-    append_line, contains_ignore_ascii_case, find_subslice, trim_ascii_end, trim_ascii_start,
+    append_line, contains_any, contains_ignore_ascii_case, find_subslice, trim_ascii_end,
+    trim_ascii_start,
 };

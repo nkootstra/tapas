@@ -59,20 +59,21 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
 }
 
 fn should_keep_pytest(line: &[u8]) -> bool {
-    [
-        b"FAILED".as_slice(),
-        b"ERROR",
-        b"failed",
-        b"error",
-        b"assert",
-        b"collected",
-        b"short test summary",
-        b"==== ",
-        b">   ",
-        b"E   ",
-    ]
-    .iter()
-    .any(|needle| find_subslice(line, needle).is_some())
+    contains_any(
+        line,
+        &[
+            b"FAILED".as_slice(),
+            b"ERROR",
+            b"failed",
+            b"error",
+            b"assert",
+            b"collected",
+            b"short test summary",
+            b"==== ",
+            b">   ",
+            b"E   ",
+        ],
+    )
 }
 
 fn has_pytest_failure(input: &[u8]) -> bool {
@@ -96,4 +97,4 @@ fn trim_bytes(input: &[u8], predicate: impl Fn(u8) -> bool) -> &[u8] {
 }
 use super::cargo::head_tail;
 use super::jest::nonzero_count_before;
-use super::{append_line, find_subslice, strip_ansi};
+use super::{append_line, contains_any, find_subslice, strip_ansi};

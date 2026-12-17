@@ -90,9 +90,10 @@ fn is_gradle_exception_line(line: &[u8]) -> bool {
 
 fn is_gradle_failure_context(line: &[u8]) -> bool {
     line.starts_with(b"at ")
-        && [b".kt:".as_slice(), b".java:", b".groovy:", b".scala:"]
-            .iter()
-            .any(|needle| find_subslice(line, needle).is_some())
+        && contains_any(
+            line,
+            &[b".kt:".as_slice(), b".java:", b".groovy:", b".scala:"],
+        )
         || line.starts_with(b"Caused by:")
         || find_subslice(line, b"expected:<").is_some()
 }
@@ -160,4 +161,4 @@ fn is_maven_error_continuation(line: &[u8]) -> bool {
             || find_subslice(line, b"cannot find symbol").is_some())
 }
 use super::exact::{strip_ansi, trim_ascii};
-use super::{append_line, find_subslice};
+use super::{append_line, contains_any, find_subslice};

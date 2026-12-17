@@ -1,6 +1,6 @@
 use super::{
     EvidenceClass, FilterError, FilterOutput, StreamFilterDecision, StreamFilterInput,
-    StreamFilterOutput, append_line, command_basename, find_subslice, strip_ansi,
+    StreamFilterOutput, append_line, command_basename, contains_any, find_subslice, strip_ansi,
 };
 
 type Matcher = fn(&[u8]) -> bool;
