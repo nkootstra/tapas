@@ -27,9 +27,25 @@ pub(super) fn apply_pytest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn has_pytest_success(input: &[u8]) -> bool {
-    input
-        .split(|byte| *byte == b'\n')
-        .any(|line| nonzero_count_before(line, b"passed"))
+    // A passing count can also appear in a mixed summary or earlier test output.
+    let Some(last) = input
+        .split(|b| *b == b'\n')
+        .rfind(|line| !line.trim_ascii().is_empty())
+    else {
+        return false;
+    };
+    let stripped = strip_ansi(last);
+    let line = trim_bytes(stripped.trim_ascii(), |b| matches!(b, b'=' | b' '));
+    let digits = line.iter().take_while(|b| b.is_ascii_digit()).count();
+    let Some(duration) = line[digits..]
+        .strip_prefix(b" passed in ")
+        .and_then(|tail| tail.strip_suffix(b"s"))
+    else {
+        return false;
+    };
+    line[..digits].iter().any(|b| *b != b'0')
+        && duration.first().is_some_and(u8::is_ascii_digit)
+        && duration.iter().all(|b| b.is_ascii_digit() || *b == b'.')
 }
 
 fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {

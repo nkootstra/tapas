@@ -1017,3 +1017,22 @@ fn pytest_keeps_source_locations_for_successive_setup_errors() {
         "{text}"
     );
 }
+
+#[test]
+fn pytest_does_not_replace_mixed_results_or_warnings_with_a_clean_pass() {
+    for summary in [
+        "1 passed, 1 skipped in 0.02s",
+        "1 deselected, 1 passed in 0.02s",
+        "1 passed, 1 xfailed in 0.02s",
+        "1 passed, 1 warning in 0.02s",
+        "1 passed in 0.02s, 1 warning remains",
+    ] {
+        let input = format!(
+            "===== test session starts =====\ncollected 2 items\n\n===== {summary} =====\n"
+        );
+        let output =
+            test_tools::dispatch_streams_argv(&[b"pytest"], input.as_bytes(), b"", 0, false)
+                .unwrap();
+        assert_eq!(output.stdout, input.as_bytes(), "{summary}");
+    }
+}
