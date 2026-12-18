@@ -211,6 +211,7 @@ pub const TRANSPARENT_RUNNERS: &[&str] = &[
 pub const COMPACT_ROUTES: &[&str] = &[
     "pip/pip3:pip_table",
     "uv:uv_project",
+    "uv:uv_pip_list",
     "uv:uv_pip",
     "vite:vite_build",
     "esbuild:esbuild_file_build",

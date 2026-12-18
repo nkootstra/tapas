@@ -1,3 +1,39 @@
+// Validate the whole table before dropping its heading. A distribution can
+// itself be named "package", and editable paths can contain repeated spaces.
+pub(super) fn compact_uv_list(stdout: &[u8]) -> Option<Vec<u8>> {
+    fn pair(line: &[u8]) -> Option<(&[u8], &[u8])> {
+        let mut fields = line.split(|b| *b == b' ').filter(|s| !s.is_empty());
+        let pair = (fields.next()?, fields.next()?);
+        fields.next().is_none().then_some(pair)
+    }
+
+    let mut lines = stdout.strip_suffix(b"\n")?.split(|b| *b == b'\n');
+    if pair(lines.next()?)? != (b"Package", b"Version") {
+        return None;
+    }
+    let separator = lines.next()?;
+    pair(separator)?;
+    if !is_dash_separator(separator) {
+        return None;
+    }
+
+    let mut output = Vec::new();
+    for line in lines {
+        let (name, version) = pair(line)?;
+        if !name[0].is_ascii_alphanumeric()
+            || !version[0].is_ascii_digit()
+            || line.iter().any(u8::is_ascii_control)
+        {
+            return None;
+        }
+        output.extend_from_slice(name);
+        output.push(b' ');
+        output.extend_from_slice(version);
+        output.push(b'\n');
+    }
+    (!output.is_empty()).then_some(output)
+}
+
 pub(super) fn compact_pip_table(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     if stdout.is_empty() {
         return stderr.to_vec();

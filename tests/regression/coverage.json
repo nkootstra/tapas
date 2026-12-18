@@ -3,6 +3,7 @@
   "compact_routes": {
     "pip_table": "tests/filters_package.rs::pip_list_and_outdated_tables_preserve_every_row_fact",
     "uv_project": "tests/filters_package.rs::uv_package_routes_compact_only_recognized_human_output",
+    "uv_pip_list": "tests/filters_package.rs::uv_pip_list_preserves_every_name_version_and_stderr",
     "uv_pip": "tests/filters_package.rs::uv_package_routes_compact_only_recognized_human_output",
     "vite_build": "tests/filters_build.rs::direct_vite_esbuild_and_cmake_routes_require_finite_argv_and_known_grammar",
     "esbuild_file_build": "tests/filters_build.rs::direct_vite_esbuild_and_cmake_routes_require_finite_argv_and_known_grammar",

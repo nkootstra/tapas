@@ -603,6 +603,46 @@ fn uv_package_routes_compact_only_recognized_human_output() {
 }
 
 #[test]
+fn uv_pip_list_preserves_every_name_version_and_stderr() {
+    let table = fixture("uv_pip_list.txt");
+    let stderr = b"Using Python 3.12 environment at: /tmp/my  env\n";
+    for argv in [
+        &[b"uv".as_slice(), b"pip", b"list"][..],
+        &[b"uv", b"pip", b"list", b"--system"],
+    ] {
+        assert_eq!(
+            package::dispatch_streams_argv(argv, &table, stderr, 0, false).unwrap(),
+            StreamFilterOutput::new(
+                b"click 8.1.7\npackage 1.0rc1\ntyping-extension 4.12.2\n".to_vec(),
+                stderr.to_vec(),
+                EvidenceClass::FactComplete
+            )
+        );
+    }
+}
+
+#[test]
+fn uv_pip_list_preserves_exact_modes_failures_and_unfamiliar_tables() {
+    let table = fixture("uv_pip_list.txt");
+    let argv: &[&[u8]] = &[b"uv", b"pip", b"list"];
+    let stderr = b"warning: no environment\n";
+    for (args, stdout, exit, lossless) in [
+        (argv, table.as_slice(), 1, false),
+        (argv, &table, 0, true),
+        (&[b"uv", b"pip", b"list", b"--format", b"json"], &table, 0, false),
+        (argv, b"Package Version\n------- -------\ndemo unknown\n", 0, false),
+        (&[b"uv", b"pip", b"list", b"--format=json"], &table, 0, false),
+        (&[b"uv", b"pip", b"list", b"--outdated"], &table, 0, false),
+        (argv, b"Package Version Editable project location\n------- ------- --------\ndemo 1.0 /my  project\n", 0, false),
+        (argv, b"Package Version\n------- -------\ndemo  1.0\ntruncated", 0, false),
+        (argv, b"Package Version\n------- -------\ndemo 1.0 extra\n", 0, false),
+        (argv, b"Package Version\n------- -------\n", 0, false),
+    ] {
+        assert_eq!(package::dispatch_streams_argv(args, stdout, stderr, exit, lossless).unwrap(), StreamFilterOutput::new(stdout.to_vec(), stderr.to_vec(), EvidenceClass::ByteExact));
+    }
+}
+
+#[test]
 fn uv_preserves_indented_package_changes_on_either_stream() {
     let changes = b" - demo==1.0.0\n + demo==2.0.0\n + added==3.0.0\n";
     for input in [
