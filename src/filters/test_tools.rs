@@ -173,10 +173,7 @@ pub(crate) fn dispatch_streams_decision(
     }
 
     if command == b"pytest" && stream_matches(stdout, stderr, matches_pytest) {
-        if exit_code == 0
-            && stderr.is_empty()
-            && let Some(bytes) = pytest::compact_mixed_report(stdout)
-        {
+        if let Some(bytes) = pytest::compact_session(stdout, stderr, exit_code) {
             return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
                 bytes,
                 Vec::new(),
