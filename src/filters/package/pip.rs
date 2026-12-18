@@ -20,41 +20,54 @@ pub(super) fn uv_list_options(args: &[&[u8]]) -> bool {
 
 // Validate the whole table before dropping its heading. A distribution can
 // itself be named "package", and editable paths can contain repeated spaces.
-pub(super) fn compact_uv_list(stdout: &[u8]) -> Option<Vec<u8>> {
-    fn pair(line: &[u8]) -> Option<(&[u8], &[u8])> {
-        let mut fields = line.split(|b| *b == b' ').filter(|s| !s.is_empty());
-        let pair = (fields.next()?, fields.next()?);
-        fields.next().is_none().then_some(pair)
+pub(super) fn compact_list(stdout: &[u8], allow_outdated: bool) -> Option<Vec<u8>> {
+    fn fields(line: &[u8]) -> impl Iterator<Item = &[u8]> {
+        line.split(|b| *b == b' ').filter(|s| !s.is_empty())
     }
 
     let mut lines = stdout.strip_suffix(b"\n")?.split(|b| *b == b'\n');
-    if pair(lines.next()?)? != (b"Package", b"Version") {
+    let mut header = fields(lines.next()?);
+    if header.next()? != b"Package" || header.next()? != b"Version" {
         return None;
     }
+    let columns = match header.next() {
+        None => 2,
+        Some(b"Latest")
+            if allow_outdated && header.next()? == b"Type" && header.next().is_none() =>
+        {
+            4
+        }
+        _ => return None,
+    };
     let separator = lines.next()?;
-    pair(separator)?;
-    if !is_dash_separator(separator) {
+    if fields(separator).count() != columns || !is_dash_separator(separator) {
         return None;
     }
 
     let mut output = Vec::new();
     for line in lines {
-        let (name, version) = pair(line)?;
-        if !name[0].is_ascii_alphanumeric()
-            || !version[0].is_ascii_digit()
+        let mut row = fields(line);
+        if !row.next()?[0].is_ascii_alphanumeric()
+            || !row.next()?[0].is_ascii_digit()
             || line.iter().any(u8::is_ascii_control)
         {
             return None;
         }
-        output.extend_from_slice(name);
-        output.push(b' ');
-        output.extend_from_slice(version);
+        if columns == 4
+            && (!row.next()?[0].is_ascii_digit() || !matches!(row.next()?, b"wheel" | b"sdist"))
+        {
+            return None;
+        }
+        if row.next().is_some() {
+            return None;
+        }
+        write_collapsed(line, &mut output);
         output.push(b'\n');
     }
     (!output.is_empty()).then_some(output)
 }
 
-pub(super) fn compact_pip_table(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
+fn compact_pip_table(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     if stdout.is_empty() {
         return stderr.to_vec();
     }

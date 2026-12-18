@@ -55,6 +55,11 @@ tapas --raw -- git diff
 TAPAS_LOSSLESS=1 tapas git diff
 ```
 
+For `pip list`, `pip3 list` and `python -m pip list`, Tapas removes padding
+and headings from successful package/version tables and four-column
+`--outdated` tables. A package named `package` keeps its row. Editable
+project locations and unfamiliar tables pass through unchanged.
+
 For successful `tapas uv pip list` runs, Tapas removes the header and padding
 from two-column package tables. This also works with `--system`,
 `--python .venv`, `--python=.venv`, `-p .venv` and `--exclude-editable`.
