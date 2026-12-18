@@ -5,6 +5,7 @@ pub(super) struct LogState {
     pending: Vec<u8>,
     fingerprint: Vec<u8>,
     repeats: usize,
+    startup: bool,
     pending_since: Option<Instant>,
 }
 
@@ -17,6 +18,7 @@ impl LogState {
             pending: Vec::new(),
             fingerprint: Vec::new(),
             repeats: 0,
+            startup: true,
             pending_since: None,
         }
     }
@@ -50,6 +52,7 @@ impl LogState {
             timestamp_end(&normalized)
         };
         if self.repeats > 0 && normalized[start..] == self.fingerprint {
+            self.startup = false;
             self.repeats += 1;
             return Ok(());
         }
@@ -61,18 +64,22 @@ impl LogState {
         Ok(())
     }
 
-    /// Flush a retained run once it has been held for the idle interval.
-    ///
-    /// Incoming identical lines do not postpone this: without it, a command
-    /// that repeats one line faster than the idle interval would hide it for
-    /// the whole command lifetime.
     pub(super) fn flush_if_due(&mut self, writer: &mut dyn Write, now: Instant) -> io::Result<()> {
-        if self.repeats > 0
-            && self
-                .pending_since
-                .is_some_and(|since| now.saturating_duration_since(since) >= super::IDLE_FLUSH)
+        // Shorten only the first quiet interval. Once a repeat arrives or
+        // this timer fires, keep the full window for grouping later runs.
+        // Repeats never reset pending_since, so busy streams still flush.
+        let delay = if self.startup {
+            super::STARTUP_FLUSH
+        } else {
+            super::IDLE_FLUSH
+        };
+        if self
+            .pending_since
+            .is_some_and(|since| now.saturating_duration_since(since) >= delay)
         {
+            self.startup = false;
             self.flush(writer)?;
+            writer.flush()?;
         }
         Ok(())
     }
