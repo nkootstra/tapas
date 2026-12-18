@@ -247,6 +247,47 @@ $script = Invoke-RestMethod 'https://github.com/nkootstra/tapas/raw/refs/heads/m
 
 Use `-InstallDir C:\path\to\bin` when development builds are stored outside the default directory. The script only removes `tapas-pr-*` files and leaves `tapas.exe` untouched.
 
+## Discover missed commands
+
+The optional report needs Python 3.10+ with SQLite. It runs offline and packages
+the existing history readers and matching catalog together. This keeps Python
+out of the Tapas runtime and avoids maintaining a second parser or adding SQLite
+to the Rust binary.
+
+On macOS or Linux, set `ref` to a full commit SHA or release tag containing the
+installer. Match your installed Tapas version so the catalog agrees. Only the
+download needs a network connection. Installation does not open histories.
+
+```sh
+(
+  set -eu
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL "https://github.com/nkootstra/tapas/archive/${ref:?set ref first}.tar.gz" -o "$tmp/tapas.tar.gz"
+  tar -xzf "$tmp/tapas.tar.gz" -C "$tmp" --strip-components=1
+  python3 -I "$tmp/scripts/install_usage_report.py" "$HOME/.local/bin/tapas-discover.pyz"
+)
+```
+
+Repeat to upgrade or use an earlier compatible ref to roll back. Remove only
+`~/.local/bin/tapas-discover.pyz` to uninstall. The installed copy requires
+at least one `--source`. Choose `codex` (`~/.codex/sessions`), `claude`
+(`~/.claude/projects`) or `opencode` (`~/.local/share/opencode/opencode.db`).
+Reports can include private command names. Review them before sharing.
+
+Try a synthetic session without reading real history. This reports two invocations
+and lists `mystery-tool` as unlisted. Neither command runs.
+
+```sh
+(
+  set -eu
+  sample=$(mktemp -d)
+  trap 'rm -rf "$sample"' EXIT
+  echo '{"type":"tool_use","name":"Bash","input":{"command":"git status && mystery-tool"}}' > "$sample/demo.jsonl"
+  python3 -I ~/.local/bin/tapas-discover.pyz --source claude --claude-root "$sample" --format json
+)
+```
+
 ## Verification
 
 Run the regression parity harness against a built binary:
@@ -289,7 +330,7 @@ python3 scripts/usage_report.py --format json --minimum 5
 python3 scripts/usage_report.py --source codex --source claude
 ```
 
-By default the report reads OpenCode, Codex and Claude histories. Repeat
+By default the repository script reads OpenCode, Codex and Claude histories. Repeat
 `--source` to select one or more histories. Only selected histories are opened.
 A zero means no recognized invocations were read, including when a source
 was unavailable.
