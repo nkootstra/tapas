@@ -1063,3 +1063,39 @@ fn pytest_shortens_mixed_reports_without_rewriting_warning_details() {
         format!("{details}warnings summary\n{warning}{counts}\n")
     );
 }
+
+#[test]
+fn pytest_colored_warning_is_not_a_traceback() {
+    let report = concat!(
+        "\x1b[1m===== test session starts =====\x1b[0m\n",
+        "platform linux -- Python 3.12\ncollected 2 items\n\n",
+        "test_sum.py \x1b[32m.\x1b[0m\x1b[33ms\x1b[0m [100%]\n\n",
+        "\x1b[33m===== warnings summary =====\x1b[0m\n",
+        "test_sum.py::test_warning\n  test_sum.py:7: UserWarning: ERROR status=\n",
+        "\x1b[33m===== \x1b[32m1 passed\x1b[0m, 1 skipped, 1 warning in 0.01s =====\x1b[0m\n",
+    );
+    let output = test_tools::dispatch_streams_argv(
+        &[b"pytest", b"--color=yes"],
+        report.as_bytes(),
+        b"",
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "platform linux -- Python 3.12\ncollected 2 items\n\n",
+            "test_sum.py .s [100%]\n\nwarnings summary\n",
+            "test_sum.py::test_warning\n  test_sum.py:7: UserWarning: ERROR status=\n",
+            "1 passed, 1 skipped, 1 warning in 0.01s\n",
+        )
+    );
+}
+
+#[test]
+fn pytest_does_not_consume_warning_text_as_a_color_code() {
+    let report = b"\x1b[1m===== test session starts =====\x1b[0m\nplatform linux\nUserWarning: incomplete escape \x1b[31\nnext line\n===== 1 passed, 1 warning in 0.01s =====\n";
+    let output = test_tools::dispatch_streams_argv(&[b"pytest"], report, b"", 0, false).unwrap();
+    assert_eq!(output.stdout, report);
+}

@@ -26,6 +26,25 @@ pub(super) fn apply_pytest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+pub(super) fn compact_session(stdout: &[u8], stderr: &[u8], exit_code: i32) -> Option<Vec<u8>> {
+    if exit_code != 0 || !stderr.is_empty() {
+        return None;
+    }
+    if !stdout.starts_with(b"\x1b[") {
+        return compact_mixed_report(stdout);
+    }
+
+    // Only strip pytest's color and emphasis codes. A general escape parser
+    // could swallow diagnostic text after an incomplete control sequence.
+    for escape in stdout.split(|b| *b == 0x1b).skip(1) {
+        let params = escape.strip_prefix(b"[")?;
+        if params.iter().find(|b| !b.is_ascii_digit() && **b != b';') != Some(&b'm') {
+            return None;
+        }
+    }
+    compact_mixed_report(&strip_ansi(stdout))
+}
+
 // A warning may itself contain "ERROR". Keep the report body intact instead
 // of passing those lines through the traceback scanner.
 pub(super) fn compact_mixed_report(stdout: &[u8]) -> Option<Vec<u8>> {
