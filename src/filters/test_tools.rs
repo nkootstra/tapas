@@ -172,11 +172,16 @@ pub(crate) fn dispatch_streams_decision(
         ));
     }
 
-    let compact: Option<Apply> = if command == b"pytest"
-        && stream_matches(stdout, stderr, matches_pytest)
-    {
-        Some(apply_pytest)
-    } else if command == b"cargo"
+    if command == b"pytest" && stream_matches(stdout, stderr, matches_pytest) {
+        // Preserve the full report when there is no safe pytest summary.
+        return Ok(
+            match apply_test_compaction(stdout, stderr, exit_code, apply_pytest) {
+                StreamFilterDecision::Unchanged => StreamFilterDecision::Passthrough,
+                decision => decision,
+            },
+        );
+    }
+    let compact: Option<Apply> = if command == b"cargo"
         && arg1 == b"test"
         && stream_matches(stdout, stderr, matches_cargo_test)
     {
