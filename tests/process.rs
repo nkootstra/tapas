@@ -1554,3 +1554,24 @@ fn cat_outline_elides_function_bodies_only_when_opted_in() {
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn uv_pip_list_protects_large_editable_tables_from_generic_compaction() {
+    let uv = FakeCommand::new("uv", b"#!/bin/sh\nprintf 'Package Version Editable project location\\n------- ------- --------\\n'\ni=0\nwhile [ \"$i\" -lt 200 ]; do printf 'demo  1.0 /my  project\\n'; i=$((i + 1)); done\n");
+    let args = [
+        uv.path().as_os_str().to_owned(),
+        "pip".into(),
+        "list".into(),
+    ];
+    let mut stdout = Vec::new();
+    let report = run(&args, &mut stdout, &mut Vec::new(), RunOptions::default()).unwrap();
+    assert_eq!(report.filter_name, "passthrough");
+    assert_eq!(
+        stdout,
+        [
+            b"Package Version Editable project location\n------- ------- --------\n".as_slice(),
+            &b"demo  1.0 /my  project\n".repeat(200)
+        ]
+        .concat()
+    );
+}

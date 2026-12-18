@@ -45,13 +45,33 @@ pub(crate) fn dispatch_streams_decision(
     if argv.is_empty() {
         return Err(FilterError::InvalidInput);
     }
-    if lossless || std::str::from_utf8(stdout).is_err() || std::str::from_utf8(stderr).is_err() {
-        return Ok(StreamFilterDecision::Unchanged);
-    }
-
     let command = command_basename(argv[0]);
     let arg1 = argv.get(1).copied().unwrap_or_default();
     let arg2 = argv.get(2).copied().unwrap_or_default();
+    let uv_list = command == b"uv" && arg1 == b"pip" && arg2 == b"list";
+    if lossless || std::str::from_utf8(stdout).is_err() || std::str::from_utf8(stderr).is_err() {
+        return Ok(if uv_list {
+            StreamFilterDecision::Passthrough
+        } else {
+            StreamFilterDecision::Unchanged
+        });
+    }
+
+    // Own the fallback too: generic whitespace folding can change editable paths.
+    if uv_list {
+        if exit_code == 0
+            && matches!(&argv[3..], [] | [b"--system"])
+            && let Some(rows) = pip::compact_uv_list(stdout)
+        {
+            return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+                rows,
+                stderr.to_vec(),
+                EvidenceClass::FactComplete,
+            )));
+        }
+        return Ok(StreamFilterDecision::Passthrough);
+    }
+
     let pnpm_route = (command == b"pnpm").then(|| pnpm::classify(argv));
     if pnpm_route == Some(pnpm::Route::Exact)
         || crate::invocation_policy::requests_passthrough(argv)
