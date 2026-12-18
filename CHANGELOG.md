@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.19.0](https://github.com/nkootstra/tapas/compare/v0.18.0...v0.19.0) - 2026-12-18
+
+### Minor changes
+
+- export command and period savings as CSV ([#242](https://github.com/nkootstra/tapas/pull/242))
+
 ## [0.18.0](https://github.com/nkootstra/tapas/compare/v0.17.0...v0.18.0) - 2026-12-18
 
 ### Minor changes
