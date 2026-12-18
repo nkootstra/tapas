@@ -1971,6 +1971,7 @@ fn stats_without_recorded_runs_explains_how_recording_works_and_bad_arguments_fa
         &["--stats", "--weekly", "--daily"],
         &["--stats", "--by-filter", "--daily"],
         &["--stats", "--weekly", "--by-filter"],
+        &["--stats", "--by-filter", "--monthly", "--json"],
         &["--stats", "--by-filter", "--by-filter"],
         &["--stats", "--csv", "--json"],
         &["--stats", "--json", "extra"][..],
@@ -2199,6 +2200,59 @@ fn stats_by_filter_ranks_net_savings_across_commands_and_rotation() {
             "\"build\",2,120,90,30\r\n",
             "\"test-tools\",1,80,40,40\r\n",
         )
+    );
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn stats_csv_splits_periods_by_filter_across_rotation() {
+    let home = temp_home("stats-trends");
+    let path = home.join("metrics");
+    let env = [("TAPAS_COMPACTION_METRICS_PATH", path.to_str().unwrap())];
+    fs::write(home.join("metrics.1"), r#"{"ts":86399,"command":"cargo","filter_name":"stream:logs","raw_bytes":100,"displayed_bytes":40}
+{"ts":86400,"command":"git","filter_name":"stream:logs","raw_bytes":4,"displayed_bytes":7}
+"#).unwrap();
+    fs::write(
+        &path,
+        r#"{"ts":1,"command":"make","filter_name":"stream:logs","raw_bytes":20,"displayed_bytes":50}
+{"ts":2,"command":"git","filter_name":"-x","raw_bytes":5,"displayed_bytes":5}
+{"ts":3,"command":"git","raw_bytes":4,"displayed_bytes":2}
+{"command":"git","raw_bytes":999,"displayed_bytes":1}
+"#,
+    )
+    .unwrap();
+    let daily = tapas_with_stdin(&["--stats", "--by-filter", "--daily", "--csv"], b"", &env);
+    assert!(daily.status.success(), "{daily:?}");
+    assert_eq!(
+        String::from_utf8(daily.stdout).unwrap(),
+        concat!(
+            "start_utc,filter_name,runs,raw_bytes,displayed_bytes,net_bytes\r\n",
+            "\"1970-01-01\",\"'-x\",1,5,5,0\r\n",
+            "\"1970-01-01\",\"<unknown>\",1,4,2,2\r\n",
+            "\"1970-01-01\",\"stream:logs\",2,120,90,30\r\n",
+            "\"1970-01-02\",\"stream:logs\",1,4,7,-3\r\n",
+        )
+    );
+    assert_eq!(
+        daily.stderr,
+        b"Undated runs excluded: 1. Unreadable lines: 0.\n"
+    );
+    let empty = tapas_with_stdin(
+        &[
+            "--stats",
+            "--csv",
+            "--weekly",
+            "--by-filter",
+            "--since",
+            "1970-01-03",
+        ],
+        b"",
+        &env,
+    );
+    assert!(empty.status.success(), "{empty:?}");
+    assert_eq!(
+        empty.stdout,
+        b"start_utc,filter_name,runs,raw_bytes,displayed_bytes,net_bytes\r\n"
     );
     fs::remove_dir_all(home).unwrap();
 }
