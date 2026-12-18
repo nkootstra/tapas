@@ -609,6 +609,18 @@ fn uv_pip_list_preserves_every_name_version_and_stderr() {
     for argv in [
         &[b"uv".as_slice(), b"pip", b"list"][..],
         &[b"uv", b"pip", b"list", b"--system"],
+        &[b"uv", b"pip", b"list", b"--exclude-editable"],
+        &[b"uv", b"pip", b"list", b"--system", b"--exclude-editable"],
+        &[b"uv", b"pip", b"list", b"--python", b"/tmp/my  env"],
+        &[
+            b"uv",
+            b"pip",
+            b"list",
+            b"-p",
+            b"3.12",
+            b"--exclude-editable",
+        ],
+        &[b"uv", b"pip", b"list", b"--python=.venv"],
     ] {
         assert_eq!(
             package::dispatch_streams_argv(argv, &table, stderr, 0, false).unwrap(),
@@ -628,6 +640,11 @@ fn uv_pip_list_preserves_exact_modes_failures_and_unfamiliar_tables() {
     let stderr = b"warning: no environment\n";
     for (args, stdout, exit, lossless) in [
         (argv, table.as_slice(), 1, false),
+        (&[b"uv", b"pip", b"list", b"--python", b"--format=json"], &table, 0, false),
+        (&[b"uv", b"pip", b"list", b"--python="], &table, 0, false),
+        (&[b"uv", b"pip", b"list", b"--python", b".venv", b"--format=freeze"], &table, 0, false),
+        (&[b"uv", b"pip", b"list", b"--exclude-editable", b"--outdated"], &table, 0, false),
+        (&[b"uv", b"pip", b"list", b"-p", b".venv"], &table, 1, false),
         (argv, &table, 0, true),
         (&[b"uv", b"pip", b"list", b"--format", b"json"], &table, 0, false),
         (argv, b"Package Version\n------- -------\ndemo unknown\n", 0, false),

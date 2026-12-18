@@ -1,3 +1,23 @@
+pub(super) fn uv_list_options(args: &[&[u8]]) -> bool {
+    let mut args = args.iter().copied();
+    while let Some(flag) = args.next() {
+        match flag {
+            b"--system" | b"--exclude-editable" => continue,
+            b"--python" | b"-p" => {
+                if args
+                    .next()
+                    .is_none_or(|value| value.is_empty() || value.starts_with(b"-"))
+                {
+                    return false;
+                }
+            }
+            _ if flag.starts_with(b"--python=") && flag.len() > b"--python=".len() => continue,
+            _ => return false,
+        }
+    }
+    true
+}
+
 // Validate the whole table before dropping its heading. A distribution can
 // itself be named "package", and editable paths can contain repeated spaces.
 pub(super) fn compact_uv_list(stdout: &[u8]) -> Option<Vec<u8>> {

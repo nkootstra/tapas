@@ -55,10 +55,12 @@ tapas --raw -- git diff
 TAPAS_LOSSLESS=1 tapas git diff
 ```
 
-For successful `tapas uv pip list` and `tapas uv pip list --system` runs,
-Tapas removes the header and padding from two-column package tables. It keeps
-every name and version in order and leaves stderr intact. Extra columns,
-other options (including `--format json`), and failures pass through unchanged.
+For successful `tapas uv pip list` runs, Tapas removes the header and padding
+from two-column package tables. This also works with `--system`,
+`--python .venv`, `--python=.venv`, `-p .venv` and `--exclude-editable`.
+Tapas keeps every name and version in order and leaves stderr intact.
+Extra columns, other options (including `--format json`), and failures
+pass through unchanged.
 
 File readers are always byte-exact. `tapas cat`, `tapas bat`, `tapas head`
 and `tapas tail` print file content unchanged, and the agent hooks no longer
