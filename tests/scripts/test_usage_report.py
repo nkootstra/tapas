@@ -593,12 +593,15 @@ class UsageReportTests(unittest.TestCase):
             ("codex", "cargo test"),
             ("codex", "cargo test"),
             ("codex", "git diff"),
+            ("codex", "uv pip list"),
+            ("claude", "uv pip list"),
         ])
         report = usage_report.build_report(rows, catalog, minimum=2)
         self.assertEqual(report["unwrapped_candidates"], [
             {"command": "pytest", "count": 3},
             {"command": "cargo test", "count": 2},
             {"command": "git status", "count": 2},
+            {"command": "uv pip list", "count": 2},
         ])
         self.assertEqual(report["unranked_invocations"], 1)
         self.assertEqual(report["total_saved_bytes"], 0)
@@ -616,6 +619,7 @@ class UsageReportTests(unittest.TestCase):
             ("opencode", "git status --porcelain"),
             ("codex", "git log"),
             ("codex", "git push"),
+            ("codex", "uv pip list --format json"),
             ("codex", "git status | cat"),
             ("claude", "tapas git status && pytest"),
             ("codex", "uv run --unknown pytest"),
@@ -624,8 +628,8 @@ class UsageReportTests(unittest.TestCase):
         ])
         report = usage_report.build_report(rows, catalog)
         self.assertEqual(report["unwrapped_candidates"], [])
-        # Ten entries plus one extra segment each for the pipeline and chain.
-        self.assertEqual(report["unranked_invocations"], 12)
+        # Eleven entries plus one extra segment each for the pipeline and chain.
+        self.assertEqual(report["unranked_invocations"], 13)
 
     def test_savings_are_not_reported_without_a_metrics_file(self) -> None:
         catalog = usage_report.parse_catalog(

@@ -767,6 +767,7 @@ PLAIN_ROUTES = {
     "cargo check": "cargo:cargo_check",
     "cargo clippy": "cargo:cargo_clippy",
     "go test": "go:go_test",
+    "uv pip list": "uv:uv_pip_list",
     "pytest": "pytest:pytest",
     "ls": "ls:ls",
 }

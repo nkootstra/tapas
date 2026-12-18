@@ -405,8 +405,8 @@ route is reported separately from an unlisted command.
 The **Unwrapped candidates** ranking counts plain standalone commands in
 history with no visible wrapper. It checks declared compact routes for bare
 `git status/log/diff/show`, `git stash list`, `cargo test/build/check/clippy`,
-`go test`, `pytest` and `ls`. Plain transparent runners count once toward
-the inner command. For example, synthetic calls `pytest`, `uv run pytest`
+`go test`, `uv pip list`, `pytest` and `ls`. Plain transparent runners count
+once toward the inner command. For example, synthetic calls `pytest`, `uv run pytest`
 and `tapas pytest` give two candidates for `pytest` and one unranked call.
 Hooks may have rewritten either candidate after logging. Actual execution
 and potential savings are unknown. Recorder totals stay separate.
