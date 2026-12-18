@@ -44,9 +44,27 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
         }
         let location = after_diagnostic && is_traceback_location(line);
         after_diagnostic = line.starts_with(b"E   ") || line.starts_with(b">   ");
+        // Pytest pads each failure title to terminal width. Strip only the
+        // padding outside the spaces so underscores in test IDs survive.
+        if line.starts_with(b"___")
+            && line.ends_with(b"___")
+            && let Some(title) = trim_bytes(line, |byte| byte == b'_')
+                .strip_prefix(b" ")
+                .and_then(|s| s.strip_suffix(b" "))
+            && !title.is_empty()
+        {
+            append_line(output, title);
+            continue;
+        }
         if should_keep_pytest(line) {
             in_error_context = true;
             let without_frame = trim_bytes(line, |byte| matches!(byte, b'=' | b' '));
+            if line.starts_with(b"====")
+                && line.ends_with(b"====")
+                && matches!(without_frame, b"FAILURES" | b"short test summary info")
+            {
+                continue;
+            }
             append_line(
                 output,
                 if without_frame.is_empty() {
