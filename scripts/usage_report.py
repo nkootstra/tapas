@@ -993,18 +993,20 @@ def format_text(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None, *, installed: bool = False) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--source",
         action="append",
         choices=HISTORY_SOURCES,
-        help="Read only this session history. Repeat to combine sources. Default: all three.",
+        required=installed,
+        help="Read only this session history. Repeat to combine sources."
+        + ("" if installed else " Default: all three."),
     )
     parser.add_argument("--opencode-db", type=pathlib.Path, default=DEFAULT_OPENCODE_DB)
     parser.add_argument("--codex-root", type=pathlib.Path, default=DEFAULT_CODEX_ROOT)
     parser.add_argument("--claude-root", type=pathlib.Path, default=DEFAULT_CLAUDE_ROOT)
-    parser.add_argument("--catalog", type=pathlib.Path, default=ROOT / "src/catalog.rs")
+    parser.add_argument("--catalog", type=pathlib.Path, default=None if installed else ROOT / "src/catalog.rs")
     parser.add_argument(
         "--compaction-metrics",
         type=pathlib.Path,
@@ -1019,13 +1021,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = parse_args(argv)
+def main(argv: list[str] | None = None, *, bundled_catalog: str | None = None) -> int:
+    args = parse_args(argv, installed=bundled_catalog is not None)
     if args.minimum < 1:
         print("--minimum must be at least 1", file=sys.stderr)
         return 2
     try:
-        catalog = parse_catalog(args.catalog.read_text(encoding="utf-8"))
+        catalog = parse_catalog(
+            args.catalog.read_text(encoding="utf-8") if args.catalog else bundled_catalog
+        )
     except (OSError, ValueError) as exc:
         print(f"could not read catalog: {exc}", file=sys.stderr)
         return 2
