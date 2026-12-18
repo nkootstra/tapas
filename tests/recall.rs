@@ -153,8 +153,9 @@ fn locked_store_skips_capture_then_cleans_interrupted_write_on_next_access() {
     assert!(run.stdout.starts_with(b">   assert"));
     assert!(run.stderr.is_empty());
     assert!(pending.exists());
-    drop(lock);
+    // A concurrent test may fork and briefly share the descriptor before exec.
+    lock.unlock().unwrap();
     let list = home.run(&["list"]);
-    assert!(list.status.success() && list.stdout.is_empty());
+    assert!(list.status.success() && list.stdout.is_empty(), "{list:?}");
     assert!(!pending.exists());
 }
