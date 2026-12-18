@@ -582,6 +582,51 @@ class UsageReportTests(unittest.TestCase):
             [{"chain": ["pnpm exec"], "count": 2, "runtime_dispatchable_count": 0}],
         )
 
+    def test_unwrapped_forms_rank_by_frequency_without_counting_runners_twice(self) -> None:
+        catalog = usage_report.parse_catalog((SCRIPTS.parent / "src/catalog.rs").read_text())
+        rows = usage_report.normalize_rows([
+            ("claude", "pytest"),
+            ("codex", "uv run pytest"),
+            ("opencode", "uv run poetry run pytest"),
+            ("claude", "git status"),
+            ("claude", "git status"),
+            ("codex", "cargo test"),
+            ("codex", "cargo test"),
+            ("codex", "git diff"),
+        ])
+        report = usage_report.build_report(rows, catalog, minimum=2)
+        self.assertEqual(report["unwrapped_candidates"], [
+            {"command": "pytest", "count": 3},
+            {"command": "cargo test", "count": 2},
+            {"command": "git status", "count": 2},
+        ])
+        self.assertEqual(report["unranked_invocations"], 1)
+        self.assertEqual(report["total_saved_bytes"], 0)
+        text = usage_report.format_text(report)
+        self.assertIn("pytest: 3", text)
+        self.assertIn("hook rewrites and savings unknown", text)
+        self.assertIn("Unranked invocations: 1", text)
+
+    def test_unwrapped_ranking_requires_plain_standalone_catalogued_forms(self) -> None:
+        catalog = usage_report.parse_catalog((SCRIPTS.parent / "src/catalog.rs").read_text())
+        catalog["COMPACT_ROUTES"].remove("git:git_log")
+        rows = usage_report.normalize_rows([
+            ("codex", "tapas git status"),
+            ("claude", "smll --raw -- uv run pytest"),
+            ("opencode", "git status --porcelain"),
+            ("codex", "git log"),
+            ("codex", "git push"),
+            ("codex", "git status | cat"),
+            ("claude", "tapas git status && pytest"),
+            ("codex", "uv run --unknown pytest"),
+            ("claude", "bunx --help pytest"),
+            ("claude", "custom"),
+        ])
+        report = usage_report.build_report(rows, catalog)
+        self.assertEqual(report["unwrapped_candidates"], [])
+        # Ten entries plus one extra segment each for the pipeline and chain.
+        self.assertEqual(report["unranked_invocations"], 12)
+
     def test_savings_are_not_reported_without_a_metrics_file(self) -> None:
         catalog = usage_report.parse_catalog(
             """
