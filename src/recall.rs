@@ -1,6 +1,6 @@
 //! Opt-in companion. The normal CLI never opens this store.
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::PathBuf;
@@ -9,20 +9,27 @@ use std::time::{Duration, SystemTime};
 const LIMIT: usize = 1024 * 1024;
 const SLOTS: usize = 8;
 const TTL: Duration = Duration::from_secs(86400);
-const USAGE: &str = "tapas-recall <failures|changed> <pytest [-q|-v]|cargo test>\ntapas-recall list | purge | <show|stdout|stderr|delete> ID\ntapas-recall search ID LITERAL";
+const USAGE: &str = "tapas-recall [--hint] <failures|changed> <pytest [-q|-v]|cargo test>\ntapas-recall list | purge | <show|stdout|stderr|delete> ID\ntapas-recall search ID LITERAL";
 
 pub fn main_entry() -> i32 {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let hint = args.first().is_some_and(|s| s == "--hint");
+    let args = &args[usize::from(hint)..];
     let Some(action) = args.first().and_then(|s| s.to_str()) else {
         eprintln!("{USAGE}");
         return 2;
     };
+    if hint && !matches!(action, "failures" | "changed") {
+        eprintln!("{USAGE}");
+        return 2;
+    }
     let mut out = io::stdout().lock();
     let mut err = io::stderr().lock();
     let result = match (action, &args[1..]) {
         ("--help" | "-h", []) => writeln!(out, "{USAGE}").map(|_| 0),
         ("failures" | "changed", cmd) if eligible(cmd) => {
-            crate::process::run_observed(
+            let mut saved = None;
+            let report = crate::process::run_observed(
                 cmd,
                 &mut out,
                 &mut err,
@@ -35,12 +42,19 @@ pub fn main_entry() -> i32 {
                     };
                     if selected && stdout.len() <= LIMIT && stderr.len() <= LIMIT {
                         // Recording must never change child status or write to either child stream.
-                        let _ =
-                            Store::open().and_then(|s| s.save(report.exit_code, stdout, stderr));
+                        saved = Store::open()
+                            .and_then(|s| s.save(report.exit_code, stdout, stderr))
+                            .ok();
                     }
                 },
-            )
-            .map(|report| report.exit_code)
+            );
+            if hint
+                && err.is_terminal()
+                && let Some(id) = saved
+            {
+                let _ = writeln!(err, "\ntapas-recall show {id}");
+            }
+            report.map(|report| report.exit_code)
         }
         ("search", [id, term])
             if id.to_str().is_some_and(valid_id)
@@ -154,15 +168,14 @@ impl Store {
         })
     }
 
-    fn save(&self, status: i32, stdout: &[u8], stderr: &[u8]) -> io::Result<()> {
+    fn save(&self, status: i32, stdout: &[u8], stderr: &[u8]) -> io::Result<String> {
         if self.entries.len() > SLOTS {
             return Err(io::Error::other("store full, delete a capture or purge"));
         }
         let mut nonce = [0u8; 16];
         File::open("/dev/urandom")?.read_exact(&mut nonce)?;
-        let target = self
-            .root
-            .join(format!("capture-{:032x}", u128::from_le_bytes(nonce)));
+        let id = format!("{:032x}", u128::from_le_bytes(nonce));
+        let target = self.root.join(format!("capture-{id}"));
         if target.try_exists()? {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
@@ -188,7 +201,7 @@ impl Store {
             {
                 fs::remove_file(self.root.join(name))?;
             }
-            Ok(())
+            Ok(id)
         })();
         if result.is_err() {
             let _ = fs::remove_file(pending);
