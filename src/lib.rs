@@ -8,5 +8,7 @@ pub mod json;
 pub mod pipeline;
 mod plugins;
 pub mod process;
+#[cfg(feature = "recall")]
+pub mod recall;
 pub mod setup;
 pub mod signals;

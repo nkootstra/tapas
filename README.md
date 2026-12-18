@@ -96,6 +96,38 @@ stderr from the point they are observed.
 
 Tapas never invokes a shell to run a wrapped command. Shell execution happens only when the caller explicitly requests a shell, such as `tapas sh -c '...'`.
 
+## Recover test output
+
+Ordinary Tapas runs never archive raw output. To opt in for a single test run,
+install the companion from a trusted checkout. Use a private, trusted home
+directory. Test logs may include secrets and are stored **in plaintext**.
+
+```sh
+cargo install --locked --path . --features recall --bin tapas-recall
+tapas-recall failures pytest -q
+tapas-recall list
+# Copy the ID from the listing
+tapas-recall show "$id"
+tapas-recall stdout "$id" > original.out
+tapas-recall stderr "$id" > original.err
+tapas-recall delete "$id"
+```
+
+Use `failures` for nonzero exits or `changed` when filtering changed the
+output, including successful runs. Supported commands are `pytest`, `pytest -q`,
+`pytest -v` and `cargo test`. Tapas buffers output until exit. It skips live,
+lossless, plugin-processed, interrupted and incomplete runs. Capture is best
+effort. A busy or unavailable store or either stream exceeding 1 MiB skips
+recording silently to preserve command output and status.
+
+`list` shows IDs, exit codes and stream sizes, newest first. `show` escapes
+control characters and previews up to 1 KiB per stream. Redirect raw streams
+to files because they can contain terminal commands. Retrieval never reruns
+the child. The private directory `$HOME/.tapas-recall` retains up to eight
+records (16 MiB of output plus headers and one temporary record). Records
+expire after 24 hours and are removed on the next store access. Run
+`tapas-recall purge` to remove them immediately.
+
 ## Process-filter plugins
 
 Local process-filter plugins can compact commands outside Tapas's static catalog. Check an executable without persisting anything, trust it by path (optionally pinned to a SHA-256), bind one or more user or approved-project command prefixes, and inspect routing before execution:

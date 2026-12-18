@@ -1,4 +1,5 @@
 [package]
+default-run = "tapas"
 name = "tapas"
 version = "0.20.0"
 edition = "2024"
@@ -26,3 +27,11 @@ opt-level = "s"
 [profile.3]
 inherits = "release"
 opt-level = 3
+
+[features]
+recall = []
+
+[[bin]]
+name = "tapas-recall"
+path = "src/bin/tapas-recall.rs"
+required-features = ["recall"]
