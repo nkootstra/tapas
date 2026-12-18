@@ -106,8 +106,10 @@ directory. Test logs may include secrets and are stored **in plaintext**.
 cargo install --locked --path . --features recall --bin tapas-recall
 tapas-recall failures pytest -q
 tapas-recall list
-# Copy the ID from the listing
+# Replace the placeholder with an ID from the listing
+id=YOUR_CAPTURE_ID
 tapas-recall show "$id"
+tapas-recall search "$id" 'AssertionError'
 tapas-recall stdout "$id" > original.out
 tapas-recall stderr "$id" > original.err
 tapas-recall delete "$id"
@@ -121,8 +123,14 @@ effort. A busy or unavailable store or either stream exceeding 1 MiB skips
 recording silently to preserve command output and status.
 
 `list` shows IDs, exit codes and stream sizes, newest first. `show` escapes
-control characters and previews up to 1 KiB per stream. Redirect raw streams
-to files because they can contain terminal commands. Retrieval never reruns
+control characters and previews up to 1 KiB per stream.
+Use `search ID LITERAL` to scan both complete streams for a case-sensitive
+literal of 1–128 bytes without a newline. Search shows the first four matching
+lines per stream, with line numbers, escaped bytes and up to 48 bytes on each
+side of the first match. It reports additional matching line counts. Tapas
+does not save the query, but your shell history may.
+
+Redirect raw streams to files because they can contain terminal commands. Retrieval never reruns
 the child. The private directory `$HOME/.tapas-recall` retains up to eight
 records (16 MiB of output plus headers and one temporary record). Records
 expire after 24 hours and are removed on the next store access. Run

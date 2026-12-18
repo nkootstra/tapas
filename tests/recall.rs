@@ -159,3 +159,42 @@ fn locked_store_skips_capture_then_cleans_interrupted_write_on_next_access() {
     assert!(list.status.success() && list.stdout.is_empty(), "{list:?}");
     assert!(!pending.exists());
 }
+
+#[test]
+fn literal_search_finds_late_matches_in_both_streams_without_reexecution() {
+    let home = Home::new();
+    fs::write(
+        home.0.join("out"),
+        format!("{}\naXb\na.b\n", "x".repeat(1500)),
+    )
+    .unwrap();
+    fs::write(home.0.join("err"), b"\x1ba.b\xff").unwrap();
+    home.run(&["failures", "pytest"]);
+    let list = String::from_utf8(home.run(&["list"]).stdout).unwrap();
+    let id = list.split_whitespace().next().unwrap();
+    let search = |term| home.run(&["search", id, term]);
+    let found = search("a.b");
+    assert!(found.status.success(), "{found:?}");
+    assert_eq!(found.stdout, b"stdout:3: a.b\nstderr:1: \\x1ba.b\\xff\n");
+    assert_eq!(search("A.B").stdout, b"no matching lines\n");
+    for invalid in ["", "a\nb", &"a".repeat(129)] {
+        assert_eq!(search(invalid).status.code(), Some(2));
+    }
+    assert_eq!(fs::read(home.0.join("count")).unwrap(), b"run\n");
+}
+
+#[test]
+fn search_limits_context_and_reports_hidden_lines_per_stream() {
+    let home = Home::new();
+    let log = format!("{}hit{}\n", "x".repeat(2000), "y".repeat(2000)).repeat(7);
+    fs::write(home.0.join("out"), log).unwrap();
+    fs::write(home.0.join("err"), b"hit").unwrap();
+    home.run(&["failures", "pytest"]);
+    let list = String::from_utf8(home.run(&["list"]).stdout).unwrap();
+    let id = list.split_whitespace().next().unwrap();
+    let result = home.run(&["search", id, "hit"]);
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(text.matches("hit").count(), 5);
+    assert!(text.len() < 600);
+    assert!(text.ends_with("stdout: 3 more matching lines\nstderr:1: hit\n"));
+}

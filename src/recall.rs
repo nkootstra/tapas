@@ -1,6 +1,7 @@
 //! Opt-in companion. The normal CLI never opens this store.
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -8,7 +9,7 @@ use std::time::{Duration, SystemTime};
 const LIMIT: usize = 1024 * 1024;
 const SLOTS: usize = 8;
 const TTL: Duration = Duration::from_secs(86400);
-const USAGE: &str = "tapas-recall <failures|changed> <pytest [-q|-v]|cargo test>\ntapas-recall list | purge | <show|stdout|stderr|delete> ID";
+const USAGE: &str = "tapas-recall <failures|changed> <pytest [-q|-v]|cargo test>\ntapas-recall list | purge | <show|stdout|stderr|delete> ID\ntapas-recall search ID LITERAL";
 
 pub fn main_entry() -> i32 {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -41,12 +42,21 @@ pub fn main_entry() -> i32 {
             )
             .map(|report| report.exit_code)
         }
+        ("search", [id, term])
+            if id.to_str().is_some_and(valid_id)
+                && (1..=128).contains(&term.len())
+                && !term.as_bytes().contains(&b'\n') =>
+        {
+            Store::open()
+                .and_then(|s| s.read(action, id.to_str(), Some(term.as_bytes()), &mut out))
+                .map(|_| 0)
+        }
         ("list" | "purge", []) => Store::open()
-            .and_then(|s| s.read(action, None, &mut out))
+            .and_then(|s| s.read(action, None, None, &mut out))
             .map(|_| 0),
         ("show" | "stdout" | "stderr" | "delete", [id]) if id.to_str().is_some_and(valid_id) => {
             Store::open()
-                .and_then(|s| s.read(action, id.to_str(), &mut out))
+                .and_then(|s| s.read(action, id.to_str(), None, &mut out))
                 .map(|_| 0)
         }
         _ => {
@@ -186,7 +196,13 @@ impl Store {
         result
     }
 
-    fn read(&self, action: &str, id: Option<&str>, out: &mut dyn Write) -> io::Result<()> {
+    fn read(
+        &self,
+        action: &str,
+        id: Option<&str>,
+        term: Option<&[u8]>,
+        out: &mut dyn Write,
+    ) -> io::Result<()> {
         for (_, name) in self.entries.iter().rev() {
             let key = name.strip_prefix("capture-").unwrap();
             if id.is_some_and(|id| id != key) {
@@ -223,6 +239,9 @@ impl Store {
             let mut data = vec![0; a + b];
             file.read_exact(&mut data)?;
             let (stdout, stderr) = data.split_at(a);
+            if let Some(term) = term {
+                return search(stdout, stderr, term, out);
+            }
             return match action {
                 "stdout" => out.write_all(stdout),
                 "stderr" => out.write_all(stderr),
@@ -250,4 +269,40 @@ impl Store {
         }
         Ok(())
     }
+}
+
+fn search(stdout: &[u8], stderr: &[u8], term: &[u8], out: &mut dyn Write) -> io::Result<()> {
+    const MAX_LINES: usize = 4;
+    const CONTEXT: usize = 48;
+    let mut found = false;
+    for (label, stream) in [("stdout", stdout), ("stderr", stderr)] {
+        let mut count = 0;
+        for (index, line) in stream.split(|&b| b == b'\n').enumerate() {
+            let Some(pos) = crate::filters::find_subslice(line, term) else {
+                continue;
+            };
+            found = true;
+            count += 1;
+            if count > MAX_LINES {
+                continue;
+            }
+            let start = pos.saturating_sub(CONTEXT);
+            let end = (pos + term.len() + CONTEXT).min(line.len());
+            let before = if start > 0 { "..." } else { "" };
+            let after = if end < line.len() { "..." } else { "" };
+            writeln!(
+                out,
+                "{label}:{}: {before}{}{after}",
+                index + 1,
+                line[start..end].escape_ascii()
+            )?;
+        }
+        if count > MAX_LINES {
+            writeln!(out, "{label}: {} more matching lines", count - MAX_LINES)?;
+        }
+    }
+    if !found {
+        writeln!(out, "no matching lines")?;
+    }
+    Ok(())
 }
