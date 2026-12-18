@@ -42,7 +42,7 @@ pub fn main_entry() -> i32 {
                     };
                     if selected && stdout.len() <= LIMIT && stderr.len() <= LIMIT {
                         // Recording must never change child status or write to either child stream.
-                        saved = Store::open()
+                        saved = Store::open_with_retries(24)
                             .and_then(|s| s.save(report.exit_code, stdout, stderr))
                             .ok();
                     }
@@ -111,6 +111,10 @@ struct Store {
 
 impl Store {
     fn open() -> io::Result<Self> {
+        Self::open_with_retries(0)
+    }
+
+    fn open_with_retries(mut retries: usize) -> io::Result<Self> {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
@@ -135,7 +139,18 @@ impl Store {
         if meta.uid() != uid || meta.mode() & 0o077 != 0 {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        lock.try_lock()?;
+        // Concurrent test runs often finish together. Only writers wait, and
+        // only for the lock, so a failed save can never be repeated.
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(fs::TryLockError::WouldBlock) if retries > 0 => {
+                    retries -= 1;
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
         let mut entries = Vec::new();
         for entry in fs::read_dir(&root)? {
             let entry = entry?;
