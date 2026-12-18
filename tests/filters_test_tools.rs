@@ -257,7 +257,8 @@ fn go_test_pipe_filter_matches_the_pinned_oracle() {
 
 #[test]
 fn pytest_keeps_failure_locations_after_blank_lines() {
-    let input = fixture("pytest_failing.txt");
+    let mut input = fixture("pytest_failing.txt");
+    input.extend_from_slice(b"\nlib.py:7: DeprecationWarning: obsolete API\n");
     let expected = concat!(
         "test session starts\n",
         "platform darwin -- Python 3.12.0, pytest-8.0.0, pluggy-1.4.0\n",

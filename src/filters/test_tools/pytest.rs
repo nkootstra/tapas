@@ -34,6 +34,7 @@ fn has_pytest_success(input: &[u8]) -> bool {
 
 fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
     let mut in_error_context = false;
+    let mut after_diagnostic = false;
     for raw in input.split(|byte| *byte == b'\n') {
         let stripped = strip_ansi(raw);
         let line = stripped.trim_ascii();
@@ -41,6 +42,8 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
             in_error_context = false;
             continue;
         }
+        let location = after_diagnostic && is_traceback_location(line);
+        after_diagnostic = line.starts_with(b"E   ") || line.starts_with(b">   ");
         if should_keep_pytest(line) {
             in_error_context = true;
             let without_frame = trim_bytes(line, |byte| matches!(byte, b'=' | b' '));
@@ -52,7 +55,7 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
                     without_frame
                 },
             );
-        } else if in_error_context || is_traceback_location(line) {
+        } else if in_error_context || location {
             append_line(output, line);
         }
     }
