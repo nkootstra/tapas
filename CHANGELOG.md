@@ -2,6 +2,17 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.24.0](https://github.com/nkootstra/tapas/compare/v0.23.0...v0.24.0) - 2026-12-18
+
+### Minor changes
+
+- compact mixed pytest reports while preserving warning details ([#272](https://github.com/nkootstra/tapas/pull/272))
+
+### Patch changes
+
+- preserve package rows and editable paths in pip list ([#271](https://github.com/nkootstra/tapas/pull/271))
+- preserve trailing equals signs in pytest diagnostics ([#270](https://github.com/nkootstra/tapas/pull/270))
+
 ## [0.23.0](https://github.com/nkootstra/tapas/compare/v0.22.0...v0.23.0) - 2026-12-18
 
 ### Minor changes
