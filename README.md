@@ -423,6 +423,19 @@ tapas --stats --json   # recorded totals for scripts
 tapas --stats --since 2026-03-01 --until 2026-03-31
 ```
 
+Use `tapas --stats --by-filter` to rank the ten filters with the most
+positive net bytes saved. Tapas groups by the recorded `filter_name`.
+For example, in synthetic data where `build` saves 60 bytes on one command
+and adds 30 on another, it ranks below `test-tools` saving 40. The label
+`plugin` combines all plugins. Missing or invalid labels (empty or containing
+anything outside ASCII letters, digits and `-_.:`) count toward totals
+and appear separately as unknown runs, outside the ranking.
+
+Combine `--by-filter` with date bounds or an export format. JSON replaces
+`commands` with ranked `filters` using `net_bytes` and adds
+`unknown_filter_runs`. CSV includes all groups, even those with no savings,
+and labels unknowns `<unknown>`. Choose either filter or calendar grouping.
+
 Add `--daily`, `--weekly` or `--monthly` to group dated runs by UTC day,
 Monday-starting week or calendar month. For example, `tapas --stats --weekly`
 lists each observed week, including weeks when output grew. The start date

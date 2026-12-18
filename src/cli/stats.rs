@@ -8,7 +8,8 @@ use crate::json::{self, Value};
 /// so token figures are a coarse ranking aid, never a billing number.
 const BYTES_PER_TOKEN: u64 = 4;
 
-const TOP_COMMANDS: usize = 10;
+const UNKNOWN: &str = "<unknown>";
+const TOP_ROWS: usize = 10;
 
 #[derive(Clone, Copy)]
 enum Period {
@@ -46,6 +47,7 @@ enum Format {
 #[derive(Default)]
 pub(super) struct Options {
     period: Option<Period>,
+    by_filter: bool,
     format: Format,
     since: Option<libc::time_t>,
     until: Option<libc::time_t>,
@@ -57,12 +59,18 @@ impl Options {
         let mut args = args.iter();
         while let Some(flag) = args.next() {
             let slot = match flag.as_encoded_bytes() {
-                value @ (b"--daily" | b"--weekly" | b"--monthly") if opts.period.is_none() => {
+                value @ (b"--daily" | b"--weekly" | b"--monthly")
+                    if opts.period.is_none() && !opts.by_filter =>
+                {
                     opts.period = Some(match value {
                         b"--daily" => Period::Day,
                         b"--weekly" => Period::Week,
                         _ => Period::Month,
                     });
+                    continue;
+                }
+                b"--by-filter" if opts.period.is_none() && !opts.by_filter => {
+                    opts.by_filter = true;
                     continue;
                 }
                 b"--json" if opts.format == Format::Text => {
@@ -159,7 +167,7 @@ struct Report {
     options: Options,
     excluded_undated: u64,
     totals: Totals,
-    commands: BTreeMap<String, Bucket>,
+    groups: BTreeMap<String, Bucket>,
     periods: BTreeMap<String, Bucket>,
     skipped_lines: u64,
     dated_runs: u64,
@@ -225,25 +233,44 @@ impl Report {
         totals.displayed_bytes += displayed;
         totals.saved_bytes += saved;
 
-        self.commands
-            .entry(command.to_owned())
+        let name = if self.options.by_filter {
+            // Recorded identifiers include stream:logs and test-tools. Keep
+            // malformed labels and terminal controls out of the ranking.
+            value
+                .get(b"filter_name")
+                .and_then(Value::as_str)
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+                })
+                .unwrap_or(UNKNOWN)
+        } else {
+            command
+        };
+        self.groups
+            .entry(name.to_owned())
             .or_default()
             .record(raw, displayed, changed);
     }
 
-    fn ranked_by(&self, savings: impl Fn(&Bucket) -> u64) -> Vec<(&str, &Bucket)> {
+    fn unknown_filter_runs(&self) -> u64 {
+        self.groups.get(UNKNOWN).map_or(0, |row| row.runs)
+    }
+
+    fn ranked_by(&self, savings: fn(&Bucket) -> u64) -> Vec<(&str, &Bucket)> {
         let mut ranked: Vec<_> = self
-            .commands
+            .groups
             .iter()
-            .filter(|(_, command)| savings(command) > 0)
+            .filter(|(name, row)| (!self.options.by_filter || *name != UNKNOWN) && savings(row) > 0)
             .map(|(name, command)| (name.as_str(), command))
             .collect();
-        ranked.sort_by(|left, right| {
+        ranked.sort_unstable_by(|left, right| {
             savings(right.1)
                 .cmp(&savings(left.1))
                 .then_with(|| left.0.cmp(right.0))
         });
-        ranked.truncate(TOP_COMMANDS);
+        ranked.truncate(TOP_ROWS);
         ranked
     }
 }
@@ -316,7 +343,14 @@ fn write_csv(report: &Report, out: &mut dyn Write) -> io::Result<()> {
     let (label, rows) = if report.options.period.is_some() {
         ("start_utc", &report.periods)
     } else {
-        ("command", &report.commands)
+        (
+            if report.options.by_filter {
+                "filter_name"
+            } else {
+                "command"
+            },
+            &report.groups,
+        )
     };
     write!(out, "{label},runs,raw_bytes,displayed_bytes,net_bytes\r\n")?;
     for (name, row) in rows {
@@ -460,9 +494,21 @@ fn write_text(report: &Report, path: Option<&Path>, out: &mut dyn Write) -> io::
             )?;
         }
     }
+    if report.options.by_filter {
+        writeln!(
+            out,
+            "Runs with unknown filter: {}",
+            report.unknown_filter_runs()
+        )?;
+    }
     let ranked = report.ranked_by(Bucket::net_savings);
     if !ranked.is_empty() {
-        writeln!(out, "\nTop commands by bytes saved")?;
+        let label = if report.options.by_filter {
+            "filters"
+        } else {
+            "commands"
+        };
+        writeln!(out, "\nTop {label} by bytes saved")?;
         for (name, command) in ranked {
             writeln!(
                 out,
@@ -490,13 +536,18 @@ fn write_text(report: &Report, path: Option<&Path>, out: &mut dyn Write) -> io::
 
 fn write_json(report: &Report, out: &mut dyn Write) -> io::Result<()> {
     let totals = &report.totals;
+    let (label, key, field, savings): (_, _, _, fn(&Bucket) -> u64) = if report.options.by_filter {
+        ("filters", "filter_name", "net_bytes", Bucket::net_savings)
+    } else {
+        ("commands", "command", "saved_bytes", |row| row.saved_bytes)
+    };
     write!(
         out,
         concat!(
             "{{\"runs\":{},\"hook_runs\":{},\"changed_runs\":{},\"failed_runs\":{},",
             "\"lossy_capable_changed_runs\":{},\"raw_bytes\":{},\"displayed_bytes\":{},",
             "\"saved_bytes\":{},\"estimated_saved_tokens\":{},\"skipped_lines\":{},",
-            "\"commands\":["
+            "\"{}\":["
         ),
         totals.runs,
         totals.hook_runs,
@@ -507,27 +558,34 @@ fn write_json(report: &Report, out: &mut dyn Write) -> io::Result<()> {
         totals.displayed_bytes,
         totals.saved_bytes,
         totals.saved_bytes / BYTES_PER_TOKEN,
-        report.skipped_lines
+        report.skipped_lines,
+        label
     )?;
-    for (index, (name, command)) in report
-        .ranked_by(|command| command.saved_bytes)
-        .into_iter()
-        .enumerate()
-    {
+    for (index, (name, command)) in report.ranked_by(savings).into_iter().enumerate() {
         if index > 0 {
             out.write_all(b",")?;
         }
         let mut quoted = Vec::new();
         json::write_string(name.as_bytes(), &mut quoted);
-        out.write_all(b"{\"command\":")?;
+        write!(out, "{{\"{key}\":")?;
         out.write_all(&quoted)?;
         write!(
             out,
-            ",\"runs\":{},\"changed_runs\":{},\"raw_bytes\":{},\"saved_bytes\":{}}}",
-            command.runs, command.changed_runs, command.raw_bytes, command.saved_bytes
+            ",\"runs\":{},\"changed_runs\":{},\"raw_bytes\":{},\"{field}\":{}}}",
+            command.runs,
+            command.changed_runs,
+            command.raw_bytes,
+            savings(command)
         )?;
     }
     out.write_all(b"]")?;
+    if report.options.by_filter {
+        write!(
+            out,
+            ",\"unknown_filter_runs\":{}",
+            report.unknown_filter_runs()
+        )?;
+    }
     if report.options.requires_date() {
         write!(out, ",\"excluded_undated\":{}", report.excluded_undated)?;
     }

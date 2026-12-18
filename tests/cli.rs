@@ -1969,6 +1969,9 @@ fn stats_without_recorded_runs_explains_how_recording_works_and_bad_arguments_fa
     for args in [
         &["--stats", "--bogus"][..],
         &["--stats", "--weekly", "--daily"],
+        &["--stats", "--by-filter", "--daily"],
+        &["--stats", "--weekly", "--by-filter"],
+        &["--stats", "--by-filter", "--by-filter"],
         &["--stats", "--csv", "--json"],
         &["--stats", "--json", "extra"][..],
     ] {
@@ -2151,6 +2154,51 @@ fn stats_csv_quotes_command_names_and_reports_signed_totals_by_period() {
     assert_eq!(
         periods.stdout,
         b"start_utc,runs,raw_bytes,displayed_bytes,net_bytes\r\n\"2024-03-01\",3,16,18,-2\r\n"
+    );
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn stats_by_filter_ranks_net_savings_across_commands_and_rotation() {
+    let home = temp_home("stats-filters");
+    let path = home.join("metrics");
+    let env = [("TAPAS_COMPACTION_METRICS_PATH", path.to_str().unwrap())];
+    fs::write(home.join("metrics.1"), r#"{"ts":1,"command":"cargo","filter_name":"build","raw_bytes":100,"displayed_bytes":40,"changed":true}
+{"ts":86400,"command":"git","filter_name":"git","raw_bytes":999,"displayed_bytes":0}
+"#).unwrap();
+    fs::write(&path, r#"{"ts":2,"command":"make","filter_name":"build","raw_bytes":20,"displayed_bytes":50,"changed":true}
+{"ts":3,"command":"cargo","filter_name":"test-tools","raw_bytes":80,"displayed_bytes":40,"changed":true}
+{"ts":4,"command":"cargo","raw_bytes":101,"displayed_bytes":1}
+{"ts":5,"command":"git","filter_name":"\u001b[31m","raw_bytes":1,"displayed_bytes":2}
+"#).unwrap();
+    let report = |flags: &[&str]| {
+        let args = [
+            &["--stats", "--by-filter", "--until", "1970-01-01"][..],
+            flags,
+        ]
+        .concat();
+        let output = tapas_with_stdin(&args, b"", &env);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let text = report(&[]);
+    assert!(text.contains("Top filters by bytes saved"), "{text}");
+    assert!(
+        text.find("  test-tools ").unwrap() < text.find("  build ").unwrap(),
+        "{text}"
+    );
+    assert!(text.contains("Runs with unknown filter: 2"), "{text}");
+    assert!(!text.contains("<unknown>"), "{text}");
+    let json = report(&["--json"]);
+    assert!(json.contains(r#""filters":[{"filter_name":"test-tools","runs":1,"changed_runs":1,"raw_bytes":80,"net_bytes":40},{"filter_name":"build","runs":2,"changed_runs":2,"raw_bytes":120,"net_bytes":30}],"unknown_filter_runs":2"#),"{json}");
+    assert_eq!(
+        report(&["--csv"]),
+        concat!(
+            "filter_name,runs,raw_bytes,displayed_bytes,net_bytes\r\n",
+            "\"<unknown>\",2,102,3,99\r\n",
+            "\"build\",2,120,90,30\r\n",
+            "\"test-tools\",1,80,40,40\r\n",
+        )
     );
     fs::remove_dir_all(home).unwrap();
 }
