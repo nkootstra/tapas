@@ -41,6 +41,10 @@ class ReleaseAutomationContractTests(unittest.TestCase):
             encoding="utf-8"
         )
 
+        triggers = workflow.split("permissions:", 1)[0]
+        self.assertIn("  workflow_dispatch:", triggers)
+        self.assertNotIn("  push:", triggers)
+        self.assertIn("if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'", workflow)
         self.assertIn("types: [closed]", workflow)
         self.assertIn("github.event.pull_request.merged == true", workflow)
         self.assertIn("github.event.pull_request.user.type == 'Bot'", workflow)
@@ -318,11 +322,7 @@ class ReleaseAutomationContractTests(unittest.TestCase):
             "release-plz prepares version and changelog pull requests", guide
         )
         self.assertIn("Tapas workflow creates a signed `vX.Y.Z` tag", guide)
-        self.assertIn(
-            "Merging an ordinary pull request with a valid `major:`, `minor:`, "
-            "or `patch:` title authorizes the resulting automated release",
-            guide,
-        )
+        self.assertIn("gh workflow run release-plz.yml --ref main", guide)
         self.assertIn("repository_dispatch", guide)
         self.assertIn("github.actor == github.repository_owner", guide)
         self.assertIn(
