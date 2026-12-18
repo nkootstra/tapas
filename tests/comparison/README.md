@@ -31,6 +31,28 @@ Inspect `included` and `excluded` before drawing conclusions. A negative
 reduction means output grew. Both reductions are null if the common workloads
 have zero total native bytes. The report still exits 1 on any failed check.
 
+## Offline package comparison
+
+To add three real package listing workloads, supply a trusted uv executable.
+The default six workloads still run without uv.
+
+```sh
+python3 scripts/compare_output.py --binary target/debug/tapas --uv "$(command -v uv)" > report.json
+```
+
+Each invocation gets a fresh virtual environment containing only synthetic
+metadata for 60 distributions. No packages are installed. The shim traces
+arguments and passes only the three listed forms to uv with network access
+and interpreter downloads disabled. The report includes the uv executable
+digest. Environment creation happens outside the measured interval.
+
+The table check verifies the native names and versions, then accepts unchanged
+output or the same ordered rows without headings and padding. It requires exact
+stderr. The JSON and freeze checks require byte-exact output on both streams.
+On macOS arm64 with uv 0.8.23 and Tapas at `7ad937d`, the plain table went
+from 2,302 to 677 stdout bytes. JSON stayed at 2,059 bytes and freeze at 737.
+All three had empty stderr. These sizes depend on the fixture and tool version.
+
 ## Version 1 sample
 
 One manual run on macOS arm64 with Git 2.50.1 and a debug build at

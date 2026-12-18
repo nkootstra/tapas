@@ -64,3 +64,16 @@ class OutputComparisonTests(unittest.TestCase):
             ),
         )
         self.assertIsNone(paired({"empty": cases["empty"]})["candidate_reduction"])
+
+    def test_package_comparison_rejects_replaced_rows_and_lost_diagnostics(self):
+        case = {"exit": 0, "package_table": True}
+        native = {
+            "stdout": b"Package Version\n------- -------\nalpha   1.0\nbeta    2.0\n",
+            "stderr": b"warning\n",
+        }
+        compact = b"alpha 1.0\nbeta 2.0\n"
+        self.assertEqual(evaluate(case, compact, b"warning\n", 0, native), [])
+        self.assertEqual(
+            evaluate(case, b"alpha 1.0\nalpha 1.0\n", b"", 0, native),
+            ["changed package rows", "changed stderr"],
+        )

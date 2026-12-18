@@ -7,5 +7,10 @@
     {"id":"porcelain","argv":["git","status","--porcelain=v1","-z"],"exit":0,"exact":true,"stdout":[" M example.txt\u0000"]},
     {"id":"assertion","argv":["pytest","-q"],"exit":1,"stdout":["test_total","assert 41 == 42","test_sum.py:7","1 failed"],"forbidden":["1 passed","0 failed"]},
     {"id":"follow","argv":["docker","logs","--follow","worker"],"exit":0,"stdout":["worker ready","worker stopped"],"stderr":["warning: retry"],"forbidden":["worker failed"]}
+  ],
+  "uv_cases": [
+    {"id":"uv-table","argv":["uv","pip","list"],"exit":0,"package_table":true},
+    {"id":"uv-json","argv":["uv","pip","list","--format","json"],"exit":0,"exact":true,"stdout":["demo1","long-example-package-for-testing"]},
+    {"id":"uv-freeze","argv":["uv","pip","list","--format","freeze"],"exit":0,"exact":true,"stdout":["demo1==1.0","long-example-package-for-testing==1.0"]}
   ]
 }
