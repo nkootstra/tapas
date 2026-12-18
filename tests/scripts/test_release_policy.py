@@ -141,7 +141,7 @@ class VersionPolicyTests(unittest.TestCase):
     def test_release_is_pending_only_until_repository_contains_desired_version(
         self,
     ) -> None:
-        subjects = ["minor: add support"]
+        subjects = ["skip: update docs", "minor: add support", "patch: fix typo"]
 
         self.assertEqual(
             release_policy.pending_release_version("v0.3.0", "0.3.0", subjects),
@@ -152,6 +152,12 @@ class VersionPolicyTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             release_policy.pending_release_version("v0.3.0", "0.3.1", subjects)
+
+    def test_manual_batch_rejects_malformed_intent_behind_a_valid_head(self) -> None:
+        with self.assertRaisesRegex(ValueError, "release-intent"):
+            release_policy.pending_release_version(
+                "v0.3.0", "0.3.0", ["skip: update docs", "minor:no space"]
+            )
 
     def test_skip_only_history_rejects_unexpected_repository_version(self) -> None:
         with self.assertRaises(ValueError):

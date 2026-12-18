@@ -216,7 +216,7 @@ Stable releases are prepared from pull request titles; the [release automation r
 
 The signed tag triggers the existing checked-artifact pipeline. It verifies the tag and package version, builds each supported target, and publishes the GitHub Release only after CI succeeds. See [GitHub App release automation](docs/github-app-release-automation.md) for setup, credential rotation, and recovery.
 
-Merging an ordinary pull request with `major:`, `minor:`, or `patch:` authorizes the selected release. GitHub keeps the generated release pull request up to date and merges it after its required checks pass.
+Ordinary merges accumulate until a maintainer starts [Release automation](docs/github-app-release-automation.md#start-a-release) on `main`. The highest pending title prefix (`major:`, `minor:` or `patch:`) determines one version bump for the batch. Use `skip:` to omit a change from the changelog.
 
 To test a pull request before it is merged, install the exact build for its current head commit:
 

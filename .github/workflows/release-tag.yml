@@ -69,6 +69,17 @@ jobs:
             --workflow-sha "$WORKFLOW_SHA" \
             --candidate-json "$CANDIDATE_JSON"
 
+          # A squash merge can include commits that landed after batch preparation.
+          merge="$(jq -er .merge_sha "$CANDIDATE_JSON")"
+          head="$(jq -er .head.sha "$PR_JSON")"
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]]
+          parent="$(git rev-parse "${merge}^")"
+          base="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${parent}...${head}" --jq .merge_base_commit.sha)"
+          if [[ "$base" != "$parent" ]]; then
+            echo "Release PR was stale at merge. Reconcile the untagged batch before publishing." >&2
+            exit 1
+          fi
+
       - name: Sign and push the validated release tag
         env:
           CANDIDATE_JSON: ${{ runner.temp }}/release-candidate.json

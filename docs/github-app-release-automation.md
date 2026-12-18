@@ -2,7 +2,17 @@
 
 release-plz prepares version and changelog pull requests. GitHub automatically squash-merges a trusted release pull request after its required checks pass. The reusable Tapas release workflow then validates it and creates the signed release tag directly. The existing tag-triggered CI remains responsible for building checksummed binaries and publishing the GitHub Release.
 
-Merging an ordinary pull request with a valid `major:`, `minor:`, or `patch:` title authorizes the resulting automated release. Once the generated release pull request reaches `main`, the Tapas workflow creates a signed `vX.Y.Z` tag at the validated merge commit and the regular CI and publishing workflows run. release-plz does not create tags or GitHub Releases.
+## Start a release
+
+Ordinary merges accumulate on `main`. To release the batch, open **Actions → Release automation → Run workflow**, select **main**, and confirm. From the repository you can also run
+
+```sh
+gh workflow run release-plz.yml --ref main
+```
+
+Only dispatches on `main` prepare a release. The workflow considers all merged titles since the last version tag. For example, two patches and a minor feature after v0.20.0 produce v0.21.0 together. With no pending bump the workflow stops before opening a PR. Wait for the previous release tag before starting another batch.
+
+Running this workflow authorizes the automated release. Once the generated release pull request reaches `main`, the Tapas workflow creates a signed `vX.Y.Z` tag at the validated merge commit and the regular CI and publishing workflows run. release-plz does not create tags or GitHub Releases.
 
 ## Required repository settings
 
@@ -107,11 +117,13 @@ When several pull requests are awaiting release, the highest intent wins. Releas
 
 ## Auto-merge operation and recovery
 
-The release App uses only Contents and Pull requests write permissions. It never receives Administration permission and never bypasses branch protection. Failed or pending required checks leave the release pull request open. A newer merge to `main` makes the release branch stale, so release-plz refreshes it and its checks run again before merge.
+The release App uses only Contents and Pull requests write permissions. It never receives Administration permission and never bypasses branch protection. Failed or pending required checks leave the release pull request open. If a newer merge to `main` makes the release branch stale, start a new run on `main` to refresh it and repeat the checks.
 
-If auto-merge is disabled or preparation fails while the release pull request remains open, rerun the Release automation workflow on the latest qualifying `main` push or merge another qualifying change. A maintainer may disable an incorrect pending request with `gh pr merge <number> --disable-auto`; branch protections should remain enabled. A manual squash merge remains the break-glass fallback after validating the same release metadata and checks.
+If auto-merge is disabled or preparation fails while the release pull request remains open, start a fresh Release automation run on `main`. Replaying an older run may target a stale commit. A maintainer may disable an incorrect pending request with `gh pr merge <number> --disable-auto`; branch protections should remain enabled. A manual squash merge remains the break-glass fallback after validating the same release metadata and checks.
 
 If release-plz reports that it did not create or update a pull request while a desired version is pending, preparation fails before editing or enabling auto-merge on any open branch. The workflow binds release-plz's structured pull-request output to the live App-owned pull request instead of adopting an older release branch by discovery alone.
+
+If a stale release PR nevertheless merges, signing stops when the release branch did not include the merge parent. Do not retry tagging that incomplete batch. Revert the untagged version and changelog changes in a reviewed `skip:` PR and start a fresh run on `main`. All ordinary changes since the previous tag remain pending.
 
 ## Verification and recovery
 

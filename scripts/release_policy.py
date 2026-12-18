@@ -104,7 +104,10 @@ def pending_release_version(
         raise ValueError("release versions must use vX.Y.Z or X.Y.Z")
 
     current_version = ".".join(current_match.groups())
-    bump = select_bump(subjects)
+    batch = list(subjects)
+    for subject in batch:
+        validate_title(subject)
+    bump = select_bump(batch)
     if bump is None:
         if repository == current_version:
             return None
