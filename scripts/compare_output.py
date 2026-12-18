@@ -13,8 +13,26 @@ import subprocess
 import sys
 import tempfile
 import time
+import venv
 
 MANIFEST = Path(__file__).resolve().parents[1] / "tests/comparison/workloads.json"
+PACKAGES = sorted([f"demo{i}" for i in range(1, 60)] + ["long-example-package-for-testing"])
+
+
+def prepare_uv(repo, env, uv):
+    # No package manager, downloads or installed distributions are needed.
+    root = repo / ".venv"
+    venv.EnvBuilder(symlinks=True).create(root)
+    (site,) = (root / "lib").glob("python*/site-packages")
+    for name in PACKAGES:
+        metadata = site / f"{name.replace('-', '_')}-1.0.dist-info"
+        metadata.mkdir()
+        (metadata / "METADATA").write_text(
+            f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n"
+        )
+    env.update(
+        FIXTURE_UV=str(uv), UV_OFFLINE="1", UV_NO_CONFIG="1", UV_PYTHON_DOWNLOADS="never"
+    )
 
 
 def evaluate(case, stdout, stderr, status, native):
@@ -28,12 +46,18 @@ def evaluate(case, stdout, stderr, status, native):
                 errors.append(f"unexpected {stream}: {fact}")
         if case.get("exact") and output != native[stream]:
             errors.append(f"changed {stream}")
+    if case.get("package_table"):
+        rows = [line.split() for line in native["stdout"].splitlines()[2:]]
+        if stdout != native["stdout"] and [line.split() for line in stdout.splitlines()] != rows:
+            errors.append("changed package rows")
+        if stderr != native["stderr"]:
+            errors.append("changed stderr")
     if status != case["exit"]:
         errors.append(f"expected exit {case['exit']}, received {status}")
     return errors
 
 
-def prepare(root, case, git):
+def prepare(root, case, git, uv):
     repo = root / "repo"
     repo.mkdir()
     env = dict(
@@ -80,6 +104,8 @@ def prepare(root, case, git):
             (repo / "example.txt").write_text("changed\n")
         if case["id"] == "rename":
             setup("mv", "old name.txt", "new name.txt")
+    if case["argv"][0] == "uv":
+        prepare_uv(repo, env, uv)
     tool = root / case["argv"][0]
     tool.write_text(
         f"#!{sys.executable} -I\n" + MANIFEST.with_name("child.py").read_text()
@@ -132,10 +158,10 @@ def capture(argv, env, repo):
     )
 
 
-def run(case, binary, git):
+def run(case, binary, git, uv):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        env, repo = prepare(root, case, git)
+        env, repo = prepare(root, case, git, uv)
         prefix = [str(binary)] if binary else []
         streams, status, duration, first = capture(prefix + case["argv"], env, repo)
         trace = root / "calls"
@@ -159,14 +185,18 @@ def run(case, binary, git):
         )
 
 
-def compare(case, tools, git):
+def compare(case, tools, git, uv):
     results = {}
     for label, binary in tools.items():
-        streams, row, status = run(case, binary, git)
+        streams, row, status = run(case, binary, git, uv)
         total = row["stdout_bytes"] + row["stderr_bytes"]
         if label == "native":
             native, baseline = streams, total
         row["errors"] = evaluate(case, **streams, status=status, native=native)
+        if label == "native" and case.get("package_table"):
+            rows = [line.split() for line in streams["stdout"].splitlines()[2:]]
+            if rows != [[name.encode(), b"1.0"] for name in PACKAGES]:
+                row["errors"].append("unexpected native package inventory")
         row["same_argv"] = row["child_argv"] == [case["argv"]]
         row["saved_bytes"] = baseline - total
         row["exact"] = streams == native
@@ -224,7 +254,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--candidate", type=Path, help="additional trusted wrapper")
+    parser.add_argument("--uv", type=Path, help="trusted uv executable for offline package cases")
     args = parser.parse_args()
+    uv = args.uv.resolve(strict=True) if args.uv else None
     git = shutil.which("git")
     if not git:
         parser.error("Git is required")
@@ -232,7 +264,10 @@ def main():
     if args.candidate:
         tools["candidate"] = args.candidate.resolve(strict=True)
     manifest = json.loads(MANIFEST.read_text())
-    cases = {case["id"]: compare(case, tools, git) for case in manifest["cases"]}
+    workloads = manifest["cases"]
+    if uv:
+        workloads += manifest["uv_cases"]
+    cases = {case["id"]: compare(case, tools, git, uv) for case in workloads}
     report = dict(
         version=manifest["version"],
         os=platform.system(),
@@ -244,6 +279,8 @@ def main():
         cases=cases,
         summary={k: summarize(cases, k) for k in tools if k != "native"},
     )
+    if uv:
+        report["sha256"]["uv"] = hashlib.sha256(uv.read_bytes()).hexdigest()
     if args.candidate:
         report["paired"] = paired(cases)
     print(json.dumps(report, indent=2))

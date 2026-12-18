@@ -13,6 +13,11 @@ with (tool.parent / "calls").open("a") as log:
 
 if tool.name == "git":
     os.execv(os.environ["FIXTURE_GIT"], ["git", *args])
+if tool.name == "uv":
+    if args not in (["pip", "list"], ["pip", "list", "--format", "json"],
+                    ["pip", "list", "--format", "freeze"]):
+        sys.exit(64)
+    os.execv(os.environ["FIXTURE_UV"], ["uv", *args])
 if tool.name == "pytest" and args == ["-q"]:
     print("""F
 =================================== FAILURES ===================================
