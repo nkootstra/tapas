@@ -66,6 +66,16 @@ pub fn run(
     stderr: &mut dyn Write,
     options: RunOptions,
 ) -> io::Result<RunReport> {
+    run_observed(argv, stdout, stderr, options, |_, _, _| {})
+}
+
+pub(crate) fn run_observed(
+    argv: &[OsString],
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+    options: RunOptions,
+    observe: impl FnOnce(&RunReport, &[u8], &[u8]),
+) -> io::Result<RunReport> {
     let invocation = classify(argv);
     let logical = invocation.logical_argv;
     // Report the command the user asked for, not a transparent runner that was
@@ -305,6 +315,9 @@ pub fn run(
         lines_dropped: output_lines([&captured.stdout, &captured.stderr])
             .saturating_sub(output_lines([visible_stdout, visible_stderr])),
     };
+    if !unfiltered && matches!(captured.outcome, capture::CommandOutcome::Exited(_)) {
+        observe(&report, &captured.stdout, &captured.stderr);
+    }
     return_report(report, stderr, options.explain)
 }
 

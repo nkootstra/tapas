@@ -1,0 +1,253 @@
+//! Opt-in companion. The normal CLI never opens this store.
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
+
+const LIMIT: usize = 1024 * 1024;
+const SLOTS: usize = 8;
+const TTL: Duration = Duration::from_secs(86400);
+const USAGE: &str = "tapas-recall <failures|changed> <pytest [-q|-v]|cargo test>\ntapas-recall list | purge | <show|stdout|stderr|delete> ID";
+
+pub fn main_entry() -> i32 {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let Some(action) = args.first().and_then(|s| s.to_str()) else {
+        eprintln!("{USAGE}");
+        return 2;
+    };
+    let mut out = io::stdout().lock();
+    let mut err = io::stderr().lock();
+    let result = match (action, &args[1..]) {
+        ("--help" | "-h", []) => writeln!(out, "{USAGE}").map(|_| 0),
+        ("failures" | "changed", cmd) if eligible(cmd) => {
+            crate::process::run_observed(
+                cmd,
+                &mut out,
+                &mut err,
+                Default::default(),
+                |report, stdout, stderr| {
+                    let selected = if action == "failures" {
+                        report.exit_code != 0
+                    } else {
+                        report.changed
+                    };
+                    if selected && stdout.len() <= LIMIT && stderr.len() <= LIMIT {
+                        // Recording must never change child status or write to either child stream.
+                        let _ =
+                            Store::open().and_then(|s| s.save(report.exit_code, stdout, stderr));
+                    }
+                },
+            )
+            .map(|report| report.exit_code)
+        }
+        ("list" | "purge", []) => Store::open()
+            .and_then(|s| s.read(action, None, &mut out))
+            .map(|_| 0),
+        ("show" | "stdout" | "stderr" | "delete", [id]) if id.to_str().is_some_and(valid_id) => {
+            Store::open()
+                .and_then(|s| s.read(action, id.to_str(), &mut out))
+                .map(|_| 0)
+        }
+        _ => {
+            let _ = writeln!(err, "{USAGE}");
+            return 2;
+        }
+    };
+    match result {
+        Ok(code) => code,
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => 128 + libc::SIGPIPE,
+        Err(e) => {
+            let _ = writeln!(err, "tapas-recall: {e}");
+            crate::process::LaunchError::exit_code(&e).unwrap_or(1)
+        }
+    }
+}
+
+fn eligible(cmd: &[std::ffi::OsString]) -> bool {
+    match cmd {
+        [p] => p == "pytest",
+        [p, a] => (p == "pytest" && (a == "-q" || a == "-v")) || (p == "cargo" && a == "test"),
+        _ => false,
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    id.len() == 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+struct Store {
+    root: PathBuf,
+    _lock: File,
+    entries: Vec<(SystemTime, String)>,
+}
+
+impl Store {
+    fn open() -> io::Result<Self> {
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let home = home.canonicalize()?;
+        // SAFETY: geteuid has no preconditions.
+        let uid = unsafe { libc::geteuid() };
+        let meta = home.metadata()?;
+        if meta.uid() != uid || meta.mode() & 0o022 != 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let root = home.join(".tapas-recall");
+        match fs::DirBuilder::new().mode(0o700).create(&root) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+        let lock = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+            .open(&root)?;
+        let meta = lock.metadata()?;
+        if meta.uid() != uid || meta.mode() & 0o077 != 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        lock.try_lock()?;
+        let mut entries = Vec::new();
+        for entry in fs::read_dir(&root)? {
+            let entry = entry?;
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if !name.strip_prefix("capture-").is_some_and(valid_id) && name != ".capture.pending" {
+                continue;
+            }
+            let meta = fs::symlink_metadata(entry.path())?;
+            if !meta.is_file() || meta.uid() != uid || meta.mode() & 0o077 != 0 || meta.nlink() != 1
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("unsafe store entry {name}"),
+                ));
+            }
+            let modified = meta.modified()?;
+            if name == ".capture.pending" || modified.elapsed().unwrap_or(TTL) >= TTL {
+                fs::remove_file(entry.path())?;
+            } else {
+                entries.push((modified, name));
+            }
+        }
+        entries.sort_unstable();
+        Ok(Self {
+            root,
+            _lock: lock,
+            entries,
+        })
+    }
+
+    fn save(&self, status: i32, stdout: &[u8], stderr: &[u8]) -> io::Result<()> {
+        if self.entries.len() > SLOTS {
+            return Err(io::Error::other("store full, delete a capture or purge"));
+        }
+        let mut nonce = [0u8; 16];
+        File::open("/dev/urandom")?.read_exact(&mut nonce)?;
+        let target = self
+            .root
+            .join(format!("capture-{:032x}", u128::from_le_bytes(nonce)));
+        if target.try_exists()? {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let pending = self.root.join(".capture.pending");
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&pending)?;
+        let result = (|| {
+            file.write_all(b"TPR1")?;
+            file.write_all(&status.to_le_bytes())?;
+            file.write_all(&(stdout.len() as u32).to_le_bytes())?;
+            file.write_all(&(stderr.len() as u32).to_le_bytes())?;
+            file.write_all(stdout)?;
+            file.write_all(stderr)?;
+            file.sync_all()?;
+            fs::rename(&pending, target)?;
+            for (_, name) in self
+                .entries
+                .iter()
+                .take(self.entries.len().saturating_sub(SLOTS - 1))
+            {
+                fs::remove_file(self.root.join(name))?;
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(pending);
+        }
+        result
+    }
+
+    fn read(&self, action: &str, id: Option<&str>, out: &mut dyn Write) -> io::Result<()> {
+        for (_, name) in self.entries.iter().rev() {
+            let key = name.strip_prefix("capture-").unwrap();
+            if id.is_some_and(|id| id != key) {
+                continue;
+            }
+            let path = self.root.join(name);
+            if action == "delete" || action == "purge" {
+                fs::remove_file(path)?;
+                if id.is_some() {
+                    return Ok(());
+                }
+                continue;
+            }
+            let mut file = File::options()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(path)?;
+            let mut header = [0; 16];
+            file.read_exact(&mut header)?;
+            let status = i32::from_le_bytes(header[4..8].try_into().unwrap());
+            let a = u32::from_le_bytes(header[8..12].try_into().unwrap()) as usize;
+            let b = u32::from_le_bytes(header[12..].try_into().unwrap()) as usize;
+            if &header[..4] != b"TPR1"
+                || a > LIMIT
+                || b > LIMIT
+                || file.metadata()?.len() != (16 + a + b) as u64
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            if action == "list" {
+                writeln!(out, "{key} exit={status} stdout={a} stderr={b}")?;
+                continue;
+            }
+            let mut data = vec![0; a + b];
+            file.read_exact(&mut data)?;
+            let (stdout, stderr) = data.split_at(a);
+            return match action {
+                "stdout" => out.write_all(stdout),
+                "stderr" => out.write_all(stderr),
+                _ => {
+                    writeln!(out, "exit={status}")?;
+                    for (label, stream) in [("stdout", stdout), ("stderr", stderr)] {
+                        let preview = &stream[..stream.len().min(1024)];
+                        writeln!(
+                            out,
+                            "{label} ({}/{} bytes): {}",
+                            preview.len(),
+                            stream.len(),
+                            preview.escape_ascii()
+                        )?;
+                    }
+                    Ok(())
+                }
+            };
+        }
+        if id.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "unknown or expired capture",
+            ));
+        }
+        Ok(())
+    }
+}
