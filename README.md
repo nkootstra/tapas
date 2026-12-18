@@ -139,8 +139,14 @@ does not save the query, but your shell history may.
 Redirect raw streams to files because they can contain terminal commands. Retrieval never reruns
 the child. The private directory `$HOME/.tapas-recall` retains up to eight
 records (16 MiB of output plus headers and one temporary record). Records
-expire after 24 hours and are removed on the next store access. Run
-`tapas-recall purge` to remove them immediately.
+expire after 24 hours and are removed on the next store access. Looking up
+an ID during that cleanup reports it as expired. Later lookups report an
+unknown ID because Tapas keeps no deletion history.
+
+`list` marks incomplete, corrupt or unavailable records and still shows the
+others. These checks cover record headers and lengths, not changes that
+preserve the payload size. Delete a damaged record with `tapas-recall delete ID`
+or remove every record with `tapas-recall purge`.
 
 ## Process-filter plugins
 
