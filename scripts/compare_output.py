@@ -1,0 +1,233 @@
+"""Measure manual command wrappers against isolated native runs on Unix."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import selectors
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+MANIFEST = Path(__file__).resolve().parents[1] / "tests/comparison/workloads.json"
+
+
+def evaluate(case, stdout, stderr, status, native):
+    errors = []
+    for stream, output in (("stdout", stdout), ("stderr", stderr)):
+        for fact in case.get(stream, []):
+            if fact.encode() not in output:
+                errors.append(f"missing {stream}: {fact}")
+        for fact in case.get("forbidden", []):
+            if fact.encode() in output:
+                errors.append(f"unexpected {stream}: {fact}")
+        if case.get("exact") and output != native[stream]:
+            errors.append(f"changed {stream}")
+    if status != case["exit"]:
+        errors.append(f"expected exit {case['exit']}, received {status}")
+    return errors
+
+
+def prepare(root, case, git):
+    repo = root / "repo"
+    repo.mkdir()
+    env = dict(
+        HOME=str(root),
+        PATH=str(root),
+        LC_ALL="C",
+        TZ="UTC",
+        TERM="dumb",
+        NO_COLOR="1",
+        COLUMNS="80",
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_TERMINAL_PROMPT="0",
+        GIT_ALLOW_PROTOCOL="",
+        GIT_PAGER="cat",
+        TMPDIR=str(root),
+    )
+    if case["argv"][0] == "git":
+
+        def setup(*args):
+            subprocess.run(
+                [git, *args],
+                env=env,
+                cwd=repo,
+                check=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+            )
+
+        setup("init", "-q", "-b", "main")
+        for name in ("example.txt", "old name.txt"):
+            (repo / name).write_text(name + "\n")
+        setup("add", ".")
+        setup(
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "initial",
+        )
+        if case["id"] in ("dirty", "porcelain"):
+            (repo / "example.txt").write_text("changed\n")
+        if case["id"] == "rename":
+            setup("mv", "old name.txt", "new name.txt")
+    tool = root / case["argv"][0]
+    tool.write_text(
+        f"#!{sys.executable} -I\n" + MANIFEST.with_name("child.py").read_text()
+    )
+    tool.chmod(0o700)
+    env["FIXTURE_GIT"] = git
+    return env, repo
+
+
+def capture(argv, env, repo):
+    start = time.monotonic()
+    first = None
+    streams = {"stdout": b"", "stderr": b""}
+    with (
+        subprocess.Popen(
+            argv,
+            cwd=repo,
+            env=env,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as proc,
+        selectors.DefaultSelector() as poll,
+    ):
+        for name in streams:
+            poll.register(getattr(proc, name), selectors.EVENT_READ, name)
+        try:
+            while poll.get_map():
+                remaining = 10 - (time.monotonic() - start)
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(argv, 10)
+                for key, _ in poll.select(remaining):
+                    chunk = os.read(key.fd, 65536)
+                    if chunk:
+                        first = first or time.monotonic()
+                        streams[key.data] += chunk
+                    else:
+                        poll.unregister(key.fd)
+            status = proc.wait(timeout=10 - (time.monotonic() - start))
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            raise
+    elapsed = time.monotonic() - start
+    return (
+        streams,
+        status,
+        round(elapsed * 1000, 3),
+        round((first - start) * 1000, 3) if first else None,
+    )
+
+
+def run(case, binary, git):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        env, repo = prepare(root, case, git)
+        prefix = [str(binary)] if binary else []
+        streams, status, duration, first = capture(prefix + case["argv"], env, repo)
+        trace = root / "calls"
+        calls = (
+            [json.loads(line) for line in trace.read_text().splitlines()]
+            if trace.exists()
+            else []
+        )
+        return (
+            streams,
+            dict(
+                child_argv=calls,
+                exit=status if status >= 0 else None,
+                signal=-status if status < 0 else None,
+                duration_ms=duration,
+                first_byte_ms=first,
+                stdout_bytes=len(streams["stdout"]),
+                stderr_bytes=len(streams["stderr"]),
+            ),
+            status,
+        )
+
+
+def compare(case, tools, git):
+    results = {}
+    for label, binary in tools.items():
+        streams, row, status = run(case, binary, git)
+        total = row["stdout_bytes"] + row["stderr_bytes"]
+        if label == "native":
+            native, baseline = streams, total
+        row["errors"] = evaluate(case, **streams, status=status, native=native)
+        row["same_argv"] = row["child_argv"] == [case["argv"]]
+        row["saved_bytes"] = baseline - total
+        row["exact"] = streams == native
+        results[label] = row
+    return results
+
+
+def summarize(cases, label):
+    comparable = [
+        case[label]
+        for case in cases.values()
+        if all(
+            case[k]["same_argv"] and not case[k]["errors"] for k in ("native", label)
+        )
+    ]
+    saved = sum(row["saved_bytes"] for row in comparable)
+    baseline = saved + sum(
+        row["stdout_bytes"] + row["stderr_bytes"] for row in comparable
+    )
+    return dict(
+        comparable=len(comparable),
+        workloads=len(cases),
+        native_bytes=baseline,
+        saved_bytes=saved,
+        reduction=saved / baseline if baseline else None,
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", required=True, type=Path)
+    parser.add_argument("--candidate", type=Path, help="additional trusted wrapper")
+    args = parser.parse_args()
+    git = shutil.which("git")
+    if not git:
+        parser.error("Git is required")
+    tools = {"native": None, "tapas": args.binary.resolve(strict=True)}
+    if args.candidate:
+        tools["candidate"] = args.candidate.resolve(strict=True)
+    manifest = json.loads(MANIFEST.read_text())
+    cases = {case["id"]: compare(case, tools, git) for case in manifest["cases"]}
+    report = dict(
+        version=manifest["version"],
+        os=platform.system(),
+        arch=platform.machine(),
+        git=subprocess.check_output([git, "--version"], text=True).strip(),
+        sha256={
+            k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in tools.items() if v
+        },
+        cases=cases,
+        summary={k: summarize(cases, k) for k in tools if k != "native"},
+    )
+    print(json.dumps(report, indent=2))
+    return int(
+        any(
+            row["errors"] or not row["same_argv"]
+            for case in cases.values()
+            for row in case.values()
+        )
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())

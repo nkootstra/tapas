@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "cases": [
+    {"id":"clean","argv":["git","status"],"exit":0,"stdout":["main","clean"],"forbidden":["example.txt","renamed:"]},
+    {"id":"dirty","argv":["git","status"],"exit":0,"stdout":["main","example.txt"],"forbidden":["clean","new name.txt"]},
+    {"id":"rename","argv":["git","status"],"exit":0,"stdout":["main","old name.txt -> new name.txt"],"forbidden":["clean","example.txt"]},
+    {"id":"porcelain","argv":["git","status","--porcelain=v1","-z"],"exit":0,"exact":true,"stdout":[" M example.txt\u0000"]},
+    {"id":"assertion","argv":["pytest","-q"],"exit":1,"stdout":["test_total","assert 41 == 42","test_sum.py:7","1 failed"],"forbidden":["1 passed","0 failed"]},
+    {"id":"follow","argv":["docker","logs","--follow","worker"],"exit":0,"stdout":["worker ready","worker stopped"],"stderr":["warning: retry"],"forbidden":["worker failed"]}
+  ]
+}

@@ -101,6 +101,9 @@ jobs:
       - name: Run regression parity cases
         run: python3 scripts/parity.py --binary target/debug/tapas --tool tapas
 
+      - name: Check manual wrapper outcomes against native commands
+        run: python3 scripts/compare_output.py --binary target/debug/tapas
+
   harness-contracts:
     name: Harness contract (${{ matrix.harness }})
     needs: quality
