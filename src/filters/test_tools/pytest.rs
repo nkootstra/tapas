@@ -29,40 +29,43 @@ pub(super) fn apply_pytest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
 // A warning may itself contain "ERROR". Keep the report body intact instead
 // of passing those lines through the traceback scanner.
 pub(super) fn compact_mixed_report(stdout: &[u8]) -> Option<Vec<u8>> {
-    fn banner(line: &str) -> Option<&str> {
-        line.strip_prefix("====")?
-            .strip_suffix("====")?
-            .trim_matches('=')
-            .strip_prefix(' ')?
-            .strip_suffix(' ')
+    let mut lines = stdout.strip_suffix(b"\n")?.split(|b| *b == b'\n');
+    if framed_title(lines.next()?, b"====")? != b"test session starts"
+        || !lines.clone().next()?.starts_with(b"platform ")
+    {
+        return None;
     }
-
-    let report = std::str::from_utf8(stdout).ok()?.strip_suffix('\n')?;
-    let (header, rest) = report.split_once('\n')?;
-    let (body, footer) = rest.rsplit_once('\n')?;
-    let summary = banner(footer)?;
-    let (passed, _) = summary.split_once(" passed, ")?;
-    if banner(header)? != "test session starts"
-        || !body.starts_with("platform ")
-        || passed.is_empty()
-        || !passed.bytes().all(|b| b.is_ascii_digit())
-        || !summary.contains(" in ")
-        || summary.contains(" failed")
-        || summary.contains(" error")
+    let summary = framed_title(lines.next_back()?, b"====")?;
+    let digits = summary.iter().take_while(|b| b.is_ascii_digit()).count();
+    if digits == 0
+        || !summary[digits..].starts_with(b" passed, ")
+        || find_subslice(summary, b" in ").is_none()
+        || contains_any(summary, &[b" failed", b" error"])
     {
         return None;
     }
 
     let mut output = Vec::with_capacity(stdout.len());
-    for line in body.split('\n') {
-        if banner(line) == Some("warnings summary") {
+    for line in lines {
+        if framed_title(line, b"====") == Some(b"warnings summary") {
             append_line(&mut output, b"warnings summary");
         } else {
-            append_line(&mut output, line.as_bytes());
+            append_line(&mut output, line);
         }
     }
-    append_line(&mut output, summary.as_bytes());
+    append_line(&mut output, summary);
     Some(output)
+}
+
+// Trim only outside the spaces so padding characters in test IDs survive.
+fn framed_title<'a>(line: &'a [u8], frame: &[u8]) -> Option<&'a [u8]> {
+    if !line.starts_with(frame) || !line.ends_with(frame) {
+        return None;
+    }
+    trim_bytes(line, |byte| byte == frame[0])
+        .strip_prefix(b" ")?
+        .strip_suffix(b" ")
+        .filter(|title| !title.is_empty())
 }
 
 fn has_pytest_success(input: &[u8]) -> bool {
@@ -99,28 +102,14 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
         }
         let location = after_diagnostic && is_traceback_location(line);
         after_diagnostic = line.starts_with(b"E   ") || line.starts_with(b">   ");
-        // Pytest pads each failure title to terminal width. Strip only the
-        // padding outside the spaces so underscores in test IDs survive.
-        if line.starts_with(b"___")
-            && line.ends_with(b"___")
-            && let Some(title) = trim_bytes(line, |byte| byte == b'_')
-                .strip_prefix(b" ")
-                .and_then(|s| s.strip_suffix(b" "))
-            && !title.is_empty()
-        {
+        if let Some(title) = framed_title(line, b"___") {
             in_error_context |= should_keep_pytest(title);
             append_line(output, title);
             continue;
         }
         if should_keep_pytest(line) {
             in_error_context = true;
-            if line.starts_with(b"=")
-                && line.ends_with(b"=")
-                && let Some(title) = trim_bytes(line, |byte| byte == b'=')
-                    .strip_prefix(b" ")
-                    .and_then(|s| s.strip_suffix(b" "))
-                && !title.is_empty()
-            {
+            if let Some(title) = framed_title(line, b"=") {
                 if !matches!(title, b"FAILURES" | b"short test summary info") {
                     append_line(output, title);
                 }
