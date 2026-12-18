@@ -1036,3 +1036,20 @@ fn pytest_does_not_replace_mixed_results_or_warnings_with_a_clean_pass() {
         assert_eq!(output.stdout, input.as_bytes(), "{summary}");
     }
 }
+
+#[test]
+fn pytest_shortens_mixed_reports_without_rewriting_warning_details() {
+    let details = "platform linux -- Python 3.12, pytest-8.4.2\ncollected 2 items\n\ntest_sum.py .s [100%]\n\n";
+    let warning = "test_sum.py::test_warning\n  test_sum.py:7: UserWarning: ERROR status=\n    warnings.warn(msg)\n\n===== short test summary info =====\nSKIPPED [1] test_sum.py:10: offline fixture\n";
+    let counts = "1 passed, 1 skipped, 1 warning in 61.00s (0:01:01)";
+    let input = format!(
+        "===== test session starts =====\n{details}===== warnings summary =====\n{warning}===== {counts} =====\n"
+    );
+    let output =
+        test_tools::dispatch_streams_argv(&[b"pytest", b"-rs"], input.as_bytes(), b"", 0, false)
+            .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{details}warnings summary\n{warning}{counts}\n")
+    );
+}

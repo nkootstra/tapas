@@ -26,6 +26,45 @@ pub(super) fn apply_pytest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+// A warning may itself contain "ERROR". Keep the report body intact instead
+// of passing those lines through the traceback scanner.
+pub(super) fn compact_mixed_report(stdout: &[u8]) -> Option<Vec<u8>> {
+    fn banner(line: &str) -> Option<&str> {
+        line.strip_prefix("====")?
+            .strip_suffix("====")?
+            .trim_matches('=')
+            .strip_prefix(' ')?
+            .strip_suffix(' ')
+    }
+
+    let report = std::str::from_utf8(stdout).ok()?.strip_suffix('\n')?;
+    let (header, rest) = report.split_once('\n')?;
+    let (body, footer) = rest.rsplit_once('\n')?;
+    let summary = banner(footer)?;
+    let (passed, _) = summary.split_once(" passed, ")?;
+    if banner(header)? != "test session starts"
+        || !body.starts_with("platform ")
+        || passed.is_empty()
+        || !passed.bytes().all(|b| b.is_ascii_digit())
+        || !summary.contains(" in ")
+        || summary.contains(" failed")
+        || summary.contains(" error")
+    {
+        return None;
+    }
+
+    let mut output = Vec::with_capacity(stdout.len());
+    for line in body.split('\n') {
+        if banner(line) == Some("warnings summary") {
+            append_line(&mut output, b"warnings summary");
+        } else {
+            append_line(&mut output, line.as_bytes());
+        }
+    }
+    append_line(&mut output, summary.as_bytes());
+    Some(output)
+}
+
 fn has_pytest_success(input: &[u8]) -> bool {
     // A passing count can also appear in a mixed summary or earlier test output.
     let Some(last) = input
