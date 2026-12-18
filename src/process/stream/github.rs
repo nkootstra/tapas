@@ -164,6 +164,8 @@ impl GhState {
         self.flush_pending(writer)?;
         if !self.saw_jobs {
             writer.write_all(&self.rendered_fallback)?;
+            self.rendered_fallback.clear();
+            self.raw_fallback.clear();
         }
         Ok(())
     }

@@ -348,12 +348,11 @@ impl StreamSide {
     }
 
     fn idle_flush(&mut self, writer: &mut dyn Write) -> io::Result<()> {
-        self.processor.idle_flush(writer)?;
-        if !self.raw_passthrough && !self.line.is_empty() {
-            writer.write_all(&self.line)?;
-            self.line.clear();
-            self.continuing_raw_line = true;
+        if self.line.is_empty() {
+            return self.processor.idle_flush(writer);
         }
+        self.flush_buffered(writer)?;
+        self.continuing_raw_line = true;
         Ok(())
     }
 
@@ -365,10 +364,16 @@ impl StreamSide {
         if self.raw_passthrough {
             return Ok(());
         }
-        if !self.line.is_empty() {
-            self.emit_line(writer)?;
-        }
-        self.processor.finish(writer)
+        self.flush_buffered(writer)
+    }
+
+    // Only newline-terminated records belong in the line processor. Drain
+    // earlier records first, then preserve the fragment exactly as received.
+    fn flush_buffered(&mut self, writer: &mut dyn Write) -> io::Result<()> {
+        self.processor.finish(writer)?;
+        writer.write_all(&self.line)?;
+        self.line.clear();
+        Ok(())
     }
 }
 
@@ -663,6 +668,32 @@ mod tests {
             side.compacted,
             "idle-flushed transitions count as compaction"
         );
+    }
+
+    #[test]
+    fn final_log_fragment_stays_separate_from_complete_repeats() {
+        let mut side = StreamSide::new(StreamKind::Logs {
+            compose: false,
+            docker: true,
+            preserve_metadata: false,
+        });
+        let mut output = Vec::new();
+        side.feed(b"retry\nretry\nret", &mut output).unwrap();
+        side.feed(b"ry  ", &mut output).unwrap();
+        side.finish(&mut output).unwrap();
+        assert_eq!(output, "retry ×2\nretry  ".as_bytes());
+    }
+
+    #[test]
+    fn github_watch_shows_the_preamble_before_an_idle_prompt() {
+        let mut side = StreamSide::new(StreamKind::Gh);
+        let mut output = Vec::new();
+        side.feed(b"Connecting\nToken: ", &mut output).unwrap();
+        side.idle_flush(&mut output).unwrap();
+        assert_eq!(output, b"Connecting\nToken: ");
+        side.feed(b"ok\n", &mut output).unwrap();
+        side.finish(&mut output).unwrap();
+        assert_eq!(output, b"Connecting\nToken: ok\n");
     }
 
     #[test]
