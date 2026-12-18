@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.16.3](https://github.com/nkootstra/tapas/compare/v0.16.2...v0.16.3) - 2026-12-18
+
+### Patch changes
+
+- trim pytest banners while preserving setup error context ([#235](https://github.com/nkootstra/tapas/pull/235))
+
 ## [0.16.2](https://github.com/nkootstra/tapas/compare/v0.16.1...v0.16.2) - 2026-12-18
 
 ### Patch changes
