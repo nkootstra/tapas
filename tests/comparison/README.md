@@ -31,6 +31,28 @@ Inspect `included` and `excluded` before drawing conclusions. A negative
 reduction means output grew. Both reductions are null if the common workloads
 have zero total native bytes. The report still exits 1 on any failed check.
 
+## Real pytest comparison
+
+Supply the path to a trusted pytest console script to add three real runs.
+The six default workloads, including the controlled pytest substitute, stay
+unchanged. You can combine this option with `--uv` and `--candidate`.
+
+```sh
+python3 scripts/compare_output.py --binary target/debug/tapas --pytest "$(command -v pytest)" > report.json
+```
+
+The runner copies one test module into each disposable project and disables
+third-party plugin autoload. It checks a mapping assertion with differing
+values, a missing fixture with its source line, and a passing test with a
+warning alongside a skipped test. The last case must keep both diagnostics
+even though pytest exits successfully. The shim rejects extra arguments.
+The report hashes the console script. Record the installed pytest version
+separately because the script can load different versions of the module.
+
+These cases were exercised with pytest 8.4.2. Paths, timings and available
+fixtures can change output sizes. Treat byte counts as observations for the
+reported environment.
+
 ## Offline package comparison
 
 To add three real package listing workloads, supply a trusted uv executable.
