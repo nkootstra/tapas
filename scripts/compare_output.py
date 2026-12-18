@@ -174,13 +174,38 @@ def compare(case, tools, git):
     return results
 
 
+def comparable_run(row):
+    return row["same_argv"] and not row["errors"]
+
+
+def paired(cases):
+    included = []
+    excluded = []
+    totals = {"native": 0, "tapas": 0, "candidate": 0}
+    for name, case in cases.items():
+        if not all(comparable_run(case[label]) for label in totals):
+            excluded.append(name)
+            continue
+        included.append(name)
+        for label in totals:
+            totals[label] += case[label]["stdout_bytes"] + case[label]["stderr_bytes"]
+    native = totals["native"]
+    return dict(
+        included=included,
+        excluded=excluded,
+        native_bytes=native,
+        tapas_bytes=totals["tapas"],
+        candidate_bytes=totals["candidate"],
+        tapas_reduction=(native - totals["tapas"]) / native if native else None,
+        candidate_reduction=(native - totals["candidate"]) / native if native else None,
+    )
+
+
 def summarize(cases, label):
     comparable = [
         case[label]
         for case in cases.values()
-        if all(
-            case[k]["same_argv"] and not case[k]["errors"] for k in ("native", label)
-        )
+        if comparable_run(case["native"]) and comparable_run(case[label])
     ]
     saved = sum(row["saved_bytes"] for row in comparable)
     baseline = saved + sum(
@@ -219,6 +244,8 @@ def main():
         cases=cases,
         summary={k: summarize(cases, k) for k in tools if k != "native"},
     )
+    if args.candidate:
+        report["paired"] = paired(cases)
     print(json.dumps(report, indent=2))
     return int(
         any(

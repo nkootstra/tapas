@@ -15,6 +15,19 @@
         "additionalProperties": {"$ref": "#/$defs/run"}
       }
     },
+    "paired": {
+      "type": "object",
+      "required": ["included", "excluded", "native_bytes", "tapas_bytes", "candidate_bytes", "tapas_reduction", "candidate_reduction"],
+      "properties": {
+        "included": {"type": "array", "items": {"type": "string"}},
+        "excluded": {"type": "array", "items": {"type": "string"}},
+        "native_bytes": {"type": "integer"},
+        "tapas_bytes": {"type": "integer"},
+        "candidate_bytes": {"type": "integer"},
+        "tapas_reduction": {"type": ["number", "null"]},
+        "candidate_reduction": {"type": ["number", "null"]}
+      }
+    },
     "summary": {
       "type": "object", "required": ["tapas"],
       "additionalProperties": {

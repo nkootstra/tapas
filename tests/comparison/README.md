@@ -24,6 +24,13 @@ An exit of 1 after a complete report means at least one check failed or a call
 differed. Inspect the trace before attributing a difference to a filter.
 The 10-second per-invocation timeout aborts the run.
 
+With `--candidate`, use the `paired` section for a direct comparison. The
+individual summaries can cover different workloads. The paired totals include
+a workload only if all three runs pass their fact, exit and argument checks.
+Inspect `included` and `excluded` before drawing conclusions. A negative
+reduction means output grew. Both reductions are null if the common workloads
+have zero total native bytes. The report still exits 1 on any failed check.
+
 ## Version 1 sample
 
 One manual run on macOS arm64 with Git 2.50.1 and a debug build at
