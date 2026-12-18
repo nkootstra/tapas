@@ -916,6 +916,15 @@ fn direct_vite_esbuild_and_cmake_routes_require_finite_argv_and_known_grammar() 
 }
 
 #[test]
+fn docker_buildkit_counts_each_completed_step_once() {
+    let progress = b"#2 DONE 0.1s\n#1 DONE 0.2s\n#2 DONE\n#3 exporting layers done\n";
+    let output =
+        build::dispatch_streams_argv(&[b"docker", b"build", b"."], progress, b"", 0, false)
+            .unwrap();
+    assert_eq!(output.stdout, b"BuildKit: 2 steps completed\n");
+}
+
+#[test]
 fn docker_buildkit_routes_compact_only_successful_recognized_human_progress() {
     let success = fixture("docker_buildkit_success.txt");
     for argv in [
