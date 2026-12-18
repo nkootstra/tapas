@@ -115,6 +115,10 @@ tapas-recall stderr "$id" > original.err
 tapas-recall delete "$id"
 ```
 
+Run `tapas-recall --hint failures pytest -q` to print a `tapas-recall show ID`
+command after a successful capture. The hint appears only when standard error
+is a terminal. Omit `--hint` to keep both streams free of retrieval hints.
+
 Use `failures` for nonzero exits or `changed` when filtering changed the
 output, including successful runs. Supported commands are `pytest`, `pytest -q`,
 `pytest -v` and `cargo test`. Tapas buffers output until exit. It skips live,

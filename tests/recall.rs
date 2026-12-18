@@ -29,15 +29,19 @@ impl Home {
         Self(path)
     }
 
-    fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_tapas-recall"))
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tapas-recall"));
+        command
             .current_dir(&self.0)
             .env_clear()
             .env("HOME", &self.0)
             .env("PATH", &self.0)
-            .args(args)
-            .output()
-            .unwrap()
+            .args(args);
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
     }
 }
 impl Drop for Home {
@@ -197,4 +201,50 @@ fn search_limits_context_and_reports_hidden_lines_per_stream() {
     assert_eq!(text.matches("hit").count(), 5);
     assert!(text.len() < 600);
     assert!(text.ends_with("stdout: 3 more matching lines\nstderr:1: hit\n"));
+}
+
+#[test]
+fn hints_identify_completed_captures_only_on_an_opted_in_terminal() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::fd::FromRawFd;
+    use std::ptr::null_mut;
+
+    let home = Home::new();
+    let terminal = |args: &[&str]| {
+        let (mut master, mut slave) = (-1, -1);
+        // SAFETY: openpty receives two writable descriptors and no optional settings.
+        assert_eq!(
+            unsafe { libc::openpty(&mut master, &mut slave, null_mut(), null_mut(), null_mut()) },
+            0
+        );
+        // SAFETY: openpty succeeded and each descriptor is taken exactly once.
+        let (reader, mut writer) =
+            unsafe { (fs::File::from_raw_fd(master), fs::File::from_raw_fd(slave)) };
+        let run = home
+            .command(args)
+            .stderr(writer.try_clone().unwrap())
+            .output()
+            .unwrap();
+        assert_eq!(run.status.code(), Some(1));
+        let mut bytes = Vec::new();
+        // Closing the last slave can discard queued bytes on macOS. Keep it
+        // open and mark the end of the child's output after it has exited.
+        writer.write_all(&[0]).unwrap();
+        BufReader::new(reader).read_until(0, &mut bytes).unwrap();
+        assert_eq!(bytes.pop(), Some(0));
+        String::from_utf8(bytes).unwrap()
+    };
+    let args = ["--hint", "failures", "pytest"];
+    let hint = terminal(&args);
+    let list = String::from_utf8(home.run(&["list"]).stdout).unwrap();
+    let id = list.split_whitespace().next().unwrap();
+    assert_eq!(hint.trim(), format!("tapas-recall show {id}"));
+    assert!(terminal(&["failures", "pytest"]).is_empty());
+    assert!(home.run(&args).stderr.is_empty());
+    fs::set_permissions(
+        home.0.join(".tapas-recall"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    assert!(terminal(&args).is_empty());
 }
