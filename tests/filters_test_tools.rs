@@ -256,7 +256,7 @@ fn go_test_pipe_filter_matches_the_pinned_oracle() {
 }
 
 #[test]
-fn pytest_pipe_filter_matches_the_pinned_oracle() {
+fn pytest_keeps_failure_locations_after_blank_lines() {
     let input = fixture("pytest_failing.txt");
     let expected = concat!(
         "test session starts\n",
@@ -270,9 +270,11 @@ fn pytest_pipe_filter_matches_the_pinned_oracle() {
         ">       assert resp.status_code == 200\n",
         "E       assert 401 == 200\n",
         "E        +  where 401 = <Response [401]>.status_code\n",
+        "tests/test_api.py:24: AssertionError\n",
         ">       assert limiter.is_throttled()\n",
         "E       assert False\n",
         "E        +  where False = <bound method Limiter.is_throttled of <RateLimiter>>()\n",
+        "tests/test_api.py:48: AssertionError\n",
         "short test summary info\n",
         "FAILED tests/test_api.py::test_login_flow - assert 401 == 200\n",
         "FAILED tests/test_api.py::test_rate_limit - assert False\n",

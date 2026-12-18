@@ -52,10 +52,21 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
                     without_frame
                 },
             );
-        } else if in_error_context {
+        } else if in_error_context || is_traceback_location(line) {
             append_line(output, line);
         }
     }
+}
+
+// A blank line separates the assertion from its location. Keep the location
+// without opening a new block that would pull in the next test's source.
+fn is_traceback_location(line: &[u8]) -> bool {
+    let Some(offset) = find_subslice(line, b".py:") else {
+        return false;
+    };
+    let suffix = &line[offset + 4..];
+    let digits = suffix.iter().take_while(|b| b.is_ascii_digit()).count();
+    digits > 0 && suffix[digits..].starts_with(b":")
 }
 
 fn should_keep_pytest(line: &[u8]) -> bool {
