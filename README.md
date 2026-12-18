@@ -327,6 +327,15 @@ tapas --stats --json   # recorded totals for scripts
 tapas --stats --since 2026-03-01 --until 2026-03-31
 ```
 
+Add `--daily`, `--weekly` or `--monthly` to group dated runs by UTC day,
+Monday-starting week or calendar month. For example, `tapas --stats --weekly`
+lists each observed week, including weeks when output grew. The start date
+labels the calendar period. Rotation or filtering can leave a period incomplete.
+Grouping excludes undated runs from the period rows, totals and command
+rankings. Both report formats show how many runs were excluded.
+Empty periods are omitted. The JSON `periods` array reports raw and displayed
+bytes and their signed difference (`net_bytes`). Negative values mean growth.
+
 Use either date or both. Each boundary includes the entire UTC day. Dates
 use `YYYY-MM-DD` from 1970 through 9999. A date filter excludes undated runs
 and reports their count (`excluded_undated` in JSON). Unreadable lines are

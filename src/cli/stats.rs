@@ -10,8 +10,34 @@ const BYTES_PER_TOKEN: u64 = 4;
 
 const TOP_COMMANDS: usize = 10;
 
+#[derive(Clone, Copy)]
+enum Period {
+    Day,
+    Week,
+    Month,
+}
+
+impl Period {
+    fn start(self, seconds: libc::time_t) -> String {
+        // Unix day zero was Thursday, three days after Monday.
+        let seconds = if matches!(self, Self::Week) {
+            seconds - ((seconds / 86_400 + 3) % 7) * 86_400
+        } else {
+            seconds
+        };
+        let mut date = utc_time(seconds);
+        date.truncate(10);
+        if matches!(self, Self::Month) {
+            date.truncate(8);
+            date.push_str("01");
+        }
+        date
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Options {
+    period: Option<Period>,
     json: bool,
     since: Option<libc::time_t>,
     until: Option<libc::time_t>,
@@ -23,6 +49,14 @@ impl Options {
         let mut args = args.iter();
         while let Some(flag) = args.next() {
             let slot = match flag.as_encoded_bytes() {
+                value @ (b"--daily" | b"--weekly" | b"--monthly") if opts.period.is_none() => {
+                    opts.period = Some(match value {
+                        b"--daily" => Period::Day,
+                        b"--weekly" => Period::Week,
+                        _ => Period::Month,
+                    });
+                    continue;
+                }
                 b"--json" if !opts.json => {
                     opts.json = true;
                     continue;
@@ -42,8 +76,8 @@ impl Options {
         Ok(opts)
     }
 
-    fn filtered(&self) -> bool {
-        self.since.is_some() || self.until.is_some()
+    fn requires_date(&self) -> bool {
+        self.period.is_some() || self.since.is_some() || self.until.is_some()
     }
 }
 
@@ -82,7 +116,7 @@ struct Totals {
 }
 
 #[derive(Default)]
-struct Command {
+struct Bucket {
     displayed_bytes: u64,
     runs: u64,
     changed_runs: u64,
@@ -90,7 +124,19 @@ struct Command {
     saved_bytes: u64,
 }
 
-impl Command {
+impl Bucket {
+    fn record(&mut self, raw: u64, shown: u64, changed: bool) {
+        self.runs += 1;
+        self.changed_runs += u64::from(changed);
+        self.raw_bytes += raw;
+        self.displayed_bytes += shown;
+        self.saved_bytes += raw.saturating_sub(shown);
+    }
+
+    fn net(&self) -> i128 {
+        i128::from(self.raw_bytes) - i128::from(self.displayed_bytes)
+    }
+
     fn net_savings(&self) -> u64 {
         self.raw_bytes.saturating_sub(self.displayed_bytes)
     }
@@ -101,7 +147,8 @@ struct Report {
     options: Options,
     excluded_undated: u64,
     totals: Totals,
-    commands: BTreeMap<String, Command>,
+    commands: BTreeMap<String, Bucket>,
+    periods: BTreeMap<String, Bucket>,
     skipped_lines: u64,
     dated_runs: u64,
     window: Option<(libc::time_t, libc::time_t)>,
@@ -121,6 +168,7 @@ impl Report {
             self.skipped_lines += 1;
             return;
         };
+        let changed = flag(&value, b"changed");
         // Zero signals an unavailable clock. Limit dates to four-digit years.
         if let Some(ts @ 1..=253_402_300_799) = number(&value, b"ts")
             && let Ok(ts) = libc::time_t::try_from(ts)
@@ -137,12 +185,17 @@ impl Report {
             *first = (*first).min(ts);
             *last = (*last).max(ts);
             self.dated_runs += 1;
-        } else if self.options.filtered() {
+            if let Some(period) = self.options.period {
+                self.periods
+                    .entry(period.start(ts))
+                    .or_default()
+                    .record(raw, displayed, changed);
+            }
+        } else if self.options.requires_date() {
             self.excluded_undated += 1;
             return;
         }
         let saved = raw.saturating_sub(displayed);
-        let changed = flag(&value, b"changed");
 
         let totals = &mut self.totals;
         totals.runs += 1;
@@ -160,15 +213,13 @@ impl Report {
         totals.displayed_bytes += displayed;
         totals.saved_bytes += saved;
 
-        let entry = self.commands.entry(command.to_owned()).or_default();
-        entry.runs += 1;
-        entry.changed_runs += u64::from(changed);
-        entry.raw_bytes += raw;
-        entry.displayed_bytes += displayed;
-        entry.saved_bytes += saved;
+        self.commands
+            .entry(command.to_owned())
+            .or_default()
+            .record(raw, displayed, changed);
     }
 
-    fn ranked_by(&self, savings: impl Fn(&Command) -> u64) -> Vec<(&str, &Command)> {
+    fn ranked_by(&self, savings: impl Fn(&Bucket) -> u64) -> Vec<(&str, &Bucket)> {
         let mut ranked: Vec<_> = self
             .commands
             .iter()
@@ -270,10 +321,14 @@ fn write_text(report: &Report, path: Option<&Path>, out: &mut dyn Write) -> io::
     if totals.runs > 0 {
         writeln!(out, "Tapas output savings")?;
     }
-    if report.options.filtered() {
+    if report.options.requires_date() {
         writeln!(out, "Undated runs excluded: {}", report.excluded_undated)?;
         if totals.runs == 0 {
-            writeln!(out, "No retained runs match the UTC date range.")?;
+            if report.options.since.is_none() && report.options.until.is_none() {
+                writeln!(out, "No dated runs available to group.")?;
+            } else {
+                writeln!(out, "No retained runs match the UTC date range.")?;
+            }
             return Ok(());
         }
     }
@@ -335,7 +390,23 @@ fn write_text(report: &Report, path: Option<&Path>, out: &mut dyn Write) -> io::
             totals.lossy_capable_runs
         )?;
     }
-    let ranked = report.ranked_by(Command::net_savings);
+    if !report.periods.is_empty() {
+        writeln!(
+            out,
+            "\nStart (UTC)    Runs        Raw      Shown        Net"
+        )?;
+        for (start, row) in &report.periods {
+            writeln!(
+                out,
+                "{start} {:>8} {:>10} {:>10} {:>10}",
+                row.runs,
+                row.raw_bytes,
+                row.displayed_bytes,
+                row.net()
+            )?;
+        }
+    }
+    let ranked = report.ranked_by(Bucket::net_savings);
     if !ranked.is_empty() {
         writeln!(out, "\nTop commands by bytes saved")?;
         for (name, command) in ranked {
@@ -403,8 +474,25 @@ fn write_json(report: &Report, out: &mut dyn Write) -> io::Result<()> {
         )?;
     }
     out.write_all(b"]")?;
-    if report.options.filtered() {
+    if report.options.requires_date() {
         write!(out, ",\"excluded_undated\":{}", report.excluded_undated)?;
+    }
+    if report.options.period.is_some() {
+        out.write_all(b",\"periods\":[")?;
+        for (index, (start, row)) in report.periods.iter().enumerate() {
+            if index > 0 {
+                out.write_all(b",")?;
+            }
+            write!(
+                out,
+                r#"{{"start":"{start}","runs":{},"raw_bytes":{},"displayed_bytes":{},"net_bytes":{}}}"#,
+                row.runs,
+                row.raw_bytes,
+                row.displayed_bytes,
+                row.net()
+            )?;
+        }
+        out.write_all(b"]")?;
     }
     out.write_all(b"}\n")
 }
@@ -433,7 +521,7 @@ mod tests {
         assert_eq!(report.totals.saved_bytes, 800 + 3900);
         assert_eq!(report.totals.lossy_capable_runs, 1);
         assert_eq!(report.skipped_lines, 2);
-        let ranked = report.ranked_by(Command::net_savings);
+        let ranked = report.ranked_by(Bucket::net_savings);
         assert_eq!(ranked[0].0, "git");
         assert_eq!(ranked[1].0, "cargo");
     }
