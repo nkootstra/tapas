@@ -13,6 +13,7 @@ use crate::filters::{
 
 const MAX_LINE_BYTES: usize = 64 * 1024;
 const MAX_FRAME_BYTES: usize = 512 * 1024;
+const STARTUP_FLUSH: Duration = Duration::from_millis(250);
 const IDLE_FLUSH: Duration = Duration::from_secs(2);
 
 pub(super) struct StreamedOutput {
@@ -428,6 +429,29 @@ use tsc::TscState;
 #[cfg(test)]
 mod tests {
     use super::{MAX_FRAME_BYTES, MAX_LINE_BYTES, StreamKind, StreamSide};
+
+    #[test]
+    fn first_quiet_log_line_is_visible_while_later_repeats_can_still_coalesce() {
+        use std::time::{Duration, Instant};
+
+        let mut side = StreamSide::new(StreamKind::Logs {
+            compose: false,
+            docker: true,
+            preserve_metadata: false,
+        });
+        let mut output = Vec::new();
+        side.feed(b"starting\nworker ready\n", &mut output).unwrap();
+        side.tick(&mut output, Instant::now() + Duration::from_millis(500))
+            .unwrap();
+        assert_eq!(output, b"starting\nworker ready\n");
+
+        let later = Instant::now() + Duration::from_millis(500);
+        side.feed(b"WARN retry\n", &mut output).unwrap();
+        side.tick(&mut output, later).unwrap();
+        side.feed(b"WARN retry\n", &mut output).unwrap();
+        side.finish(&mut output).unwrap();
+        assert_eq!(output, "starting\nworker ready\nWARN retry ×2\n".as_bytes());
+    }
 
     #[test]
     fn log_lines_are_assembled_bounded_and_deduplicated() {
