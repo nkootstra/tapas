@@ -256,6 +256,16 @@ fn go_test_pipe_filter_matches_the_pinned_oracle() {
 }
 
 #[test]
+fn pytest_preserves_trailing_equals_in_exception_messages() {
+    let input = b"E       ValueError: expected prefix=\n\ntest_sum.py:2: ValueError\n==== short test summary info ====\nFAILED test_sum.py::test_token - ValueError: expected prefix=\n== 1 failed in 0.01s ==\n";
+    let output = test_tools::apply_matched(input).unwrap();
+    assert_eq!(
+        String::from_utf8(output.bytes).unwrap(),
+        "E       ValueError: expected prefix=\ntest_sum.py:2: ValueError\nFAILED test_sum.py::test_token - ValueError: expected prefix=\n1 failed in 0.01s\n"
+    );
+}
+
+#[test]
 fn pytest_keeps_failure_locations_after_blank_lines() {
     let mut input = fixture("pytest_failing.txt");
     input.extend_from_slice(b"\nlib.py:7: DeprecationWarning: obsolete API\n");

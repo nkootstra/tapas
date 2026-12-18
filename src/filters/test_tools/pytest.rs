@@ -75,21 +75,19 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
         }
         if should_keep_pytest(line) {
             in_error_context = true;
-            let without_frame = trim_bytes(line, |byte| matches!(byte, b'=' | b' '));
-            if line.starts_with(b"====")
-                && line.ends_with(b"====")
-                && matches!(without_frame, b"FAILURES" | b"short test summary info")
+            if line.starts_with(b"=")
+                && line.ends_with(b"=")
+                && let Some(title) = trim_bytes(line, |byte| byte == b'=')
+                    .strip_prefix(b" ")
+                    .and_then(|s| s.strip_suffix(b" "))
+                && !title.is_empty()
             {
-                continue;
+                if !matches!(title, b"FAILURES" | b"short test summary info") {
+                    append_line(output, title);
+                }
+            } else {
+                append_line(output, line);
             }
-            append_line(
-                output,
-                if without_frame.is_empty() {
-                    line
-                } else {
-                    without_frame
-                },
-            );
         } else if in_error_context || location {
             append_line(output, line);
         }
