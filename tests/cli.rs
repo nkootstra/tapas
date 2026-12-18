@@ -1859,6 +1859,17 @@ fn stats_keeps_runs_with_unusable_timestamps_without_inventing_dates() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains("unknown (0 of 2 runs dated)"), "{text}");
     assert!(text.contains("10 raw -> 10 shown"), "{text}");
+    let grouped = tapas_with_stdin(
+        &["--stats", "--weekly"],
+        b"",
+        &[("TAPAS_COMPACTION_METRICS_PATH", path.to_str().unwrap())],
+    );
+    assert!(grouped.status.success());
+    assert!(
+        String::from_utf8(grouped.stdout)
+            .unwrap()
+            .contains("No dated runs available to group.")
+    );
     fs::remove_dir_all(home).unwrap();
 }
 
@@ -1957,6 +1968,7 @@ fn stats_without_recorded_runs_explains_how_recording_works_and_bad_arguments_fa
 
     for args in [
         &["--stats", "--bogus"][..],
+        &["--stats", "--weekly", "--daily"],
         &["--stats", "--json", "extra"][..],
     ] {
         let output = tapas_with_stdin(args, b"", &[("HOME", home_text)]);
@@ -2046,4 +2058,61 @@ fn stats_rejects_invalid_or_reversed_dates_instead_of_reporting_other_days() {
         assert_eq!(result.status.code(), Some(2), "{args:?}");
         assert!(result.stdout.is_empty(), "{args:?}");
     }
+}
+
+#[test]
+fn stats_periods_split_at_utc_midnight_and_monday_and_keep_expansion() {
+    let home = temp_home("stats-periods");
+    let path = home.join("metrics");
+    // March starts on Friday. The Sunday and Monday straddle a UTC week.
+    fs::write(
+        home.join("metrics.1"),
+        r#"{"ts":1709251199,"command":"git","raw_bytes":40,"displayed_bytes":20}
+{"ts":1709510400,"command":"ls","raw_bytes":4,"displayed_bytes":9}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        &path,
+        r#"{"ts":1709251200,"command":"ls","raw_bytes":12,"displayed_bytes":2}
+{"ts":1709510399,"command":"git","raw_bytes":10,"displayed_bytes":10}
+{"command":"git","raw_bytes":60,"displayed_bytes":1}
+"#,
+    )
+    .unwrap();
+    let env = [
+        ("TAPAS_COMPACTION_METRICS_PATH", path.to_str().unwrap()),
+        ("TZ", "EST5"),
+    ];
+    let report = |flags: &[&str]| {
+        let result = tapas_with_stdin(flags, b"", &env);
+        assert!(result.status.success(), "{flags:?}");
+        String::from_utf8(result.stdout).unwrap()
+    };
+    let daily = report(&["--stats", "--daily", "--since", "2024-03-01"]);
+    let rows: Vec<_> = daily
+        .lines()
+        .filter(|line| line.starts_with("2024-"))
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ["2024-03-01", "1", "12", "2", "10"],
+            ["2024-03-03", "1", "10", "10", "0"],
+            ["2024-03-04", "1", "4", "9", "-5"]
+        ]
+    );
+    let weekly = report(&["--stats", "--weekly", "--json"]);
+    assert!(weekly.contains(r#""periods":[{"start":"2024-02-26","runs":3,"raw_bytes":62,"displayed_bytes":32,"net_bytes":30},{"start":"2024-03-04","runs":1,"raw_bytes":4,"displayed_bytes":9,"net_bytes":-5}]"#),"{weekly}");
+    assert!(weekly.starts_with(r#"{"runs":4,"#), "{weekly}");
+    assert!(weekly.contains(r#""excluded_undated":1"#));
+    let monthly = report(&["--stats", "--json", "--monthly"]);
+    assert!(
+        monthly.contains(
+            r#"{"start":"2024-03-01","runs":3,"raw_bytes":26,"displayed_bytes":21,"net_bytes":5}"#
+        ),
+        "{monthly}"
+    );
+    fs::remove_dir_all(home).unwrap();
 }

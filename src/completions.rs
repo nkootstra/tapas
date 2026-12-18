@@ -178,7 +178,9 @@ fn write_values(output: &mut dyn Write, values: spec::ValueSet) -> io::Result<()
             write_words(output, spec::Shell::ALL.iter().map(|shell| shell.name()))
         }
         spec::ValueSet::Targets => write_target_names(output),
-        spec::ValueSet::StatsOptions => output.write_all(b"--since --until --json"),
+        spec::ValueSet::StatsOptions => {
+            output.write_all(b"--since --until --json --daily --weekly --monthly")
+        }
         spec::ValueSet::RawSeparator => output.write_all(b"--"),
         spec::ValueSet::PluginActions => write_words(
             output,
