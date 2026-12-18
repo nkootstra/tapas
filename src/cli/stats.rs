@@ -24,10 +24,17 @@ struct Totals {
 
 #[derive(Default)]
 struct Command {
+    displayed_bytes: u64,
     runs: u64,
     changed_runs: u64,
     raw_bytes: u64,
     saved_bytes: u64,
+}
+
+impl Command {
+    fn net_savings(&self) -> u64 {
+        self.raw_bytes.saturating_sub(self.displayed_bytes)
+    }
 }
 
 #[derive(Default)]
@@ -85,21 +92,20 @@ impl Report {
         entry.runs += 1;
         entry.changed_runs += u64::from(changed);
         entry.raw_bytes += raw;
+        entry.displayed_bytes += displayed;
         entry.saved_bytes += saved;
     }
 
-    fn ranked(&self) -> Vec<(&str, &Command)> {
+    fn ranked_by(&self, savings: impl Fn(&Command) -> u64) -> Vec<(&str, &Command)> {
         let mut ranked: Vec<_> = self
             .commands
             .iter()
-            .filter(|(_, command)| command.saved_bytes > 0)
+            .filter(|(_, command)| savings(command) > 0)
             .map(|(name, command)| (name.as_str(), command))
             .collect();
         ranked.sort_by(|left, right| {
-            right
-                .1
-                .saved_bytes
-                .cmp(&left.1.saved_bytes)
+            savings(right.1)
+                .cmp(&savings(left.1))
                 .then_with(|| left.0.cmp(right.0))
         });
         ranked.truncate(TOP_COMMANDS);
@@ -221,18 +227,22 @@ fn write_text(report: &Report, path: Option<&Path>, out: &mut dyn Write) -> io::
         totals.hook_runs,
         if totals.hook_runs == 1 { "" } else { "es" }
     )?;
-    writeln!(
+    let raw = totals.raw_bytes;
+    let shown = totals.displayed_bytes;
+    let delta = raw.abs_diff(shown);
+    let direction = if shown > raw { "added" } else { "saved" };
+    write!(
         out,
-        "  bytes     {} raw -> {} shown, {} saved ({}%)",
-        totals.raw_bytes,
-        totals.displayed_bytes,
-        totals.saved_bytes,
-        percent(totals.saved_bytes, totals.raw_bytes)
+        "  bytes     {raw} raw -> {shown} shown, {delta} {direction}"
     )?;
+    if raw > 0 {
+        write!(out, " ({}%)", percent(delta, raw))?;
+    }
+    writeln!(out)?;
     writeln!(
         out,
-        "  tokens    ~{} saved (estimate: bytes / {BYTES_PER_TOKEN})",
-        totals.saved_bytes / BYTES_PER_TOKEN
+        "  tokens    ~{} {direction} (estimate: bytes / {BYTES_PER_TOKEN})",
+        delta / BYTES_PER_TOKEN
     )?;
     if totals.lossy_capable_runs > 0 {
         writeln!(
@@ -241,15 +251,15 @@ fn write_text(report: &Report, path: Option<&Path>, out: &mut dyn Write) -> io::
             totals.lossy_capable_runs
         )?;
     }
-    let ranked = report.ranked();
+    let ranked = report.ranked_by(Command::net_savings);
     if !ranked.is_empty() {
         writeln!(out, "\nTop commands by bytes saved")?;
         for (name, command) in ranked {
             writeln!(
                 out,
                 "  {name:<14} {:>10} saved ({:>5}%) over {} of {} runs",
-                command.saved_bytes,
-                percent(command.saved_bytes, command.raw_bytes),
+                command.net_savings(),
+                percent(command.net_savings(), command.raw_bytes),
                 command.changed_runs,
                 command.runs
             )?;
@@ -290,7 +300,11 @@ fn write_json(report: &Report, out: &mut dyn Write) -> io::Result<()> {
         totals.saved_bytes / BYTES_PER_TOKEN,
         report.skipped_lines
     )?;
-    for (index, (name, command)) in report.ranked().into_iter().enumerate() {
+    for (index, (name, command)) in report
+        .ranked_by(|command| command.saved_bytes)
+        .into_iter()
+        .enumerate()
+    {
         if index > 0 {
             out.write_all(b",")?;
         }
@@ -331,7 +345,7 @@ mod tests {
         assert_eq!(report.totals.saved_bytes, 800 + 3900);
         assert_eq!(report.totals.lossy_capable_runs, 1);
         assert_eq!(report.skipped_lines, 2);
-        let ranked = report.ranked();
+        let ranked = report.ranked_by(Command::net_savings);
         assert_eq!(ranked[0].0, "git");
         assert_eq!(ranked[1].0, "cargo");
     }
@@ -341,7 +355,7 @@ mod tests {
         let mut report = Report::default();
         report.add_line(line("ls", 10, 30, true, "fact_complete").as_bytes());
         assert_eq!(report.totals.saved_bytes, 0);
-        assert!(report.ranked().is_empty());
+        assert!(report.ranked_by(|command| command.saved_bytes).is_empty());
     }
 
     #[test]

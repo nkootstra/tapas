@@ -323,7 +323,7 @@ Read the recorded totals without Python:
 
 ```sh
 tapas --stats          # runs, bytes and estimated tokens saved, top commands
-tapas --stats --json   # the same totals for scripts
+tapas --stats --json   # recorded totals for scripts
 ```
 
 `--stats` reads the file named by `TAPAS_COMPACTION_METRICS_PATH`, or
@@ -332,7 +332,11 @@ writes. The text report shows the earliest and latest recorded times in UTC
 and how many runs have usable timestamps. Runs with missing, invalid, zero
 or post-9999 timestamps still count toward totals. Rotation can remove older records and
 there may be gaps between the dates. Tapas infers hook launches from how the
-executable was invoked. The JSON report keeps its existing fields.
+executable was invoked. The text report subtracts output
+growth from savings before estimating tokens and ranking commands. If output
+grew overall, it reports bytes added. For compatibility, JSON `saved_bytes`
+and its token estimate still count positive reductions only. To get the net
+reduction from JSON, subtract `displayed_bytes` from `raw_bytes`.
 
 Token figures are bytes divided by four. Use them to compare commands,
 not to predict a bill. The totals cover only the output Tapas handled, which is a
