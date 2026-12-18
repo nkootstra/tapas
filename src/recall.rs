@@ -107,11 +107,13 @@ struct Store {
     root: PathBuf,
     _lock: File,
     entries: Vec<(SystemTime, String)>,
+    expired: Vec<String>,
 }
 
 impl Store {
     fn open() -> io::Result<Self> {
         Self::open_with_retries(0)
+            .map_err(|e| io::Error::new(e.kind(), format!("capture store unavailable: {e}")))
     }
 
     fn open_with_retries(mut retries: usize) -> io::Result<Self> {
@@ -152,6 +154,7 @@ impl Store {
             }
         }
         let mut entries = Vec::new();
+        let mut expired = Vec::new();
         for entry in fs::read_dir(&root)? {
             let entry = entry?;
             let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
@@ -171,6 +174,9 @@ impl Store {
             let modified = meta.modified()?;
             if name == ".capture.pending" || modified.elapsed().unwrap_or(TTL) >= TTL {
                 fs::remove_file(entry.path())?;
+                if let Some(id) = name.strip_prefix("capture-") {
+                    expired.push(id.to_owned());
+                }
             } else {
                 entries.push((modified, name));
             }
@@ -180,6 +186,7 @@ impl Store {
             root,
             _lock: lock,
             entries,
+            expired,
         })
     }
 
@@ -244,22 +251,14 @@ impl Store {
                 }
                 continue;
             }
-            let mut file = File::options()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(path)?;
-            let mut header = [0; 16];
-            file.read_exact(&mut header)?;
-            let status = i32::from_le_bytes(header[4..8].try_into().unwrap());
-            let a = u32::from_le_bytes(header[8..12].try_into().unwrap()) as usize;
-            let b = u32::from_le_bytes(header[12..].try_into().unwrap()) as usize;
-            if &header[..4] != b"TPR1"
-                || a > LIMIT
-                || b > LIMIT
-                || file.metadata()?.len() != (16 + a + b) as u64
-            {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
+            let (mut file, status, a, b) = match open_record(path) {
+                Ok(record) => record,
+                Err(problem) if action == "list" => {
+                    writeln!(out, "{key} error={problem}")?;
+                    continue;
+                }
+                Err(problem) => return Err(io::Error::other(format!("{problem} capture"))),
+            };
             if action == "list" {
                 writeln!(out, "{key} exit={status} stdout={a} stderr={b}")?;
                 continue;
@@ -289,13 +288,42 @@ impl Store {
                 }
             };
         }
-        if id.is_some() {
+        if let Some(id) = id {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
-                "unknown or expired capture",
+                if self.expired.iter().any(|key| key == id) {
+                    "expired capture"
+                } else {
+                    "unknown capture"
+                },
             ));
         }
         Ok(())
+    }
+}
+
+fn open_record(path: PathBuf) -> Result<(File, i32, usize, usize), &'static str> {
+    let mut file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|_| "unavailable")?;
+    let mut header = [0; 16];
+    file.read_exact(&mut header).map_err(|e| match e.kind() {
+        io::ErrorKind::UnexpectedEof => "incomplete",
+        _ => "unavailable",
+    })?;
+    let status = i32::from_le_bytes(header[4..8].try_into().unwrap());
+    let a = u32::from_le_bytes(header[8..12].try_into().unwrap()) as usize;
+    let b = u32::from_le_bytes(header[12..].try_into().unwrap()) as usize;
+    if &header[..4] != b"TPR1" || a > LIMIT || b > LIMIT {
+        return Err("corrupt");
+    }
+    let size = file.metadata().map_err(|_| "unavailable")?.len();
+    match size.cmp(&((16 + a + b) as u64)) {
+        std::cmp::Ordering::Less => Err("incomplete"),
+        std::cmp::Ordering::Greater => Err("corrupt"),
+        std::cmp::Ordering::Equal => Ok((file, status, a, b)),
     }
 }
 

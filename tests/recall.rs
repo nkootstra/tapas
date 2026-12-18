@@ -91,6 +91,12 @@ fn unsafe_storage_never_changes_child_status_or_writes_through_links() {
     assert!(output.stdout.starts_with(b">   assert"));
     assert!(output.stderr.is_empty());
     assert_eq!(fs::read_dir(target).unwrap().count(), 0);
+    let list = home.run(&["list"]);
+    assert!(!list.status.success());
+    assert!(
+        list.stderr
+            .starts_with(b"tapas-recall: capture store unavailable")
+    );
 }
 
 #[test]
@@ -126,8 +132,20 @@ fn history_evicts_oldest_expires_on_access_and_purges() {
         .unwrap()
         .set_modified(SystemTime::now() - Duration::from_secs(90000))
         .unwrap();
-    assert!(home.run(&["list"]).status.success());
+    let id = first
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .strip_prefix("capture-")
+        .unwrap();
+    let expired = home.run(&["show", id]);
+    assert_eq!(expired.stderr, b"tapas-recall: expired capture\n");
     assert!(!first.exists());
+    assert_eq!(
+        home.run(&["show", id]).stderr,
+        b"tapas-recall: unknown capture\n"
+    );
     for _ in 0..9 {
         capture();
     }
@@ -247,4 +265,41 @@ fn hints_identify_completed_captures_only_on_an_opted_in_terminal() {
     )
     .unwrap();
     assert!(terminal(&args).is_empty());
+}
+
+#[test]
+fn damaged_records_are_identifiable_without_hiding_healthy_captures_or_exposing_partial_bytes() {
+    let home = Home::new();
+    home.run(&["failures", "pytest"]);
+    let list = String::from_utf8(home.run(&["list"]).stdout).unwrap();
+    let healthy = list.split_whitespace().next().unwrap();
+    for problem in ["incomplete", "corrupt"] {
+        home.run(&["failures", "pytest"]);
+        let list = String::from_utf8(home.run(&["list"]).stdout).unwrap();
+        let id = list
+            .lines()
+            .map(|line| line.split_whitespace().next().unwrap())
+            .find(|&id| id != healthy)
+            .unwrap();
+        let path = home.0.join(".tapas-recall").join(format!("capture-{id}"));
+        let mut bytes = fs::read(&path).unwrap();
+        if problem == "incomplete" {
+            bytes.pop();
+        } else {
+            bytes[0] = 0;
+        }
+        fs::write(path, bytes).unwrap();
+        let raw = home.run(&["stdout", id]);
+        assert!(!raw.status.success() && raw.stdout.is_empty());
+        assert_eq!(
+            raw.stderr,
+            format!("tapas-recall: {problem} capture\n").as_bytes()
+        );
+        let list = home.run(&["list"]);
+        assert!(list.status.success());
+        let text = String::from_utf8(list.stdout).unwrap();
+        assert!(text.contains(&format!("{healthy} exit=1")));
+        assert!(text.contains(&format!("{id} error={problem}")));
+        assert!(home.run(&["delete", id]).status.success());
+    }
 }
