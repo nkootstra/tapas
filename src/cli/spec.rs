@@ -23,6 +23,7 @@ pub enum Mode {
 pub enum ValueSet {
     Shells,
     Targets,
+    StatsOptions,
     RawSeparator,
     PluginActions,
 }
@@ -71,10 +72,10 @@ pub const COMMANDS: &[Command] = &[
     Command {
         mode: Mode::Stats,
         names: &["--stats"],
-        usage: &["tapas --stats [--json]"],
+        usage: &["tapas --stats [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--json]"],
         description: "Show recorded output savings and observed time window",
         show_in_options: true,
-        completion: Completion::None,
+        completion: Completion::Values(ValueSet::StatsOptions),
     },
     Command {
         mode: Mode::Plugin,
