@@ -1964,9 +1964,86 @@ fn stats_without_recorded_runs_explains_how_recording_works_and_bad_arguments_fa
         assert!(output.stdout.is_empty(), "args: {args:?}");
         let error = String::from_utf8(output.stderr).expect("UTF-8");
         assert!(
-            error.starts_with("tapas: --stats accepts only --json"),
+            error.starts_with("tapas: invalid --stats option"),
             "{error}"
         );
     }
     fs::remove_dir_all(&home).ok();
+}
+
+#[test]
+fn stats_date_range_includes_both_utc_boundaries_across_rotation() {
+    let home = temp_home("stats-range");
+    let path = home.join("metrics");
+    fs::write(
+        home.join("metrics.1"),
+        r#"{"ts":1709164799,"command":"before","raw_bytes":40,"displayed_bytes":1}
+{"ts":1709164800,"command":"first","raw_bytes":10,"displayed_bytes":2}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        &path,
+        r#"{"ts":1709251199,"command":"last","raw_bytes":20,"displayed_bytes":4}
+{"ts":1709251200,"command":"after","raw_bytes":80,"displayed_bytes":1}
+{"command":"undated","raw_bytes":50,"displayed_bytes":1}
+broken
+"#,
+    )
+    .unwrap();
+    let env = [
+        ("TAPAS_COMPACTION_METRICS_PATH", path.to_str().unwrap()),
+        ("TZ", "EST5"),
+    ];
+    let args = ["--stats", "--since", "2024-02-29", "--until", "2024-02-29"];
+    let result = tapas_with_stdin(&args, b"", &env);
+    assert!(result.status.success(), "{:?}", result.stderr);
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("30 raw -> 6 shown, 24 saved"), "{text}");
+    assert!(text.contains("Undated runs excluded: 1"), "{text}");
+    let result = tapas_with_stdin(
+        &[
+            "--stats",
+            "--until",
+            "2024-02-29",
+            "--json",
+            "--since",
+            "2024-02-29",
+        ],
+        b"",
+        &env,
+    );
+    assert!(result.status.success());
+    let json = String::from_utf8(result.stdout).unwrap();
+    for field in [
+        r#""runs":2,"#,
+        r#""raw_bytes":30,"displayed_bytes":6"#,
+        r#""excluded_undated":1"#,
+        r#""skipped_lines":1"#,
+        r#""command":"first""#,
+        r#""command":"last""#,
+    ] {
+        assert!(json.contains(field), "{field}: {json}");
+    }
+    let empty = tapas_with_stdin(&["--stats", "--since", "2024-03-02"], b"", &env);
+    let text = String::from_utf8(empty.stdout).unwrap();
+    assert!(text.contains("No retained runs match"), "{text}");
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn stats_rejects_invalid_or_reversed_dates_instead_of_reporting_other_days() {
+    for flags in [
+        &["--since", "2023-02-29"][..],
+        &["--until", "2024-04-31"],
+        &["--since", "2024-2-29"],
+        &["--until"],
+        &["--since", "2024-03-01", "--until", "2024-02-29"],
+        &["--until", "2024-03-01", "--until", "2024-03-02"],
+    ] {
+        let args = [&["--stats"][..], flags].concat();
+        let result = tapas_with_stdin(&args, b"", &[]);
+        assert_eq!(result.status.code(), Some(2), "{args:?}");
+        assert!(result.stdout.is_empty(), "{args:?}");
+    }
 }

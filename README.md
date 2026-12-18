@@ -324,7 +324,13 @@ Read the recorded totals without Python:
 ```sh
 tapas --stats          # runs, bytes and estimated tokens saved, top commands
 tapas --stats --json   # recorded totals for scripts
+tapas --stats --since 2026-03-01 --until 2026-03-31
 ```
+
+Use either date or both. Each boundary includes the entire UTC day. Dates
+use `YYYY-MM-DD` from 1970 through 9999. A date filter excludes undated runs
+and reports their count (`excluded_undated` in JSON). Unreadable lines are
+counted across both files regardless of date.
 
 `--stats` reads the file named by `TAPAS_COMPACTION_METRICS_PATH`, or
 `~/.tapas/metrics.jsonl`, plus the chosen file's rotated `.1` copy, and never

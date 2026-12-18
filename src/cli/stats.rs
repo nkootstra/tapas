@@ -11,6 +11,65 @@ const BYTES_PER_TOKEN: u64 = 4;
 const TOP_COMMANDS: usize = 10;
 
 #[derive(Default)]
+pub(super) struct Options {
+    json: bool,
+    since: Option<libc::time_t>,
+    until: Option<libc::time_t>,
+}
+
+impl Options {
+    pub(super) fn parse(args: &[std::ffi::OsString]) -> Result<Self, &'static [u8]> {
+        let mut opts = Self::default();
+        let mut args = args.iter();
+        while let Some(flag) = args.next() {
+            let slot = match flag.as_encoded_bytes() {
+                b"--json" if !opts.json => {
+                    opts.json = true;
+                    continue;
+                }
+                b"--since" if opts.since.is_none() => &mut opts.since,
+                b"--until" if opts.until.is_none() => &mut opts.until,
+                _ => return Err(b"invalid --stats option or duplicate flag"),
+            };
+            let Some(day) = args.next().and_then(|v| midnight(v.as_encoded_bytes())) else {
+                return Err(b"--stats requires a valid UTC date (YYYY-MM-DD, 1970-9999)");
+            };
+            *slot = Some(day);
+        }
+        if matches!((opts.since, opts.until), (Some(a), Some(b)) if a > b) {
+            return Err(b"--since must not be after --until");
+        }
+        Ok(opts)
+    }
+
+    fn filtered(&self) -> bool {
+        self.since.is_some() || self.until.is_some()
+    }
+}
+
+fn midnight(date: &[u8]) -> Option<libc::time_t> {
+    let [a, b, c, d, b'-', e, f, b'-', g, h] = *date else {
+        return None;
+    };
+    if ![a, b, c, d, e, f, g, h].iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let pair = |x: u8, y: u8| i32::from(x - b'0') * 10 + i32::from(y - b'0');
+    let year = pair(a, b) * 100 + pair(c, d);
+    let month = pair(e, f);
+    let day = pair(g, h);
+    // SAFETY: zero is valid for all fields of the Unix tm struct.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    tm.tm_year = year - 1900;
+    tm.tm_mon = month - 1;
+    tm.tm_mday = day;
+    // SAFETY: timegm receives a writable tm and normalizes out-of-range dates.
+    let seconds = unsafe { libc::timegm(&mut tm) };
+    (seconds >= 0 && (tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday) == (year, month, day))
+        .then_some(seconds)
+}
+
+#[derive(Default)]
 struct Totals {
     runs: u64,
     hook_runs: u64,
@@ -39,6 +98,8 @@ impl Command {
 
 #[derive(Default)]
 struct Report {
+    options: Options,
+    excluded_undated: u64,
     totals: Totals,
     commands: BTreeMap<String, Command>,
     skipped_lines: u64,
@@ -64,10 +125,21 @@ impl Report {
         if let Some(ts @ 1..=253_402_300_799) = number(&value, b"ts")
             && let Ok(ts) = libc::time_t::try_from(ts)
         {
+            if self.options.since.is_some_and(|start| ts < start)
+                || self
+                    .options
+                    .until
+                    .is_some_and(|end| ts > end.saturating_add(86_399))
+            {
+                return;
+            }
             let (first, last) = self.window.get_or_insert((ts, ts));
             *first = (*first).min(ts);
             *last = (*last).max(ts);
             self.dated_runs += 1;
+        } else if self.options.filtered() {
+            self.excluded_undated += 1;
+            return;
         }
         let saved = raw.saturating_sub(displayed);
         let changed = flag(&value, b"changed");
@@ -135,8 +207,11 @@ fn metrics_files() -> Vec<PathBuf> {
     vec![PathBuf::from(rotated), path]
 }
 
-fn load(files: &[PathBuf]) -> Report {
-    let mut report = Report::default();
+fn load(files: &[PathBuf], options: Options) -> Report {
+    let mut report = Report {
+        options,
+        ..Report::default()
+    };
     for file in files {
         let Ok(contents) = std::fs::read(file) else {
             continue;
@@ -150,10 +225,10 @@ fn load(files: &[PathBuf]) -> Report {
     report
 }
 
-pub(super) fn run(json_output: bool, stdout: &mut dyn Write) -> io::Result<i32> {
+pub(super) fn run(options: Options, stdout: &mut dyn Write) -> io::Result<i32> {
     let files = metrics_files();
-    let report = load(&files);
-    if json_output {
+    let report = load(&files, options);
+    if report.options.json {
         write_json(&report, stdout)?;
     } else {
         write_text(&report, files.last().map(PathBuf::as_path), stdout)?;
@@ -192,6 +267,16 @@ fn utc_time(seconds: libc::time_t) -> String {
 
 fn write_text(report: &Report, path: Option<&Path>, out: &mut dyn Write) -> io::Result<()> {
     let totals = &report.totals;
+    if totals.runs > 0 {
+        writeln!(out, "Tapas output savings")?;
+    }
+    if report.options.filtered() {
+        writeln!(out, "Undated runs excluded: {}", report.excluded_undated)?;
+        if totals.runs == 0 {
+            writeln!(out, "No retained runs match the UTC date range.")?;
+            return Ok(());
+        }
+    }
     if totals.runs == 0 {
         writeln!(out, "No Tapas runs have been recorded yet.")?;
         writeln!(
@@ -208,7 +293,6 @@ fn write_text(report: &Report, path: Option<&Path>, out: &mut dyn Write) -> io::
         )?;
         return Ok(());
     }
-    writeln!(out, "Tapas output savings")?;
     let observed = match report.window {
         Some((first, last)) if first == last => format!("{} UTC", utc_time(first)),
         Some((first, last)) => format!("{} to {} UTC", utc_time(first), utc_time(last)),
@@ -318,7 +402,11 @@ fn write_json(report: &Report, out: &mut dyn Write) -> io::Result<()> {
             command.runs, command.changed_runs, command.raw_bytes, command.saved_bytes
         )?;
     }
-    out.write_all(b"]}\n")
+    out.write_all(b"]")?;
+    if report.options.filtered() {
+        write!(out, ",\"excluded_undated\":{}", report.excluded_undated)?;
+    }
+    out.write_all(b"}\n")
 }
 
 #[cfg(test)]

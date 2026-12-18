@@ -8,9 +8,7 @@ pub(super) enum Invocation<'a> {
     Version,
     Help,
     Filters,
-    Stats {
-        json: bool,
-    },
+    Stats(super::stats::Options),
     Completions(spec::Shell),
     RawInput,
     Process {
@@ -47,11 +45,8 @@ pub(super) fn parse(args: &[OsString]) -> Invocation<'_> {
         Some(spec::Mode::Help) => Invocation::UsageError(b"--help does not accept arguments"),
         Some(spec::Mode::Filters) if args.len() == 1 => Invocation::Filters,
         Some(spec::Mode::Filters) => Invocation::UsageError(b"--filters does not accept arguments"),
-        Some(spec::Mode::Stats) => match &args[1..] {
-            [] => Invocation::Stats { json: false },
-            [flag] if flag == OsStr::new("--json") => Invocation::Stats { json: true },
-            _ => Invocation::UsageError(b"--stats accepts only --json"),
-        },
+        Some(spec::Mode::Stats) => super::stats::Options::parse(&args[1..])
+            .map_or_else(Invocation::UsageError, Invocation::Stats),
         Some(spec::Mode::Plugin) => unreachable!("--plugin is parsed before static modes"),
         Some(spec::Mode::Completions) => parse_completions(args),
         Some(spec::Mode::Raw) => parse_raw(&args[1..]),
