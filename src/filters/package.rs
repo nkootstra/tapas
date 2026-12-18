@@ -60,7 +60,7 @@ pub(crate) fn dispatch_streams_decision(
     // Own the fallback too: generic whitespace folding can change editable paths.
     if uv_list {
         if exit_code == 0
-            && matches!(&argv[3..], [] | [b"--system"])
+            && pip::uv_list_options(&argv[3..])
             && let Some(rows) = pip::compact_uv_list(stdout)
         {
             return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
