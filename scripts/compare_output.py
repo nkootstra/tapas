@@ -124,7 +124,7 @@ def prepare(root, case, executables):
     return env, repo
 
 
-def capture(argv, env, repo):
+def capture(argv, env, repo, ready_ack=None):
     start = time.monotonic()
     first = None
     streams = {"stdout": b"", "stderr": b""}
@@ -152,6 +152,9 @@ def capture(argv, env, repo):
                     if chunk:
                         first = first or time.monotonic()
                         streams[key.data] += chunk
+                        if ready_ack is not None and b"worker ready" in streams["stdout"]:
+                            ready_ack.touch()
+                            ready_ack = None
                     else:
                         poll.unregister(key.fd)
             status = proc.wait(timeout=10 - (time.monotonic() - start))
@@ -172,7 +175,8 @@ def run(case, binary, executables):
         root = Path(tmp)
         env, repo = prepare(root, case, executables)
         prefix = [str(binary)] if binary else []
-        streams, status, duration, first = capture(prefix + case["argv"], env, repo)
+        ready_ack = root / "ready.ack" if case["id"] == "follow" else None
+        streams, status, duration, first = capture(prefix + case["argv"], env, repo, ready_ack)
         trace = root / "calls"
         calls = (
             [json.loads(line) for line in trace.read_text().splitlines()]

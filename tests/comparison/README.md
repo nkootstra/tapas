@@ -18,7 +18,10 @@ only the traced command on PATH. This does not sandbox arbitrary executables.
 [Workloads](workloads.json) define required literal facts per stream, forbidden
 substrings across both streams and expected exits. The Git shim records arguments
 and executes real Git. The pytest and Docker substitutes accept only the listed
-arguments. The latter pauses 150 ms between messages. No daemon is contacted.
+arguments. The Docker substitute waits for the reader to see `worker ready`
+on stdout before sending its warning and final message. If the reader fails
+to acknowledge readiness within five seconds, the producer exits with an
+error. This catches wrappers that buffer output until exit. No daemon is contacted.
 A missing call, extra call, or argument change makes that row incomparable.
 An exit of 1 after a complete report means at least one check failed or a call
 differed. Inspect the trace before attributing a difference to a filter.
@@ -97,7 +100,7 @@ for each wrapper (521 / 933 here). A zero denominator gives null. Compare
 wrappers only on common cases. This sample measures neither tokens nor cost.
 
 Times include shim startup, use pipes, and have one observation per invocation.
-First byte can come from either stream. Timing has no CI threshold. This check
+First byte can come from either stream. The five-second readiness limit only applies to the follow substitute. This check
 cannot establish sustained streaming, terminal behavior, actual pytest or
 Docker compatibility, automatic routing, memory use, truncation or recovery.
 Fact lists only detect the specified omissions and contradictions.
