@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.17.0](https://github.com/nkootstra/tapas/compare/v0.16.3...v0.17.0) - 2026-12-18
+
+### Minor changes
+
+- filter recorded savings by UTC date range ([#239](https://github.com/nkootstra/tapas/pull/239))
+
 ## [0.16.3](https://github.com/nkootstra/tapas/compare/v0.16.2...v0.16.3) - 2026-12-18
 
 ### Patch changes
