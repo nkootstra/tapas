@@ -49,8 +49,10 @@ pub(crate) fn dispatch_streams_decision(
     let arg1 = argv.get(1).copied().unwrap_or_default();
     let arg2 = argv.get(2).copied().unwrap_or_default();
     let uv_list = command == b"uv" && arg1 == b"pip" && arg2 == b"list";
+    let pip_command = matches!(command, b"pip" | b"pip3");
+    let pip_list = pip_command && matches!(arg1, b"list" | b"outdated");
     if lossless || std::str::from_utf8(stdout).is_err() || std::str::from_utf8(stderr).is_err() {
-        return Ok(if uv_list {
+        return Ok(if uv_list || pip_list {
             StreamFilterDecision::Passthrough
         } else {
             StreamFilterDecision::Unchanged
@@ -58,10 +60,15 @@ pub(crate) fn dispatch_streams_decision(
     }
 
     // Own the fallback too: generic whitespace folding can change editable paths.
-    if uv_list {
-        if exit_code == 0
-            && pip::uv_list_options(&argv[3..])
-            && let Some(rows) = pip::compact_uv_list(stdout)
+    if uv_list || pip_list {
+        let supported = if uv_list {
+            pip::uv_list_options(&argv[3..])
+        } else {
+            !crate::invocation_policy::requests_passthrough(argv)
+        };
+        if supported
+            && exit_code == 0
+            && let Some(rows) = pip::compact_list(stdout, pip_list)
         {
             return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
                 rows,
@@ -148,17 +155,8 @@ pub(crate) fn dispatch_streams_decision(
         ));
     }
 
-    let pip_command = matches!(command, b"pip" | b"pip3");
     if pip_command && exit_code != 0 {
         return Ok(StreamFilterDecision::Unchanged);
-    }
-    let pip_table_route = pip_command && matches!(arg1, b"list" | b"outdated");
-    if pip_table_route {
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
-            compact_pip_table(stdout, b""),
-            stderr.to_vec(),
-            EvidenceClass::FactComplete,
-        )));
     }
     let pip_install_route = pip_command && matches!(arg1, b"install" | b"download" | b"wheel");
     if pip_install_route
@@ -288,7 +286,7 @@ mod tree;
 
 use npm::{has_package_error_marker, matches_package_tree};
 use npm_install::compact_npm_install;
-use pip::{compact_pip, compact_pip_table, looks_like_pip_install, matches_npm_install};
+use pip::{compact_pip, looks_like_pip_install, matches_npm_install};
 use tree::compact_package_tree;
 
 #[cfg(test)]

@@ -364,6 +364,60 @@ fn pip_list_and_outdated_tables_preserve_every_row_fact() {
 }
 
 #[test]
+fn pip_list_keeps_distributions_named_package() {
+    for (argv, table, expected) in [
+        (
+            &[b"pip".as_slice(), b"list", b"--path", b"env"][..],
+            b"Package    Version\n---------- -------\npackage    1.0\nother      2.0\n".as_slice(),
+            b"package 1.0\nother 2.0\n".as_slice(),
+        ),
+        (
+            &[b"pip3", b"list", b"--outdated"],
+            b"Package Version Latest Type\n------- ------- ------ -----\nPackage 1.0     2.0    wheel\n",
+            b"Package 1.0 2.0 wheel\n",
+        ),
+    ] {
+        assert_eq!(
+            package::dispatch_streams_argv(argv, table, b"notice\n", 0, false).unwrap(),
+            StreamFilterOutput::new(expected.to_vec(), b"notice\n".to_vec(), EvidenceClass::FactComplete)
+        );
+    }
+}
+
+#[test]
+fn pip_list_preserves_editable_paths_and_unrecognized_tables_exactly() {
+    for table in [
+        b"Package Version Editable project location\n------- ------- -------------------------\nother   1.0     /tmp/test  location\npackage 1.0\n".as_slice(),
+        b"Package Version\n------- -------\nother   1.0\npackage 2.0 extra\n",
+        b"Package Version\n------- -------\nother   1.0\npackage 2",
+        b"Package Version Latest Type\n------- ------- ------ -----\nother   1.0     2.0\n",
+        b"Package Version Latest Type\n------- ------- ------ -----\nother   1.0     2.0    egg\n",
+        b"other   1.0\npackage 2.0\n",
+    ] {
+        assert_eq!(
+            package::dispatch_streams_argv(&[b"pip3", b"list"], table, b"notice\n", 0, false).unwrap(),
+            StreamFilterOutput::new(table.to_vec(), b"notice\n".to_vec(), EvidenceClass::ByteExact)
+        );
+    }
+}
+
+#[test]
+fn pip_list_skips_compaction_on_failure_lossless_or_invalid_utf8() {
+    let table = b"Package Version\n------- -------\npackage 1.0\n";
+    for (status, lossless, stderr) in [
+        (2, false, b"error\n".as_slice()),
+        (0, true, b"notice\n"),
+        (0, false, b"\xff"),
+    ] {
+        assert_eq!(
+            package::dispatch_streams_argv(&[b"pip", b"list"], table, stderr, status, lossless)
+                .unwrap(),
+            StreamFilterOutput::new(table.to_vec(), stderr.to_vec(), EvidenceClass::ByteExact)
+        );
+    }
+}
+
+#[test]
 fn pip_install_summarizes_progress_and_keeps_the_result() {
     let input = concat!(
         "Collecting requests==2.31.0\n",

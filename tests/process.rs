@@ -1608,3 +1608,21 @@ case "$*" in *broken) echo 'daemon error' >&2; exit 1 ;; esac
         }
     }
 }
+
+#[test]
+fn python_module_pip_list_preserves_package_row() {
+    let python = FakeCommand::new(
+        "python",
+        b"#!/bin/sh\nprintf 'Package   Version\\n--------- -------\\npackage   1.0\\n'\n",
+    );
+    let args = [
+        python.path().as_os_str().to_owned(),
+        "-m".into(),
+        "pip".into(),
+        "list".into(),
+    ];
+    let mut stdout = Vec::new();
+    let report = run(&args, &mut stdout, &mut Vec::new(), RunOptions::default()).unwrap();
+    assert_eq!(report.exit_code, 0);
+    assert_eq!(stdout, b"package 1.0\n");
+}
