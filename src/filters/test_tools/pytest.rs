@@ -34,6 +34,7 @@ fn has_pytest_success(input: &[u8]) -> bool {
 
 fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
     let mut in_error_context = false;
+    let mut after_diagnostic = false;
     for raw in input.split(|byte| *byte == b'\n') {
         let stripped = strip_ansi(raw);
         let line = stripped.trim_ascii();
@@ -41,6 +42,8 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
             in_error_context = false;
             continue;
         }
+        let location = after_diagnostic && is_traceback_location(line);
+        after_diagnostic = line.starts_with(b"E   ") || line.starts_with(b">   ");
         if should_keep_pytest(line) {
             in_error_context = true;
             let without_frame = trim_bytes(line, |byte| matches!(byte, b'=' | b' '));
@@ -52,10 +55,21 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
                     without_frame
                 },
             );
-        } else if in_error_context {
+        } else if in_error_context || location {
             append_line(output, line);
         }
     }
+}
+
+// A blank line separates the assertion from its location. Keep the location
+// without opening a new block that would pull in the next test's source.
+fn is_traceback_location(line: &[u8]) -> bool {
+    let Some(offset) = find_subslice(line, b".py:") else {
+        return false;
+    };
+    let suffix = &line[offset + 4..];
+    let digits = suffix.iter().take_while(|b| b.is_ascii_digit()).count();
+    digits > 0 && suffix[digits..].starts_with(b":")
 }
 
 fn should_keep_pytest(line: &[u8]) -> bool {
