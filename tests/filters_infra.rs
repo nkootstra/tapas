@@ -616,6 +616,13 @@ fn finite_docker_stats_compacts_only_the_default_human_table() {
     let stats = fixture("docker_stats.txt");
     for argv in [
         &[b"docker".as_slice(), b"stats", b"--no-stream"][..],
+        &[
+            b"docker".as_slice(),
+            b"container",
+            b"stats",
+            b"--no-stream",
+            b"--all",
+        ][..],
         &[b"docker".as_slice(), b"compose", b"stats", b"--no-stream"][..],
         &[
             b"docker".as_slice(),
@@ -667,6 +674,20 @@ fn finite_docker_stats_compacts_only_the_default_human_table() {
             b"{{json .}}",
         ][..],
         &[b"docker".as_slice(), b"stats"][..],
+        &[
+            b"docker".as_slice(),
+            b"container",
+            b"stats",
+            b"--no-stream",
+            b"--format=json",
+        ][..],
+        &[
+            b"docker".as_slice(),
+            b"container",
+            b"stats",
+            b"--",
+            b"--no-stream",
+        ][..],
         &[
             b"docker".as_slice(),
             b"compose",

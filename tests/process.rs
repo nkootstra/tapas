@@ -571,6 +571,11 @@ fn lifecycle_policies_inherit_interactive_and_unbounded_commands() {
         &["docker", "compose", "up", "--menu"][..],
         &["docker", "compose", "up", "--menu=true"][..],
         &["docker", "stats"][..],
+        &["docker", "stats", "--", "--no-stream"][..],
+        &["docker", "container", "stats", "--no-stream=f"][..],
+        &["docker", "container", "stats"][..],
+        &["docker", "container", "stats", "--no-stream=false"][..],
+        &["docker", "container", "stats", "--", "--no-stream"][..],
         &["docker", "stats", "--no-stream=false"][..],
         &["docker", "stats", "--no-stream", "false"][..],
         &["bat", "--paging=always", "README.md"][..],
@@ -595,6 +600,7 @@ fn lifecycle_policies_inherit_interactive_and_unbounded_commands() {
         &["docker", "compose", "up", "--wait"][..],
         &["docker", "compose", "up", "--no-start"][..],
         &["docker", "stats", "--no-stream"][..],
+        &["docker", "container", "stats", "--no-stream", "--all"][..],
         &["docker", "stats", "--no-stream=true"][..],
         &["bat", "--paging=auto", "README.md"][..],
         &["ctest", "--output-on-failure"][..],
@@ -1574,4 +1580,31 @@ fn uv_pip_list_protects_large_editable_tables_from_generic_compaction() {
         ]
         .concat()
     );
+}
+
+#[test]
+fn docker_stats_preserves_unknown_tables_and_failures() {
+    let docker = FakeCommand::new(
+        "docker",
+        br#"#!/bin/sh
+printf 'NAME     CUSTOM     USAGE\napi      12         34\n'
+case "$*" in *broken) echo 'daemon error' >&2; exit 1 ;; esac
+"#,
+    );
+    for prefix in [vec![], vec!["container"], vec!["compose"]] {
+        for (name, status, warning) in [("api", 0, ""), ("broken", 1, "daemon error\n")] {
+            let mut args = vec![docker.path().as_os_str().to_owned()];
+            args.extend(prefix.iter().map(OsString::from));
+            args.extend(["stats", "--no-stream", name].map(OsString::from));
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            let report = run(&args, &mut stdout, &mut stderr, RunOptions::default()).unwrap();
+            assert_eq!(report.exit_code, status);
+            assert_eq!(
+                stdout,
+                b"NAME     CUSTOM     USAGE\napi      12         34\n"
+            );
+            assert_eq!(stderr, warning.as_bytes());
+        }
+    }
 }

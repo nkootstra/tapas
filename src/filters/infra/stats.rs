@@ -5,6 +5,8 @@ use crate::invocation_policy::{
 pub(super) fn route(command: &[u8], argv: &[&[u8]]) -> bool {
     let stats_index = if command == b"docker" && argv.get(1) == Some(&b"stats".as_slice()) {
         1
+    } else if command == b"docker" && matches!(argv, [_, b"container", b"stats", ..]) {
+        2
     } else if command == b"docker" && argv.get(1) == Some(&b"compose".as_slice()) {
         let Some(index) = compose_stats_index(argv, 2) else {
             return false;
