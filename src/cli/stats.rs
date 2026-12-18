@@ -35,6 +35,8 @@ struct Report {
     totals: Totals,
     commands: BTreeMap<String, Command>,
     skipped_lines: u64,
+    dated_runs: u64,
+    window: Option<(libc::time_t, libc::time_t)>,
 }
 
 impl Report {
@@ -51,6 +53,15 @@ impl Report {
             self.skipped_lines += 1;
             return;
         };
+        // Zero signals an unavailable clock. Limit dates to four-digit years.
+        if let Some(ts @ 1..=253_402_300_799) = number(&value, b"ts")
+            && let Ok(ts) = libc::time_t::try_from(ts)
+        {
+            let (first, last) = self.window.get_or_insert((ts, ts));
+            *first = (*first).min(ts);
+            *last = (*last).max(ts);
+            self.dated_runs += 1;
+        }
         let saved = raw.saturating_sub(displayed);
         let changed = flag(&value, b"changed");
 
@@ -152,6 +163,27 @@ fn percent(part: u64, whole: u64) -> String {
     format!("{}.{}", tenths / 10, tenths % 10)
 }
 
+fn utc_time(seconds: libc::time_t) -> String {
+    let mut time = std::mem::MaybeUninit::<libc::tm>::uninit();
+    // SAFETY: both pointers are valid for the call. gmtime_r initializes
+    // the caller-owned tm on success, without using shared static storage.
+    let time = unsafe {
+        if libc::gmtime_r(&seconds, time.as_mut_ptr()).is_null() {
+            return "unknown".to_owned();
+        }
+        time.assume_init()
+    };
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        time.tm_year + 1900,
+        time.tm_mon + 1,
+        time.tm_mday,
+        time.tm_hour,
+        time.tm_min,
+        time.tm_sec
+    )
+}
+
 fn write_text(report: &Report, path: Option<&Path>, out: &mut dyn Write) -> io::Result<()> {
     let totals = &report.totals;
     if totals.runs == 0 {
@@ -171,10 +203,23 @@ fn write_text(report: &Report, path: Option<&Path>, out: &mut dyn Write) -> io::
         return Ok(());
     }
     writeln!(out, "Tapas output savings")?;
+    let observed = match report.window {
+        Some((first, last)) if first == last => format!("{} UTC", utc_time(first)),
+        Some((first, last)) => format!("{} to {} UTC", utc_time(first), utc_time(last)),
+        None => "unknown".to_owned(),
+    };
     writeln!(
         out,
-        "  runs      {} recorded, {} changed the output, {} launched by a hook",
-        totals.runs, totals.changed_runs, totals.hook_runs
+        "  observed  {observed} ({} of {} runs dated)",
+        report.dated_runs, totals.runs
+    )?;
+    writeln!(
+        out,
+        "  runs      {} recorded, {} changed the output, {} inferred hook launch{}",
+        totals.runs,
+        totals.changed_runs,
+        totals.hook_runs,
+        if totals.hook_runs == 1 { "" } else { "es" }
     )?;
     writeln!(
         out,
@@ -212,7 +257,7 @@ fn write_text(report: &Report, path: Option<&Path>, out: &mut dyn Write) -> io::
     }
     writeln!(
         out,
-        "\nThese figures cover only the command output Tapas handled, not the rest of a session."
+        "\nTotals cover retained records only. Rotation can discard older runs.\nThese figures do not measure session coverage."
     )?;
     if report.skipped_lines > 0 {
         writeln!(

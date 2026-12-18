@@ -327,9 +327,15 @@ tapas --stats --json   # the same totals for scripts
 ```
 
 `--stats` reads the file named by `TAPAS_COMPACTION_METRICS_PATH`, or
-`~/.tapas/metrics.jsonl` and its rotated `.1` file, and never writes. Token
-figures are bytes divided by four, so use them to compare commands, not to
-predict a bill. The totals cover only the output Tapas handled, which is a
+`~/.tapas/metrics.jsonl`, plus the chosen file's rotated `.1` copy, and never
+writes. The text report shows the earliest and latest recorded times in UTC
+and how many runs have usable timestamps. Runs with missing, invalid, zero
+or post-9999 timestamps still count toward totals. Rotation can remove older records and
+there may be gaps between the dates. Tapas infers hook launches from how the
+executable was invoked. The JSON report keeps its existing fields.
+
+Token figures are bytes divided by four. Use them to compare commands,
+not to predict a bill. The totals cover only the output Tapas handled, which is a
 fraction of an agent session, and `--stats` flags changed runs that used a
 filter able to omit facts.
 
