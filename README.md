@@ -286,7 +286,16 @@ Inspect command usage against the catalog:
 
 ```sh
 python3 scripts/usage_report.py --format json --minimum 5
+python3 scripts/usage_report.py --source codex --source claude
 ```
+
+By default the report reads OpenCode, Codex and Claude histories. Repeat
+`--source` to select one or more histories. Only selected histories are opened.
+A zero means no recognized invocations were read, including when a source
+was unavailable.
+Path overrides such as `--codex-root` change the location of a source.
+An explicit `--compaction-metrics` file is independent of session selection.
+Its totals cover every run in the file and its rotated copy.
 
 The usage report reads session history without modifying it and highlights
 commands or Git subcommands that are used but not covered by the catalog. Its
