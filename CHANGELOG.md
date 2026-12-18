@@ -2,6 +2,18 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.21.0](https://github.com/nkootstra/tapas/compare/v0.20.0...v0.21.0) - 2026-12-18
+
+### Minor changes
+
+- recover original test output without rerunning commands ([#251](https://github.com/nkootstra/tapas/pull/251))
+- install an offline command discovery report with its catalog ([#248](https://github.com/nkootstra/tapas/pull/248))
+
+### Patch changes
+
+- keep find entries compact with a shared listing renderer ([#250](https://github.com/nkootstra/tapas/pull/250))
+- reuse hash set code for counting completed BuildKit steps ([#249](https://github.com/nkootstra/tapas/pull/249))
+
 ## [0.20.0](https://github.com/nkootstra/tapas/compare/v0.19.0...v0.20.0) - 2026-12-18
 
 ### Minor changes
