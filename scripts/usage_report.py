@@ -754,6 +754,39 @@ def _effective_invocation(
     }
 
 
+# Only these argument-free forms have been checked against the route names.
+# A command-level catalog match alone would include e.g. git push.
+PLAIN_ROUTES = {
+    "git status": "git:git_status",
+    "git log": "git:git_log",
+    "git diff": "git:git_diff",
+    "git show": "git:git_show",
+    "git stash list": "git:git_stash_list",
+    "cargo test": "cargo:cargo_test",
+    "cargo build": "cargo:cargo_build",
+    "cargo check": "cargo:cargo_check",
+    "cargo clippy": "cargo:cargo_clippy",
+    "go test": "go:go_test",
+    "pytest": "pytest:pytest",
+    "ls": "ls:ls",
+}
+
+
+def unwrapped_form(row: dict[str, Any], routes: set[str]) -> str | None:
+    if not row["runtime_dispatchable"]:
+        return None
+    form = " ".join([row["command"], *row["arguments"]])
+    if PLAIN_ROUTES.get(form) not in routes:
+        return None
+    # Normalization drops explicit wrappers and splits pipelines and chains.
+    # Require the entire original invocation to match, including plain runners.
+    expected = " ".join([*row["runner_chain"], form])
+    raw = row.get("raw", "").strip(" \t")
+    if re.sub(r"[ \t]+", " ", raw) != expected:
+        return None
+    return form
+
+
 def build_report(
     rows: Iterable[dict[str, Any]],
     catalog: dict[str, set[str]],
@@ -826,6 +859,15 @@ def build_report(
         }
         effective_rows.append(effective)
         effective_by_command[effective["command"]].append(effective)
+    routes = catalog.get("COMPACT_ROUTES", set())
+    unwrapped = collections.Counter(
+        form for row in effective_rows if (form := unwrapped_form(row, routes))
+    )
+    unwrapped_candidates = [
+        {"command": form, "count": count}
+        for form, count in sorted(unwrapped.items(), key=lambda item: (-item[1], item[0]))
+        if count >= minimum
+    ]
     effective_counts = collections.Counter(row["command"] for row in effective_rows)
     effective_records = []
     for command, count in effective_counts.most_common():
@@ -921,6 +963,8 @@ def build_report(
     total_saved = sum(entry["saved_bytes"] for entry in measured.values())
     return {
         "total_invocations": len(rows),
+        "unwrapped_candidates": unwrapped_candidates,
+        "unranked_invocations": len(rows) - sum(item["count"] for item in unwrapped_candidates),
         "sources": dict(sources),
         "commands": command_records,
         "git_subcommands": git_records,
@@ -967,6 +1011,12 @@ def format_text(report: dict[str, Any]) -> str:
         f"(runtime-dispatchable={record['runtime_dispatchable_count']})"
         for record in report["runner_chains"]
     )
+    lines.append("Unwrapped candidates by frequency (hook rewrites and savings unknown):")
+    lines.extend(
+        f"  {item['command']}: {item['count']}"
+        for item in report["unwrapped_candidates"]
+    )
+    lines.append(f"Unranked invocations: {report['unranked_invocations']}")
     candidates = report.get("compaction_candidates", [])
     if candidates:
         total_raw = report.get("total_raw_bytes", 0)

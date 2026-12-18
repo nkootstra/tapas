@@ -397,6 +397,21 @@ declared compact route, and report transparent runner chains up to the same
 four-layer runtime limit. A catalogued command without a declared compact
 route is reported separately from an unlisted command.
 
+The **Unwrapped candidates** ranking counts plain standalone commands in
+history with no visible wrapper. It checks declared compact routes for bare
+`git status/log/diff/show`, `git stash list`, `cargo test/build/check/clippy`,
+`go test`, `pytest` and `ls`. Plain transparent runners count once toward
+the inner command. For example, synthetic calls `pytest`, `uv run pytest`
+and `tapas pytest` give two candidates for `pytest` and one unranked call.
+Hooks may have rewritten either candidate after logging. Actual execution
+and potential savings are unknown. Recorder totals stay separate.
+
+JSON lists `unwrapped_candidates` by descending count, then alphabetically.
+Their counts plus `unranked_invocations` equal `total_invocations`. Unranked
+includes wrapped calls, flags, compound commands, other forms and counts
+below `--minimum`. Totals count normalized invocations. Each recognized segment
+of a pipeline or chain counts separately.
+
 Measure how many bytes compaction actually saved. Commands that an agent hook
 rewrote (Claude Code, Codex, or OpenCode) are recorded by default to
 `~/.tapas/metrics.jsonl`:
