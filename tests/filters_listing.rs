@@ -773,3 +773,14 @@ fn direct_head_and_tail_own_flags_unknown_binary_non_utf8_and_failures_as_passth
         );
     }
 }
+
+#[test]
+fn find_plain_distinguishes_current_directory_from_root() {
+    let input = b"/c\nb\n/a\n./a\n/b\nc\n";
+    assert_eq!(
+        listing::dispatch_streams_argv(&[b"find", b"."], input, b"", 0, false)
+            .unwrap()
+            .stdout,
+        b"./ (3 entries: a, b, c)\n/ (3 entries: a, b, c)\n",
+    );
+}

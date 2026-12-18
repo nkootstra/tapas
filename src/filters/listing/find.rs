@@ -2,8 +2,30 @@ use super::pipe::{field_remainder, trim_ascii_start_space};
 
 struct FindEntry<'a> {
     path: &'a [u8],
-    parent: &'a [u8],
+    parent_len: usize,
     is_dir: bool,
+}
+
+impl<'a> FindEntry<'a> {
+    fn new(path: &'a [u8], is_dir: bool) -> Self {
+        let parent_len = path
+            .iter()
+            .rposition(|byte| *byte == b'/')
+            .map_or(0, |index| index.max(1));
+        Self {
+            path,
+            parent_len,
+            is_dir,
+        }
+    }
+
+    fn parent(&self) -> &[u8] {
+        if self.parent_len == 0 {
+            b"."
+        } else {
+            &self.path[..self.parent_len]
+        }
+    }
 }
 
 /// Expects input that `matches_find_ls` accepted, so every non-empty line is
@@ -14,11 +36,8 @@ pub(super) fn apply_find_ls(input: &[u8]) -> Vec<u8> {
         let Some(path) = field_remainder(line, 10) else {
             continue;
         };
-        entries.push(FindEntry {
-            path,
-            parent: parent_dir(path),
-            is_dir: nth_field(line, 2).is_some_and(|mode| mode.starts_with(b"d")),
-        });
+        let is_dir = nth_field(line, 2).is_some_and(|mode| mode.starts_with(b"d"));
+        entries.push(FindEntry::new(path, is_dir));
     }
     render_find(entries, input.len(), b"entries", true)
 }
@@ -51,11 +70,7 @@ pub(super) fn apply_find_plain(input: &[u8], files_noun: bool) -> Vec<u8> {
         .split(|byte| *byte == b'\n')
         .map(|raw| raw.strip_suffix(b"\r").unwrap_or(raw))
         .filter(|path| !path.is_empty() && !path.contains(&0))
-        .map(|path| FindEntry {
-            is_dir: false,
-            path,
-            parent: parent_dir(path),
-        })
+        .map(|path| FindEntry::new(path, false))
         .collect();
     let noun: &[u8] = if files_noun { b"files" } else { b"entries" };
     render_find(entries, input.len(), noun, false)
@@ -68,25 +83,26 @@ fn render_find(
     long_listing: bool,
 ) -> Vec<u8> {
     entries.sort_by(|left, right| {
-        left.parent
-            .cmp(right.parent)
+        left.parent()
+            .cmp(right.parent())
             .then_with(|| left.path.cmp(right.path))
     });
 
     let mut output = Vec::with_capacity(capacity);
     let mut index = 0;
     while index < entries.len() {
+        let parent = entries[index].parent();
         let mut end = index + 1;
-        while end < entries.len() && entries[end].parent == entries[index].parent {
+        while end < entries.len() && entries[end].parent() == parent {
             end += 1;
         }
         let group = &entries[index..end];
         if group.len() >= 3 {
             if long_listing {
-                output.extend_from_slice(group[0].parent);
+                output.extend_from_slice(parent);
                 output.push(b'/');
             } else {
-                write_parent_label(&mut output, group[0].parent);
+                write_parent_label(&mut output, parent);
             }
             output.extend_from_slice(b" (");
             output.extend_from_slice(group.len().to_string().as_bytes());
@@ -129,6 +145,7 @@ fn write_parent_label(output: &mut Vec<u8>, parent: &[u8]) {
         output.push(b'/');
     }
 }
+
 fn nth_field(mut input: &[u8], wanted: usize) -> Option<&[u8]> {
     for index in 0..=wanted {
         input = trim_ascii_start_space(input);
@@ -145,12 +162,6 @@ fn nth_field(mut input: &[u8], wanted: usize) -> Option<&[u8]> {
         input = &input[end..];
     }
     None
-}
-
-fn parent_dir(path: &[u8]) -> &[u8] {
-    path.iter()
-        .rposition(|byte| *byte == b'/')
-        .map_or(b".", |index| if index == 0 { b"/" } else { &path[..index] })
 }
 
 fn basename(path: &[u8]) -> &[u8] {
