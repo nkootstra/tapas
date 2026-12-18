@@ -10,6 +10,14 @@ release_commits = "^(major|minor|patch): [^\\r\\n]*\\S[^\\r\\n]*(?:\\r?\\n|$)"
 custom_minor_increment_regex = "^minor$"
 custom_major_increment_regex = "^major$"
 pr_name = "skip: prepare v{{ version }}"
+pr_body = """
+{% for release in releases %}
+## Release {{ release.package }} v{{ release.next_version }}
+{% if release.changelog %}
+{{ release.changelog }}
+{% endif %}
+{% endfor %}
+"""
 
 [changelog]
 protect_breaking_commits = false
