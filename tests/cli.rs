@@ -1755,6 +1755,50 @@ fn metric(command: &str, raw: u64, shown: u64, changed: bool, evidence: &str) ->
 }
 
 #[test]
+fn stats_offsets_expansions_in_text_but_preserves_gross_json_savings() {
+    let home = temp_home("stats-net");
+    let path = home.join("metrics");
+    let env = [("TAPAS_COMPACTION_METRICS_PATH", path.to_str().unwrap())];
+    fs::write(
+        &path,
+        metric("git", 100, 40, true, "fact_complete")
+            + &metric("git", 20, 50, true, "fact_complete")
+            + &metric("cargo", 80, 40, true, "fact_complete"),
+    )
+    .unwrap();
+    let output = tapas_with_stdin(&["--stats"], b"", &env);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains("200 raw -> 130 shown, 70 saved (35.0%)"),
+        "{text}"
+    );
+    assert!(text.contains("~17 saved"), "{text}");
+    assert!(
+        text.find("\n  cargo ").unwrap() < text.find("\n  git ").unwrap(),
+        "{text}"
+    );
+    assert!(text.contains("30 saved ( 25.0%)"), "{text}");
+
+    let json = tapas_with_stdin(&["--stats", "--json"], b"", &env);
+    let json = String::from_utf8(json.stdout).unwrap();
+    assert!(
+        json.contains(r#""saved_bytes":100,"estimated_saved_tokens":25"#),
+        "{json}"
+    );
+    assert!(
+        json.contains(r#""raw_bytes":120,"saved_bytes":60"#),
+        "{json}"
+    );
+
+    fs::write(&path, metric("git", 0, 40, true, "fact_complete")).unwrap();
+    let output = tapas_with_stdin(&["--stats"], b"", &env);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("0 raw -> 40 shown, 40 added\n"), "{text}");
+    assert!(text.contains("~10 added"), "{text}");
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
 fn stats_uses_only_dated_runs_across_rotation_for_the_observed_window() {
     let home = temp_home("stats-window");
     let path = home.join("metrics");
