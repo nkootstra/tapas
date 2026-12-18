@@ -320,8 +320,12 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
         if equals_at(argv, 1, b"run") {
             return true;
         }
-        if equals_at(argv, 1, b"stats") {
-            return !boolean_option_enabled(argv, b"--no-stream", None).unwrap_or(false);
+        if equals_at(argv, 1, b"stats")
+            || (equals_at(argv, 1, b"container") && equals_at(argv, 2, b"stats"))
+        {
+            // Docker also accepts Go's single-letter false spellings.
+            return has_any_arg(argv, &[b"--no-stream=f", b"--no-stream=F"])
+                || !boolean_option_enabled(argv, b"--no-stream", None).unwrap_or(false);
         }
     }
     if is_any(command, &[b"bat", b"batcat"]) {

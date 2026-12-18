@@ -79,6 +79,14 @@ Explain the selected filter and reduction for one command:
 tapas --explain git status
 ```
 
+Use `tapas docker container stats --no-stream` or `tapas docker stats --no-stream`
+to see each name, CPU usage, memory usage, memory limit and memory percentage.
+The summary omits IDs, network and disk I/O, and PID counts.
+Use `--raw` for every column. Live stats, `--format` and `--no-trunc` output
+pass through unchanged. For these snapshots and Compose stats snapshots,
+Tapas also skips generic whitespace folding if the table parser declines
+the output, the command fails or it writes to stderr.
+
 Recognized continuous logs, supported watch modes, and attached `docker compose up`
 use bounded live compaction by default when Tapas output is redirected or piped:
 

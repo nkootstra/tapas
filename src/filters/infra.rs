@@ -53,18 +53,20 @@ pub(crate) fn dispatch_streams_decision(
             EvidenceClass::PotentiallyLossy,
         )));
     }
-    if matches!(command, b"docker" | b"docker-compose")
-        && exit_code == 0
-        && stderr.is_empty()
-        && std::str::from_utf8(stdout).is_ok()
-        && stats::route(command, argv)
-        && let Some(stdout) = stats::compact(stdout)
-    {
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
-            stdout,
-            Vec::new(),
-            EvidenceClass::PotentiallyLossy,
-        )));
+    if matches!(command, b"docker" | b"docker-compose") && stats::route(command, argv) {
+        if exit_code == 0
+            && stderr.is_empty()
+            && std::str::from_utf8(stdout).is_ok()
+            && let Some(stdout) = stats::compact(stdout)
+        {
+            return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+                stdout,
+                Vec::new(),
+                EvidenceClass::PotentiallyLossy,
+            )));
+        }
+        // Keep unfamiliar columns aligned even when generic folding would apply.
+        return Ok(StreamFilterDecision::Passthrough);
     }
 
     let gh_pending_checks = command == b"gh"
