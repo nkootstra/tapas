@@ -2,6 +2,16 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.23.0](https://github.com/nkootstra/tapas/compare/v0.22.0...v0.23.0) - 2026-12-18
+
+### Minor changes
+
+- compact uv pip list for selected Python environments and excluded editables ([#267](https://github.com/nkootstra/tapas/pull/267))
+
+### Patch changes
+
+- preserve pytest warnings and mixed outcomes instead of reporting a clean pass ([#266](https://github.com/nkootstra/tapas/pull/266))
+
 ## [0.22.0](https://github.com/nkootstra/tapas/compare/v0.21.0...v0.22.0) - 2026-12-18
 
 ### Minor changes
