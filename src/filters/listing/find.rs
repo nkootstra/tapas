@@ -1,3 +1,47 @@
+use super::pipe::{field_remainder, trim_ascii_start_space};
+
+struct FindEntry<'a> {
+    path: &'a [u8],
+    parent_len: usize,
+    is_dir: bool,
+}
+
+impl<'a> FindEntry<'a> {
+    fn new(path: &'a [u8], is_dir: bool) -> Self {
+        let parent_len = path
+            .iter()
+            .rposition(|byte| *byte == b'/')
+            .map_or(0, |index| index.max(1));
+        Self {
+            path,
+            parent_len,
+            is_dir,
+        }
+    }
+
+    fn parent(&self) -> &[u8] {
+        if self.parent_len == 0 {
+            b"."
+        } else {
+            &self.path[..self.parent_len]
+        }
+    }
+}
+
+/// Expects input that `matches_find_ls` accepted, so every non-empty line is
+/// already known to be a `find -ls` line and is not validated again.
+pub(super) fn apply_find_ls(input: &[u8]) -> Vec<u8> {
+    let mut entries = Vec::new();
+    for line in input.split(|byte| *byte == b'\n') {
+        let Some(path) = field_remainder(line, 10) else {
+            continue;
+        };
+        let is_dir = nth_field(line, 2).is_some_and(|mode| mode.starts_with(b"d"));
+        entries.push(FindEntry::new(path, is_dir));
+    }
+    render_find(entries, input.len(), b"entries", true)
+}
+
 pub(super) fn find_has_type_file(argv: &[&[u8]]) -> bool {
     argv.windows(2)
         .any(|pair| pair[0] == b"-type" && pair[1] == b"f")
@@ -21,39 +65,45 @@ pub(super) fn matches_find_plain(input: &[u8]) -> bool {
     saw_any
 }
 
-#[derive(Clone, Copy)]
-struct PlainEntry<'a> {
-    path: &'a [u8],
-    parent: &'a [u8],
-}
-
 pub(super) fn apply_find_plain(input: &[u8], files_noun: bool) -> Vec<u8> {
-    let mut entries: Vec<_> = input
+    let entries = input
         .split(|byte| *byte == b'\n')
         .map(|raw| raw.strip_suffix(b"\r").unwrap_or(raw))
         .filter(|path| !path.is_empty() && !path.contains(&0))
-        .map(|path| PlainEntry {
-            path,
-            parent: parent_dir(path),
-        })
+        .map(|path| FindEntry::new(path, false))
         .collect();
+    let noun: &[u8] = if files_noun { b"files" } else { b"entries" };
+    render_find(entries, input.len(), noun, false)
+}
+
+fn render_find(
+    mut entries: Vec<FindEntry<'_>>,
+    capacity: usize,
+    noun: &[u8],
+    long_listing: bool,
+) -> Vec<u8> {
     entries.sort_by(|left, right| {
-        left.parent
-            .cmp(right.parent)
+        left.parent()
+            .cmp(right.parent())
             .then_with(|| left.path.cmp(right.path))
     });
 
-    let mut output = Vec::with_capacity(input.len());
-    let noun: &[u8] = if files_noun { b"files" } else { b"entries" };
+    let mut output = Vec::with_capacity(capacity);
     let mut index = 0;
     while index < entries.len() {
+        let parent = entries[index].parent();
         let mut end = index + 1;
-        while end < entries.len() && entries[end].parent == entries[index].parent {
+        while end < entries.len() && entries[end].parent() == parent {
             end += 1;
         }
         let group = &entries[index..end];
         if group.len() >= 3 {
-            write_parent_label(&mut output, group[0].parent);
+            if long_listing {
+                output.extend_from_slice(parent);
+                output.push(b'/');
+            } else {
+                write_parent_label(&mut output, parent);
+            }
             output.extend_from_slice(b" (");
             output.extend_from_slice(group.len().to_string().as_bytes());
             output.push(b' ');
@@ -64,13 +114,19 @@ pub(super) fn apply_find_plain(input: &[u8], files_noun: bool) -> Vec<u8> {
                     output.extend_from_slice(b", ");
                 }
                 output.extend_from_slice(basename(entry.path));
+                if entry.is_dir {
+                    output.push(b'/');
+                }
             }
             let last = group.last().expect("find group is non-empty");
-            write_find_boundary(&mut output, group.len(), basename(last.path), false);
+            write_find_boundary(&mut output, group.len(), basename(last.path), last.is_dir);
             output.extend_from_slice(b")\n");
         } else {
             for entry in group {
                 output.extend_from_slice(entry.path);
+                if entry.is_dir {
+                    output.push(b'/');
+                }
                 output.push(b'\n');
             }
         }
@@ -89,4 +145,50 @@ fn write_parent_label(output: &mut Vec<u8>, parent: &[u8]) {
         output.push(b'/');
     }
 }
-use super::pipe::{basename, parent_dir, write_find_boundary};
+
+fn nth_field(mut input: &[u8], wanted: usize) -> Option<&[u8]> {
+    for index in 0..=wanted {
+        input = trim_ascii_start_space(input);
+        if input.is_empty() {
+            return None;
+        }
+        let end = input
+            .iter()
+            .position(|byte| matches!(byte, b' ' | b'\t'))
+            .unwrap_or(input.len());
+        if index == wanted {
+            return Some(&input[..end]);
+        }
+        input = &input[end..];
+    }
+    None
+}
+
+fn basename(path: &[u8]) -> &[u8] {
+    path.iter()
+        .rposition(|byte| *byte == b'/')
+        .map_or(path, |index| {
+            let tail = &path[index + 1..];
+            if tail.is_empty() { path } else { tail }
+        })
+}
+
+fn write_find_boundary(output: &mut Vec<u8>, total: usize, last: &[u8], last_is_dir: bool) {
+    if total <= 3 {
+        return;
+    }
+    let omitted = total - 4;
+    if omitted > 0 {
+        output.extend_from_slice(b"; ");
+        output.extend_from_slice(omitted.to_string().as_bytes());
+        output.extend_from_slice(b" omitted");
+    }
+    output.extend_from_slice(b"; last: ");
+    output.extend_from_slice(last);
+    if last_is_dir {
+        output.push(b'/');
+    }
+    if omitted > 0 {
+        output.extend_from_slice(b"; --raw for all");
+    }
+}
