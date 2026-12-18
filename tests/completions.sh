@@ -68,7 +68,7 @@ assert_scenario \
   'top level' \
   'tapas -' \
   $'-h\n--help\n--version\n--filters\n--stats\n--raw\n--explain\n--rewrite\n--hook-eval\n--setup\n--unsetup\n--completions\n--plugin'
-assert_scenario 'stats options' 'tapas --stats --' $'--since\n--until\n--json\n--daily\n--weekly\n--monthly'
+assert_scenario 'stats options' 'tapas --stats --' $'--since\n--until\n--json\n--csv\n--daily\n--weekly\n--monthly'
 assert_scenario 'completion shells' 'tapas --completions b' 'bash'
 assert_scenario 'hook targets' 'tapas --hook-eval c' $'claude\ncodex'
 assert_scenario 'attached setup target' 'tapas --setup=o' '--setup=opencode'

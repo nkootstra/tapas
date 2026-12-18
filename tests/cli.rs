@@ -1969,6 +1969,7 @@ fn stats_without_recorded_runs_explains_how_recording_works_and_bad_arguments_fa
     for args in [
         &["--stats", "--bogus"][..],
         &["--stats", "--weekly", "--daily"],
+        &["--stats", "--csv", "--json"],
         &["--stats", "--json", "extra"][..],
     ] {
         let output = tapas_with_stdin(args, b"", &[("HOME", home_text)]);
@@ -2113,6 +2114,43 @@ fn stats_periods_split_at_utc_midnight_and_monday_and_keep_expansion() {
             r#"{"start":"2024-03-01","runs":3,"raw_bytes":26,"displayed_bytes":21,"net_bytes":5}"#
         ),
         "{monthly}"
+    );
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn stats_csv_quotes_command_names_and_reports_signed_totals_by_period() {
+    let home = temp_home("stats-csv");
+    let path = home.join("metrics");
+    fs::write(
+        home.join("metrics.1"),
+        r#"{"ts":1709251200,"command":"git","raw_bytes":10,"displayed_bytes":4}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        &path,
+        r#"{"ts":1709251300,"command":" =SUM(1,2)\"","raw_bytes":4,"displayed_bytes":12}
+{"ts":1709251400,"command":"git","raw_bytes":2,"displayed_bytes":2}
+"#,
+    )
+    .unwrap();
+    let env = [("TAPAS_COMPACTION_METRICS_PATH", path.to_str().unwrap())];
+    let commands = tapas_with_stdin(&["--stats", "--csv"], b"", &env);
+    assert!(commands.status.success());
+    assert_eq!(
+        String::from_utf8(commands.stdout).unwrap(),
+        concat!(
+            "command,runs,raw_bytes,displayed_bytes,net_bytes\r\n",
+            "\"' =SUM(1,2)\"\"\",1,4,12,-8\r\n",
+            "\"git\",2,12,6,6\r\n"
+        )
+    );
+    let periods = tapas_with_stdin(&["--stats", "--monthly", "--csv"], b"", &env);
+    assert!(periods.status.success());
+    assert_eq!(
+        periods.stdout,
+        b"start_utc,runs,raw_bytes,displayed_bytes,net_bytes\r\n\"2024-03-01\",3,16,18,-2\r\n"
     );
     fs::remove_dir_all(home).unwrap();
 }

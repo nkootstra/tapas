@@ -73,7 +73,7 @@ pub const COMMANDS: &[Command] = &[
         mode: Mode::Stats,
         names: &["--stats"],
         usage: &[
-            "tapas --stats [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--daily|--weekly|--monthly] [--json]",
+            "tapas --stats [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--daily|--weekly|--monthly] [--json|--csv]",
         ],
         description: "Show recorded output savings and observed time window",
         show_in_options: true,

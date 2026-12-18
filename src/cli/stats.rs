@@ -35,10 +35,18 @@ impl Period {
     }
 }
 
+#[derive(Default, PartialEq)]
+enum Format {
+    #[default]
+    Text,
+    Json,
+    Csv,
+}
+
 #[derive(Default)]
 pub(super) struct Options {
     period: Option<Period>,
-    json: bool,
+    format: Format,
     since: Option<libc::time_t>,
     until: Option<libc::time_t>,
 }
@@ -57,8 +65,12 @@ impl Options {
                     });
                     continue;
                 }
-                b"--json" if !opts.json => {
-                    opts.json = true;
+                b"--json" if opts.format == Format::Text => {
+                    opts.format = Format::Json;
+                    continue;
+                }
+                b"--csv" if opts.format == Format::Text => {
+                    opts.format = Format::Csv;
                     continue;
                 }
                 b"--since" if opts.since.is_none() => &mut opts.since,
@@ -276,15 +288,57 @@ fn load(files: &[PathBuf], options: Options) -> Report {
     report
 }
 
-pub(super) fn run(options: Options, stdout: &mut dyn Write) -> io::Result<i32> {
+pub(super) fn run(
+    options: Options,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> io::Result<i32> {
     let files = metrics_files();
     let report = load(&files, options);
-    if report.options.json {
-        write_json(&report, stdout)?;
-    } else {
-        write_text(&report, files.last().map(PathBuf::as_path), stdout)?;
+    match report.options.format {
+        Format::Json => write_json(&report, stdout)?,
+        Format::Text => write_text(&report, files.last().map(PathBuf::as_path), stdout)?,
+        Format::Csv => {
+            write_csv(&report, stdout)?;
+            if report.excluded_undated > 0 || report.skipped_lines > 0 {
+                writeln!(
+                    stderr,
+                    "Undated runs excluded: {}. Unreadable lines: {}.",
+                    report.excluded_undated, report.skipped_lines
+                )?;
+            }
+        }
     }
     Ok(0)
+}
+
+fn write_csv(report: &Report, out: &mut dyn Write) -> io::Result<()> {
+    let (label, rows) = if report.options.period.is_some() {
+        ("start_utc", &report.periods)
+    } else {
+        ("command", &report.commands)
+    };
+    write!(out, "{label},runs,raw_bytes,displayed_bytes,net_bytes\r\n")?;
+    for (name, row) in rows {
+        // CSV quoting alone does not prevent spreadsheet formula evaluation.
+        let guard = if name.trim_start().starts_with(['=', '+', '-', '@'])
+            || name.starts_with(['\t', '\r', '\n'])
+        {
+            "'"
+        } else {
+            ""
+        };
+        write!(
+            out,
+            "\"{guard}{}\",{},{},{},{}\r\n",
+            name.replace('"', "\"\""),
+            row.runs,
+            row.raw_bytes,
+            row.displayed_bytes,
+            row.net()
+        )?;
+    }
+    Ok(())
 }
 
 fn percent(part: u64, whole: u64) -> String {
