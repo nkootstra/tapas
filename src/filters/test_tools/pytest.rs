@@ -53,6 +53,7 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
                 .and_then(|s| s.strip_suffix(b" "))
             && !title.is_empty()
         {
+            in_error_context |= should_keep_pytest(title);
             append_line(output, title);
             continue;
         }

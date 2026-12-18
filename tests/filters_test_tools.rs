@@ -1002,3 +1002,18 @@ fn go_test_keeps_data_race_reports() {
         )
     );
 }
+
+#[test]
+fn pytest_keeps_source_locations_for_successive_setup_errors() {
+    let input = b"==== test session starts ====\n==== ERRORS ====\n___ ERROR at setup of test_one ___\nfile test_a.py, line 1\nE   fixture 'db' not found\n\n___ ERROR at setup of test_two ___\nfile test_a.py, line 4\nE   fixture 'db' not found\n";
+    let output = test_tools::apply_matched(input).unwrap();
+    let text = String::from_utf8(output.bytes).unwrap();
+    assert!(
+        text.contains("ERROR at setup of test_one\nfile test_a.py, line 1\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("ERROR at setup of test_two\nfile test_a.py, line 4\n"),
+        "{text}"
+    );
+}
