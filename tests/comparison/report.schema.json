@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["version", "os", "arch", "git", "sha256", "cases", "summary"],
+  "properties": {
+    "version": {"const": 1},
+    "os": {"type": "string"},
+    "arch": {"type": "string"},
+    "git": {"type": "string"},
+    "sha256": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+    "cases": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "required": ["native", "tapas"],
+        "additionalProperties": {"$ref": "#/$defs/run"}
+      }
+    },
+    "summary": {
+      "type": "object", "required": ["tapas"],
+      "additionalProperties": {
+        "type": "object",
+        "required": ["comparable", "workloads", "native_bytes", "saved_bytes", "reduction"],
+        "properties": {
+          "comparable": {"type": "integer"},
+          "workloads": {"type": "integer"},
+          "native_bytes": {"type": "integer"},
+          "saved_bytes": {"type": "integer"},
+          "reduction": {"type": ["number", "null"]}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "run": {
+      "type": "object",
+      "required": ["child_argv", "exit", "signal", "duration_ms", "first_byte_ms", "stdout_bytes", "stderr_bytes", "errors", "same_argv", "saved_bytes", "exact"],
+      "properties": {
+        "child_argv": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+        "exit": {"type": ["integer", "null"]},
+        "signal": {"type": ["integer", "null"]},
+        "duration_ms": {"type": "number"},
+        "first_byte_ms": {"type": ["number", "null"]},
+        "stdout_bytes": {"type": "integer"},
+        "stderr_bytes": {"type": "integer"},
+        "errors": {"type": "array", "items": {"type": "string"}},
+        "same_argv": {"type": "boolean"},
+        "saved_bytes": {"type": "integer"},
+        "exact": {"type": "boolean"}
+      }
+    }
+  }
+}
