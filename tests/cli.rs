@@ -1755,6 +1755,70 @@ fn metric(command: &str, raw: u64, shown: u64, changed: bool, evidence: &str) ->
 }
 
 #[test]
+fn stats_uses_only_dated_runs_across_rotation_for_the_observed_window() {
+    let home = temp_home("stats-window");
+    let path = home.join("metrics");
+    fs::write(home.join("metrics.1"), r#"{"ts":1709251200,"command":"git","raw_bytes":10,"displayed_bytes":2,"changed":true,"hook":true,"evidence":"potentially_lossy","exit_code":1}
+{"ts":1}
+"#).unwrap();
+    fs::write(
+        &path,
+        r#"{"ts":1709251199,"command":"git","raw_bytes":2,"displayed_bytes":2}
+{"command":"git","raw_bytes":3,"displayed_bytes":3}
+{"ts":"bad","command":"git","raw_bytes":4,"displayed_bytes":4}
+"#,
+    )
+    .unwrap();
+    let env = [
+        ("TAPAS_COMPACTION_METRICS_PATH", path.to_str().unwrap()),
+        ("TZ", "EST5"),
+    ];
+    let output = tapas_with_stdin(&["--stats"], b"", &env);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains("2024-02-29 23:59:59 to 2024-03-01 00:00:00 UTC (2 of 4 runs dated)"),
+        "{text}"
+    );
+    assert!(text.contains("1 inferred hook"), "{text}");
+    assert!(text.contains("Rotation can discard older runs"), "{text}");
+
+    let json = tapas_with_stdin(&["--stats", "--json"], b"", &env);
+    assert!(json.status.success());
+    assert_eq!(
+        String::from_utf8(json.stdout).unwrap(),
+        concat!(
+            r#"{"runs":4,"hook_runs":1,"changed_runs":1,"failed_runs":1,"lossy_capable_changed_runs":1,"raw_bytes":19,"displayed_bytes":11,"saved_bytes":8,"estimated_saved_tokens":2,"skipped_lines":1,"commands":[{"command":"git","runs":4,"changed_runs":1,"raw_bytes":19,"saved_bytes":8}]}"#,
+            "\n"
+        )
+    );
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn stats_keeps_runs_with_unusable_timestamps_without_inventing_dates() {
+    let home = temp_home("stats-undated");
+    let path = home.join("metrics");
+    fs::write(
+        &path,
+        r#"{"ts":0,"command":"ls","raw_bytes":5,"displayed_bytes":5}
+{"ts":18446744073709551615,"command":"ls","raw_bytes":5,"displayed_bytes":5}
+"#,
+    )
+    .unwrap();
+    let output = tapas_with_stdin(
+        &["--stats"],
+        b"",
+        &[("TAPAS_COMPACTION_METRICS_PATH", path.to_str().unwrap())],
+    );
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("unknown (0 of 2 runs dated)"), "{text}");
+    assert!(text.contains("10 raw -> 10 shown"), "{text}");
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
 fn stats_reports_recorded_savings_from_the_live_and_rotated_files() {
     let home = temp_home("stats");
     fs::create_dir_all(home.join(".tapas")).expect("metrics directory");

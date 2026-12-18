@@ -72,7 +72,7 @@ pub const COMMANDS: &[Command] = &[
         mode: Mode::Stats,
         names: &["--stats"],
         usage: &["tapas --stats [--json]"],
-        description: "Show recorded output savings",
+        description: "Show recorded output savings and observed time window",
         show_in_options: true,
         completion: Completion::None,
     },
