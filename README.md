@@ -123,8 +123,10 @@ Use `failures` for nonzero exits or `changed` when filtering changed the
 output, including successful runs. Supported commands are `pytest`, `pytest -q`,
 `pytest -v` and `cargo test`. Tapas buffers output until exit. It skips live,
 lossless, plugin-processed, interrupted and incomplete runs. Capture is best
-effort. A busy or unavailable store or either stream exceeding 1 MiB skips
-recording silently to preserve command output and status.
+effort. When the store is busy, a writer retries the lock up to 24 times,
+requesting a 1 ms pause between attempts. Scheduling can make the wait longer.
+If the store remains busy, is unavailable or either stream exceeds 1 MiB,
+Tapas silently skips recording to preserve command output and status.
 
 `list` shows IDs, exit codes and stream sizes, newest first. `show` escapes
 control characters and previews up to 1 KiB per stream.
