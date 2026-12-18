@@ -21,6 +21,7 @@ from typing import Any, Iterable, Iterator
 from catalog_source import parse_catalog
 
 
+HISTORY_SOURCES = ("opencode", "codex", "claude")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DEFAULT_OPENCODE_DB = pathlib.Path.home() / ".local/share/opencode/opencode.db"
 DEFAULT_CODEX_ROOT = pathlib.Path.home() / ".codex/sessions"
@@ -994,6 +995,12 @@ def format_text(report: dict[str, Any]) -> str:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--source",
+        action="append",
+        choices=HISTORY_SOURCES,
+        help="Read only this session history. Repeat to combine sources. Default: all three.",
+    )
     parser.add_argument("--opencode-db", type=pathlib.Path, default=DEFAULT_OPENCODE_DB)
     parser.add_argument("--codex-root", type=pathlib.Path, default=DEFAULT_CODEX_ROOT)
     parser.add_argument("--claude-root", type=pathlib.Path, default=DEFAULT_CLAUDE_ROOT)
@@ -1022,16 +1029,22 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"could not read catalog: {exc}", file=sys.stderr)
         return 2
+    sources = args.source or HISTORY_SOURCES
     raw_rows = []
-    raw_rows.extend(collect_opencode(args.opencode_db))
-    raw_rows.extend(collect_jsonl(args.codex_root, "codex"))
-    raw_rows.extend(collect_jsonl(args.claude_root, "claude"))
+    if "opencode" in sources:
+        raw_rows.extend(collect_opencode(args.opencode_db))
+    if "codex" in sources:
+        raw_rows.extend(collect_jsonl(args.codex_root, "codex"))
+    if "claude" in sources:
+        raw_rows.extend(collect_jsonl(args.claude_root, "claude"))
     report = build_report(
         normalize_rows(raw_rows),
         catalog,
         args.minimum,
         load_compaction_metrics(args.compaction_metrics),
     )
+    for source in args.source or ():
+        report["sources"].setdefault(source, 0)
     if args.format == "json":
         print(json.dumps(report, indent=2, sort_keys=True))
     else:

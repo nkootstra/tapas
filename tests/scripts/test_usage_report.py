@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import pathlib
 import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
@@ -149,6 +152,39 @@ class UsageReportTests(unittest.TestCase):
                 usage_report.collect_jsonl(sessions, "codex"),
                 [("codex", "cargo test --locked")],
             )
+
+    def test_selected_sources_skip_unrequested_history_and_count_each_source_once(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            database = root / "opencode.db"
+            database.touch()
+            for source in ("claude", "codex"):
+                folder = root / source
+                folder.mkdir()
+                (folder / "call.jsonl").write_text(
+                    json.dumps({"type": "tool_use", "name": "Bash", "input": {"command": "git status"}}),
+                    encoding="utf-8",
+                )
+            args = [
+                "--format", "json",
+                "--opencode-db", str(database),
+                "--codex-root", str(root / "codex"),
+                "--claude-root", str(root / "claude"),
+                "--source", "codex", "--source", "codex",
+            ]
+            with patch.object(sqlite3, "connect", side_effect=AssertionError("opened excluded database")):
+                for extra, expected in [
+                    ([], {"codex": 1}),
+                    (["--source", "claude"], {"codex": 1, "claude": 1}),
+                ]:
+                    output = io.StringIO()
+                    with contextlib.redirect_stdout(output):
+                        self.assertEqual(usage_report.main(args + extra), 0)
+                    self.assertEqual(json.loads(output.getvalue())["sources"], expected)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(usage_report.main(args + ["--source", "opencode"]), 0)
+            self.assertEqual(json.loads(output.getvalue())["sources"], {"codex": 1, "opencode": 0})
 
     def test_jsonl_extraction_ignores_command_text_outside_known_tool_calls(self) -> None:
         records = [
