@@ -18,6 +18,11 @@ if tool.name == "uv":
                     ["pip", "list", "--format", "freeze"]):
         sys.exit(64)
     os.execv(os.environ["FIXTURE_UV"], ["uv", *args])
+if tool.name == "pytest" and "FIXTURE_PYTEST" in os.environ:
+    if args not in ([], ["-q"]):
+        sys.exit(64)
+    pytest = os.environ["FIXTURE_PYTEST"]
+    os.execv(pytest, [pytest, *args])
 if tool.name == "pytest" and args == ["-q"]:
     print("""F
 =================================== FAILURES ===================================

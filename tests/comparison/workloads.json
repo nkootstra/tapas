@@ -8,6 +8,11 @@
     {"id":"assertion","argv":["pytest","-q"],"exit":1,"stdout":["test_total","assert 41 == 42","test_sum.py:7","1 failed"],"forbidden":["1 passed","0 failed"]},
     {"id":"follow","argv":["docker","logs","--follow","worker"],"exit":0,"stdout":["worker ready","worker stopped"],"stderr":["warning: retry"],"forbidden":["worker failed"]}
   ],
+  "pytest_cases": [
+    {"id":"pytest-diff","pytest_source":"pytest_diff.py","argv":["pytest","-q"],"exit":1,"stdout":["test_total","'count': 41","'count': 42","test_sum.py:3","1 failed"],"forbidden":["all tests passed"]},
+    {"id":"pytest-mixed","pytest_source":"pytest_mixed.py","argv":["pytest"],"exit":0,"stdout":["test_warning","UserWarning: legacy option is deprecated","1 passed","1 skipped","1 warning"],"forbidden":["all tests passed"]},
+    {"id":"pytest-setup","pytest_source":"pytest_setup.py","argv":["pytest"],"exit":1,"stdout":["test_setup","fixture 'unavailable_fixture' not found","test_sum.py, line 1","1 error"],"forbidden":["all tests passed"]}
+  ],
   "uv_cases": [
     {"id":"uv-table","argv":["uv","pip","list"],"exit":0,"package_table":true},
     {"id":"uv-json","argv":["uv","pip","list","--format","json"],"exit":0,"exact":true,"stdout":["demo1","long-example-package-for-testing"]},

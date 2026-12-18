@@ -57,7 +57,8 @@ def evaluate(case, stdout, stderr, status, native):
     return errors
 
 
-def prepare(root, case, git, uv):
+def prepare(root, case, executables):
+    git = executables["git"]
     repo = root / "repo"
     repo.mkdir()
     env = dict(
@@ -105,7 +106,15 @@ def prepare(root, case, git, uv):
         if case["id"] == "rename":
             setup("mv", "old name.txt", "new name.txt")
     if case["argv"][0] == "uv":
-        prepare_uv(repo, env, uv)
+        prepare_uv(repo, env, executables["uv"])
+    if "pytest_source" in case:
+        shutil.copyfile(MANIFEST.with_name(case["pytest_source"]), repo / "test_sum.py")
+        (repo / "pytest.ini").write_text("[pytest]\n")
+        env.update(
+            FIXTURE_PYTEST=str(executables["pytest"]),
+            PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+            PYTHONNOUSERSITE="1",
+        )
     tool = root / case["argv"][0]
     tool.write_text(
         f"#!{sys.executable} -I\n" + MANIFEST.with_name("child.py").read_text()
@@ -158,10 +167,10 @@ def capture(argv, env, repo):
     )
 
 
-def run(case, binary, git, uv):
+def run(case, binary, executables):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        env, repo = prepare(root, case, git, uv)
+        env, repo = prepare(root, case, executables)
         prefix = [str(binary)] if binary else []
         streams, status, duration, first = capture(prefix + case["argv"], env, repo)
         trace = root / "calls"
@@ -185,10 +194,10 @@ def run(case, binary, git, uv):
         )
 
 
-def compare(case, tools, git, uv):
+def compare(case, tools, executables):
     results = {}
     for label, binary in tools.items():
-        streams, row, status = run(case, binary, git, uv)
+        streams, row, status = run(case, binary, executables)
         total = row["stdout_bytes"] + row["stderr_bytes"]
         if label == "native":
             native, baseline = streams, total
@@ -255,8 +264,8 @@ def main():
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--candidate", type=Path, help="additional trusted wrapper")
     parser.add_argument("--uv", type=Path, help="trusted uv executable for offline package cases")
+    parser.add_argument("--pytest", type=Path, help="trusted pytest executable for real test cases")
     args = parser.parse_args()
-    uv = args.uv.resolve(strict=True) if args.uv else None
     git = shutil.which("git")
     if not git:
         parser.error("Git is required")
@@ -264,10 +273,13 @@ def main():
     if args.candidate:
         tools["candidate"] = args.candidate.resolve(strict=True)
     manifest = json.loads(MANIFEST.read_text())
-    workloads = manifest["cases"]
-    if uv:
-        workloads += manifest["uv_cases"]
-    cases = {case["id"]: compare(case, tools, git, uv) for case in workloads}
+    executables = {"git": git}
+    workloads = manifest["cases"].copy()
+    for name, path in (("uv", args.uv), ("pytest", args.pytest)):
+        if path:
+            executables[name] = path.resolve(strict=True)
+            workloads.extend(manifest[f"{name}_cases"])
+    cases = {case["id"]: compare(case, tools, executables) for case in workloads}
     report = dict(
         version=manifest["version"],
         os=platform.system(),
@@ -279,8 +291,9 @@ def main():
         cases=cases,
         summary={k: summarize(cases, k) for k in tools if k != "native"},
     )
-    if uv:
-        report["sha256"]["uv"] = hashlib.sha256(uv.read_bytes()).hexdigest()
+    for name, path in executables.items():
+        if name != "git":
+            report["sha256"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
     if args.candidate:
         report["paired"] = paired(cases)
     print(json.dumps(report, indent=2))
