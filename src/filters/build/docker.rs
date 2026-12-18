@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 use super::find_subslice;
 
@@ -13,9 +13,8 @@ pub(super) fn route(command: &[u8], argv: &[&[u8]]) -> bool {
 }
 
 pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
-    let mut completed = BTreeSet::new();
+    let mut completed = HashSet::new();
     let mut image = None;
-    let mut recognized = false;
     for line in input.split(|byte| *byte == b'\n') {
         if !line.starts_with(b"#") {
             if !line.is_empty() {
@@ -31,15 +30,13 @@ pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
             || line.ends_with(b" DONE")
         {
             completed.insert(id);
-            recognized = true;
         }
         if let Some(marker) = find_subslice(line, b"naming to ") {
             let name = &line[marker + b"naming to ".len()..];
             image = Some(name.strip_suffix(b" done").unwrap_or(name));
-            recognized = true;
         }
     }
-    if !recognized || completed.is_empty() {
+    if completed.is_empty() {
         return None;
     }
     let mut output = format!("BuildKit: {} steps completed\n", completed.len()).into_bytes();
