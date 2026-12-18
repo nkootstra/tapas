@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.16.2](https://github.com/nkootstra/tapas/compare/v0.16.1...v0.16.2) - 2026-12-18
+
+### Patch changes
+
+- account for output growth in savings totals and command rankings ([#232](https://github.com/nkootstra/tapas/pull/232))
+
 ## [0.16.1](https://github.com/nkootstra/tapas/compare/v0.16.0...v0.16.1) - 2026-12-18
 
 ### Patch changes
