@@ -2,6 +2,24 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.22.0](https://github.com/nkootstra/tapas/compare/v0.21.0...v0.22.0) - 2026-12-18
+
+### Minor changes
+
+- summarize docker container stats snapshots and preserve live output ([#264](https://github.com/nkootstra/tapas/pull/264))
+- export savings by filter and calendar period in CSV ([#262](https://github.com/nkootstra/tapas/pull/262))
+- compact uv pip list tables and preserve editable paths ([#260](https://github.com/nkootstra/tapas/pull/260))
+- rank recorded filters by net bytes saved in --stats ([#258](https://github.com/nkootstra/tapas/pull/258))
+- rank unwrapped commands by frequency in discovery ([#257](https://github.com/nkootstra/tapas/pull/257))
+- show an optional terminal hint for saved test output ([#254](https://github.com/nkootstra/tapas/pull/254))
+- search saved test output with bounded excerpts ([#253](https://github.com/nkootstra/tapas/pull/253))
+
+### Patch changes
+
+- include plain uv pip list in discovery rankings ([#261](https://github.com/nkootstra/tapas/pull/261))
+- keep healthy test captures visible beside damaged records ([#256](https://github.com/nkootstra/tapas/pull/256))
+- give concurrent test captures time to finish writing ([#255](https://github.com/nkootstra/tapas/pull/255))
+
 ## [0.21.0](https://github.com/nkootstra/tapas/compare/v0.20.0...v0.21.0) - 2026-12-18
 
 ### Minor changes
