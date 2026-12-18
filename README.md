@@ -460,7 +460,7 @@ and appear separately as unknown runs, outside the ranking.
 Combine `--by-filter` with date bounds or an export format. JSON replaces
 `commands` with ranked `filters` using `net_bytes` and adds
 `unknown_filter_runs`. CSV includes all groups, even those with no savings,
-and labels unknowns `<unknown>`. Choose either filter or calendar grouping.
+and labels unknowns `<unknown>`.
 
 Add `--daily`, `--weekly` or `--monthly` to group dated runs by UTC day,
 Monday-starting week or calendar month. For example, `tapas --stats --weekly`
@@ -477,6 +477,14 @@ writes one row per observed month. The CSV includes signed net bytes and
 prints any exclusion counts to stderr. Empty selections yield only the header.
 Command names may be sensitive. Tapas prefixes formula-like names with an
 apostrophe for spreadsheet import. Choose either CSV or JSON.
+
+To compare filters over time, combine a calendar flag with `--by-filter`
+and `--csv`. For example, `tapas --stats --weekly --by-filter --csv`
+writes one row per observed week and filter, sorted by `start_utc` then
+`filter_name`. A filter that saves 60 bytes and adds 30 in the same week
+shows 30 net bytes for that week. The same filter adding 10 bytes the
+next week shows `-10` on a separate row. Text and JSON accept only one
+grouping at a time.
 
 Use either date or both. Each boundary includes the entire UTC day. Dates
 use `YYYY-MM-DD` from 1970 through 9999. A date filter excludes undated runs

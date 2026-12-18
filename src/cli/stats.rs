@@ -59,9 +59,7 @@ impl Options {
         let mut args = args.iter();
         while let Some(flag) = args.next() {
             let slot = match flag.as_encoded_bytes() {
-                value @ (b"--daily" | b"--weekly" | b"--monthly")
-                    if opts.period.is_none() && !opts.by_filter =>
-                {
+                value @ (b"--daily" | b"--weekly" | b"--monthly") if opts.period.is_none() => {
                     opts.period = Some(match value {
                         b"--daily" => Period::Day,
                         b"--weekly" => Period::Week,
@@ -69,7 +67,7 @@ impl Options {
                     });
                     continue;
                 }
-                b"--by-filter" if opts.period.is_none() && !opts.by_filter => {
+                b"--by-filter" if !opts.by_filter => {
                     opts.by_filter = true;
                     continue;
                 }
@@ -92,6 +90,11 @@ impl Options {
         }
         if matches!((opts.since, opts.until), (Some(a), Some(b)) if a > b) {
             return Err(b"--since must not be after --until");
+        }
+        if opts.by_filter && opts.period.is_some() && opts.format != Format::Csv {
+            return Err(
+                b"invalid --stats option: combining --by-filter and periods requires --csv",
+            );
         }
         Ok(opts)
     }
@@ -188,6 +191,21 @@ impl Report {
             self.skipped_lines += 1;
             return;
         };
+        let name = if self.options.by_filter {
+            // Recorded identifiers include stream:logs and test-tools. Keep
+            // malformed labels and terminal controls out of the ranking.
+            value
+                .get(b"filter_name")
+                .and_then(Value::as_str)
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+                })
+                .unwrap_or(UNKNOWN)
+        } else {
+            command
+        };
         let changed = flag(&value, b"changed");
         // Zero signals an unavailable clock. Limit dates to four-digit years.
         if let Some(ts @ 1..=253_402_300_799) = number(&value, b"ts")
@@ -206,10 +224,20 @@ impl Report {
             *last = (*last).max(ts);
             self.dated_runs += 1;
             if let Some(period) = self.options.period {
+                let mut key = period.start(ts);
+                if self.options.by_filter {
+                    // Only CSV combines these dimensions. UTC dates never contain
+                    // a space, so the first space separates the two fields.
+                    key.push(' ');
+                    key.push_str(name);
+                }
                 self.periods
-                    .entry(period.start(ts))
+                    .entry(key)
                     .or_default()
                     .record(raw, displayed, changed);
+                if self.options.format == Format::Csv {
+                    return;
+                }
             }
         } else if self.options.requires_date() {
             self.excluded_undated += 1;
@@ -233,21 +261,6 @@ impl Report {
         totals.displayed_bytes += displayed;
         totals.saved_bytes += saved;
 
-        let name = if self.options.by_filter {
-            // Recorded identifiers include stream:logs and test-tools. Keep
-            // malformed labels and terminal controls out of the ranking.
-            value
-                .get(b"filter_name")
-                .and_then(Value::as_str)
-                .filter(|s| {
-                    !s.is_empty()
-                        && s.bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
-                })
-                .unwrap_or(UNKNOWN)
-        } else {
-            command
-        };
         self.groups
             .entry(name.to_owned())
             .or_default()
@@ -341,7 +354,11 @@ pub(super) fn run(
 
 fn write_csv(report: &Report, out: &mut dyn Write) -> io::Result<()> {
     let (label, rows) = if report.options.period.is_some() {
-        ("start_utc", &report.periods)
+        if report.options.by_filter {
+            ("start_utc,filter_name", &report.periods)
+        } else {
+            ("start_utc", &report.periods)
+        }
     } else {
         (
             if report.options.by_filter {
@@ -354,6 +371,13 @@ fn write_csv(report: &Report, out: &mut dyn Write) -> io::Result<()> {
     };
     write!(out, "{label},runs,raw_bytes,displayed_bytes,net_bytes\r\n")?;
     for (name, row) in rows {
+        let name = if report.options.by_filter && report.options.period.is_some() {
+            let (start, filter) = name.split_once(' ').unwrap();
+            write!(out, "\"{start}\",")?;
+            filter
+        } else {
+            name.as_str()
+        };
         // CSV quoting alone does not prevent spreadsheet formula evaluation.
         let guard = if name.trim_start().starts_with(['=', '+', '-', '@'])
             || name.starts_with(['\t', '\r', '\n'])
