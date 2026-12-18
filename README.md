@@ -336,6 +336,13 @@ rankings. Both report formats show how many runs were excluded.
 Empty periods are omitted. The JSON `periods` array reports raw and displayed
 bytes and their signed difference (`net_bytes`). Negative values mean growth.
 
+Export all commands with `tapas --stats --csv`, or add a grouping flag to
+export periods instead. For example, `tapas --stats --monthly --csv > months.csv`
+writes one row per observed month. The CSV includes signed net bytes and
+prints any exclusion counts to stderr. Empty selections yield only the header.
+Command names may be sensitive. Tapas prefixes formula-like names with an
+apostrophe for spreadsheet import. Choose either CSV or JSON.
+
 Use either date or both. Each boundary includes the entire UTC day. Dates
 use `YYYY-MM-DD` from 1970 through 9999. A date filter excludes undated runs
 and reports their count (`excluded_undated` in JSON). Unreadable lines are
