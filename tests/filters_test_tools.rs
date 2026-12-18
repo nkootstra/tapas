@@ -266,17 +266,16 @@ fn pytest_keeps_failure_locations_after_blank_lines() {
         "configfile: pyproject.toml\n",
         "plugins: anyio-4.2.0, cov-4.1.0\n",
         "collected 8 items\n",
-        "FAILURES\n",
-        "_______________________________ test_login_flow ________________________________\n",
+        "test_login_flow\n",
         ">       assert resp.status_code == 200\n",
         "E       assert 401 == 200\n",
         "E        +  where 401 = <Response [401]>.status_code\n",
         "tests/test_api.py:24: AssertionError\n",
+        "test_rate_limit\n",
         ">       assert limiter.is_throttled()\n",
         "E       assert False\n",
         "E        +  where False = <bound method Limiter.is_throttled of <RateLimiter>>()\n",
         "tests/test_api.py:48: AssertionError\n",
-        "short test summary info\n",
         "FAILED tests/test_api.py::test_login_flow - assert 401 == 200\n",
         "FAILED tests/test_api.py::test_rate_limit - assert False\n",
         "2 failed, 6 passed in 0.43s\n",
@@ -1001,5 +1000,20 @@ fn go_test_keeps_data_race_reports() {
             "testing.go:1490: race detected during execution of test\n",
             "FAIL\texample.com/shop\t0.021s\n",
         )
+    );
+}
+
+#[test]
+fn pytest_keeps_source_locations_for_successive_setup_errors() {
+    let input = b"==== test session starts ====\n==== ERRORS ====\n___ ERROR at setup of test_one ___\nfile test_a.py, line 1\nE   fixture 'db' not found\n\n___ ERROR at setup of test_two ___\nfile test_a.py, line 4\nE   fixture 'db' not found\n";
+    let output = test_tools::apply_matched(input).unwrap();
+    let text = String::from_utf8(output.bytes).unwrap();
+    assert!(
+        text.contains("ERROR at setup of test_one\nfile test_a.py, line 1\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("ERROR at setup of test_two\nfile test_a.py, line 4\n"),
+        "{text}"
     );
 }
