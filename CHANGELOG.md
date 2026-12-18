@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.20.0](https://github.com/nkootstra/tapas/compare/v0.19.0...v0.20.0) - 2026-12-18
+
+### Minor changes
+
+- select session histories in the usage report ([#244](https://github.com/nkootstra/tapas/pull/244))
+
 ## [0.19.0](https://github.com/nkootstra/tapas/compare/v0.18.0...v0.19.0) - 2026-12-18
 
 ### Minor changes
