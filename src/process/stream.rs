@@ -581,6 +581,18 @@ mod tests {
     }
 
     #[test]
+    fn jest_preserves_late_diagnostics_before_a_mid_line_screen_clear() {
+        let mut side = StreamSide::new(StreamKind::Jest);
+        let mut output = Vec::new();
+        let before = b"PASS app.test.ts\nTest Suites: 1 passed, 1 total\nTests: 1 passed, 1 total\nlate failure: worker exited 17\x1b[";
+        let after = b"2J\x1b[HPASS retry.test.ts\nTest Suites: 1 passed, 1 total\nTests: 1 passed, 1 total\n";
+        side.feed(before, &mut output).unwrap();
+        side.feed(after, &mut output).unwrap();
+        side.finish(&mut output).unwrap();
+        assert_eq!(output, [before.as_slice(), after].concat());
+    }
+
+    #[test]
     fn jest_frames_and_gh_jobs_only_emit_transitions() {
         let frame = concat!(
             "FAIL src/app.test.ts\n",
