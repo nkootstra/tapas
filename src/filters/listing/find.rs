@@ -82,10 +82,19 @@ fn render_find(
     noun: &[u8],
     long_listing: bool,
 ) -> Vec<u8> {
-    entries.sort_by(|left, right| {
+    entries.sort_unstable_by(|left, right| {
         left.parent()
             .cmp(right.parent())
             .then_with(|| left.path.cmp(right.path))
+            .then_with(|| {
+                // In long listings, equal paths can have different directory
+                // markers. Both slices borrow the same input, in source order.
+                if long_listing {
+                    left.path.as_ptr().cmp(&right.path.as_ptr())
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
     });
 
     let mut output = Vec::with_capacity(capacity);

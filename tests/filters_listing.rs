@@ -794,3 +794,26 @@ fn find_plain_distinguishes_current_directory_from_root() {
         b"./ (3 entries: a, b, c)\n/ (3 entries: a, b, c)\n",
     );
 }
+
+#[test]
+fn find_ls_keeps_directory_markers_in_input_order_for_equal_paths() {
+    let mut input = String::new();
+    for index in 0..64 {
+        let path = if index % 2 == 0 { "./src/z" } else { "./src/a" };
+        let mode = if matches!(index, 1 | 5 | 62) {
+            "drwxr-xr-x"
+        } else {
+            "-rw-r--r--"
+        };
+        input.push_str(&format!(
+            "{index} 0 {mode} 1 user staff 1 Apr 23 12:34 {path}\n"
+        ));
+    }
+    assert_eq!(
+        listing::apply_matched(input.as_bytes()).unwrap(),
+        FilterOutput::new(
+            b"./src/ (64 entries: a/, a, a/; 60 omitted; last: z/; --raw for all)\n".to_vec(),
+            EvidenceClass::PotentiallyLossy,
+        )
+    );
+}
