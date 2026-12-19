@@ -1025,6 +1025,41 @@ fn query_machine_and_exact_output_contracts_bypass_filtering() {
 }
 
 #[test]
+fn ripgrep_machine_flags_in_short_bundles_bypass_filtering() {
+    for flags in ["-il", "-ic", "-l0", "-i0", "-io", "-irtext"] {
+        let argv = ["rg", "-n", flags, "event", "logs"].map(OsString::from);
+        assert_eq!(
+            classify(&argv).passthrough_reason,
+            Some(PassthroughReason::MachineOutput),
+            "{flags}"
+        );
+    }
+
+    // The separator consumes -- as its value, so -il is still an option.
+    let argv = ["rg", "--context-separator", "--", "-il", "event"].map(OsString::from);
+    assert_eq!(
+        classify(&argv).passthrough_reason,
+        Some(PassthroughReason::MachineOutput)
+    );
+
+    for args in [
+        &["-in", "event"][..],
+        &["-iecolor"],
+        &["-g*.log", "event"],
+        &["-e", "-il"],
+        &["--regexp", "-ic"],
+        &["--", "-ic"],
+    ] {
+        let argv: Vec<_> = ["rg", "-n"]
+            .iter()
+            .chain(args)
+            .map(OsString::from)
+            .collect();
+        assert_eq!(classify(&argv).passthrough_reason, None, "{args:?}");
+    }
+}
+
+#[test]
 fn invocation_policy_is_byte_safe_and_stops_option_scans_at_the_terminator() {
     let invalid = OsString::from_vec(vec![b'-', b'-', 0xff]);
 

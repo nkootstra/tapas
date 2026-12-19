@@ -170,36 +170,76 @@ pub(crate) fn requests_query(argv: &[&[u8]]) -> bool {
         || command == b"dotnet" && arguments.iter().any(|argument| is_dotnet_query(argument))
 }
 
+fn rg_machine_output(arguments: &[&[u8]]) -> bool {
+    const OUTPUT_FLAGS: &[&[u8]] = &[
+        b"--json",
+        b"--vimgrep",
+        b"--count",
+        b"--count-matches",
+        b"--files-with-matches",
+        b"--files-without-match",
+        b"--files",
+        b"--type-list",
+        b"--null",
+        b"--null-data",
+        b"--only-matching",
+        b"--passthru",
+        b"--stats",
+    ];
+
+    // These options can consume a flag-shaped value, including a literal --.
+    const VALUE_FLAGS: &[&[u8]] = &[
+        b"--regexp",
+        b"--glob",
+        b"--glob-not",
+        b"--file",
+        b"--iglob",
+        b"--context-separator",
+        b"--field-context-separator",
+        b"--field-match-separator",
+        b"--path-separator",
+        b"--pre-glob",
+        b"--ignore-file",
+    ];
+
+    let mut args = arguments.iter().copied();
+    while let Some(arg) = args.next() {
+        match arg {
+            b"--" => break,
+            [b'-', b'-', ..] => {
+                if VALUE_FLAGS.contains(&arg) {
+                    args.next();
+                } else if long_option(arg, b"--replace") || OUTPUT_FLAGS.contains(&arg) {
+                    return true;
+                }
+            }
+            [b'-', flags @ ..] => {
+                for (index, flag) in flags.iter().enumerate() {
+                    if b"cl0or".contains(flag) {
+                        return true;
+                    }
+                    // A value ends the bundle. In -iecolor, color is the pattern.
+                    if b"efEmjgGdtTABCM".contains(flag) {
+                        if index + 1 == flags.len() {
+                            args.next();
+                        }
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 pub(crate) fn requests_machine_output(argv: &[&[u8]]) -> bool {
     let Some(command) = command(argv) else {
         return false;
     };
     let arguments = options(argv);
     match command {
-        b"rg" => {
-            has_any(
-                arguments,
-                &[
-                    b"--json",
-                    b"--vimgrep",
-                    b"-c",
-                    b"--count",
-                    b"--count-matches",
-                    b"-l",
-                    b"--files-with-matches",
-                    b"--files-without-match",
-                    b"--files",
-                    b"--type-list",
-                    b"-0",
-                    b"--null",
-                    b"--null-data",
-                    b"-o",
-                    b"--only-matching",
-                    b"--passthru",
-                    b"--stats",
-                ],
-            ) || has_option(arguments, b"--replace", b"-r", true)
-        }
+        b"rg" => rg_machine_output(&argv[1..]),
         b"kubectl" => {
             has_option(arguments, b"--output", b"-o", true)
                 || has_option(arguments, b"--template", b"", false)
