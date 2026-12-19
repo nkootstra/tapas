@@ -26,12 +26,12 @@ pub(super) fn apply_pytest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-pub(super) fn compact_session(stdout: &[u8], exit_code: i32) -> Option<Vec<u8>> {
+pub(super) fn compact_session(stdout: &[u8], exit_code: i32, has_stderr: bool) -> Option<Vec<u8>> {
     if exit_code != 0 {
         return None;
     }
     if !stdout.starts_with(b"\x1b[") {
-        return compact_mixed_report(stdout);
+        return compact_report(stdout, stdout, has_stderr);
     }
 
     // Only strip pytest's color and emphasis codes. A general escape parser
@@ -42,12 +42,12 @@ pub(super) fn compact_session(stdout: &[u8], exit_code: i32) -> Option<Vec<u8>> 
             return None;
         }
     }
-    compact_mixed_report(&strip_ansi(stdout))
+    compact_report(&strip_ansi(stdout), stdout, has_stderr)
 }
 
 // Warnings may contain "ERROR" or even examples of progress output.
 // Keep the detail sections out of the traceback and progress scanners.
-pub(super) fn compact_mixed_report(stdout: &[u8]) -> Option<Vec<u8>> {
+fn compact_report(stdout: &[u8], original: &[u8], has_stderr: bool) -> Option<Vec<u8>> {
     let mut lines = stdout.strip_suffix(b"\n")?.split(|b| *b == b'\n');
     if framed_title(lines.next()?, b"====")? != b"test session starts"
         || !lines.clone().next()?.starts_with(b"platform ")
@@ -56,8 +56,9 @@ pub(super) fn compact_mixed_report(stdout: &[u8]) -> Option<Vec<u8>> {
     }
     let summary = framed_title(lines.next_back()?, b"====")?;
     let digits = summary.iter().take_while(|b| b.is_ascii_digit()).count();
+    let clean = has_pytest_success(summary);
     if digits == 0
-        || !summary[digits..].starts_with(b" passed, ")
+        || !(clean || summary[digits..].starts_with(b" passed, "))
         || find_subslice(summary, b" in ").is_none()
         || contains_any(summary, &[b" failed", b" error"])
     {
@@ -67,13 +68,23 @@ pub(super) fn compact_mixed_report(stdout: &[u8]) -> Option<Vec<u8>> {
     let mut output = Vec::with_capacity(stdout.len());
     let mut collected = false;
     let mut in_details = false;
+    let mut removed = 0usize;
+    let mut trailing = false;
     for line in lines {
         let title = framed_title(line, b"====");
         in_details |= title.is_some();
-        if !in_details {
-            collected |= collection_line(line);
-            if collected && passing_progress(line) {
-                continue;
+        if !in_details && !collected && collection_line(line) {
+            collected = true;
+        } else if collected && !line.is_empty() {
+            if in_details {
+                trailing = true;
+            } else {
+                // Session-finish hooks can print examples of passing rows.
+                in_details = line.ends_with(b"[100%]");
+                if passing_progress(line) {
+                    removed += 1;
+                    continue;
+                }
             }
         }
         if title == Some(b"warnings summary") {
@@ -81,6 +92,19 @@ pub(super) fn compact_mixed_report(stdout: &[u8]) -> Option<Vec<u8>> {
         } else {
             append_line(&mut output, line);
         }
+    }
+    // Keep the short summary for ordinary clean runs, including split rows.
+    if clean && (removed == 0 || (!has_stderr && !trailing)) {
+        return None;
+    }
+    // A plugin can also print a progress example during the run.
+    if removed > 0
+        && std::str::from_utf8(&summary[..digits])
+            .ok()?
+            .parse::<usize>()
+            != Ok(removed)
+    {
+        return Some(original.to_vec());
     }
     append_line(&mut output, summary);
     Some(output)

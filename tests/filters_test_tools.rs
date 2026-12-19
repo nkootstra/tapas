@@ -1158,3 +1158,85 @@ fn pytest_preserves_duration_reports_even_when_configured_outside_argv() {
         assert_eq!(output.stdout, report.as_bytes());
     }
 }
+
+#[test]
+fn pytest_keeps_plugin_output_after_verbose_progress_ends() {
+    let plugin = "CI diagnostic: upload incomplete\nci.py::sentinel PASSED [100%]\n";
+    for (last, counts) in [
+        ("test_a.py::test_two PASSED", "2 passed"),
+        (
+            "test_a.py::test_two SKIPPED (offline)",
+            "1 passed, 1 skipped",
+        ),
+    ] {
+        let report = format!(
+            "===== test session starts =====\nplatform linux\ncollected 2 items\n\n\
+             test_a.py::test_one PASSED [ 50%]\n{last} [100%]\n{plugin}\n\
+             ===== {counts} in 0.01s =====\n"
+        );
+        for stderr in [b"".as_slice(), b"plugin stderr\n"] {
+            let output = test_tools::dispatch_streams_argv(
+                &[b"pytest", b"-v"],
+                report.as_bytes(),
+                stderr,
+                0,
+                false,
+            )
+            .unwrap();
+            let text = String::from_utf8(output.stdout).unwrap();
+            assert!(text.contains(plugin), "{text}");
+            assert!(
+                text.contains(counts) && !text.contains("test_one"),
+                "{text}"
+            );
+            assert_eq!(output.stderr, stderr);
+        }
+    }
+}
+
+#[test]
+fn pytest_preserves_ambiguous_progress_when_more_rows_pass_than_reported() {
+    let report = b"===== test session starts =====\nplatform linux\ncollected 1 item\n\n\
+        ci.py::example PASSED [ 50%]\ntest_a.py::test_one PASSED [100%]\n\
+        ===== 1 passed in 0.01s =====\n";
+    let output =
+        test_tools::dispatch_streams_argv(&[b"pytest", b"-v"], report, b"CI notice", 0, false)
+            .unwrap();
+    assert_eq!(output.stdout, report);
+}
+
+#[test]
+fn pytest_trims_clean_verbose_passes_with_plugin_stderr() {
+    let report = b"===== test session starts =====\nplatform linux\ncollected 1 item\n\n\
+        test_a.py::test_one PASSED [100%]\n\n===== 1 passed in 0.01s =====\n";
+    let stderr = b"ERROR uploading CI artifacts";
+    let output =
+        test_tools::dispatch_streams_argv(&[b"pytest", b"-v"], report, stderr, 0, false).unwrap();
+    assert_eq!(
+        output.stdout,
+        b"platform linux\ncollected 1 item\n\n\n1 passed in 0.01s\n"
+    );
+    assert_eq!(output.stderr, stderr);
+}
+
+#[test]
+fn pytest_keeps_short_clean_summary_for_partial_verbose_progress() {
+    for first in [
+        "test_a.py::test_one PASSED [ 50%]",
+        "test_a.py::test_one hello\nPASSED [ 50%]",
+    ] {
+        let report = format!(
+            "===== test session starts =====\nplatform linux\ncollected 2 items\n\n\
+             {first}\ntest_a.py::test_two PASSED [100%]\n\n===== 2 passed in 0.01s =====\n"
+        );
+        let output = test_tools::dispatch_streams_argv(
+            &[b"pytest", b"-v"],
+            report.as_bytes(),
+            b"",
+            0,
+            false,
+        )
+        .unwrap();
+        assert_eq!(output.stdout, b"all tests passed\n");
+    }
+}
