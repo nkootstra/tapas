@@ -40,6 +40,13 @@ impl LogState {
             self.raw_passthrough = true;
             return Ok(());
         }
+        // A redraw depends on column positions, padding and escape codes.
+        // Preserve the whole record, including the original service prefix.
+        if self.compose && line.strip_suffix(b"\r").unwrap_or(line).contains(&b'\r') {
+            self.flush(writer)?;
+            writer.write_all(line)?;
+            return writer.write_all(b"\n");
+        }
         if self.compose && !classified.contains(&b'|') {
             self.flush(writer)?;
             writer.write_all(classified)?;
