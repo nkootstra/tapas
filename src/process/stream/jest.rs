@@ -11,6 +11,10 @@ impl JestState {
             return append_written_line(writer, raw);
         }
         let line = if let Some(index) = clear_frame_index(raw) {
+            // A redraw can follow an unterminated diagnostic in the same read.
+            if !strip_ansi(&raw[..index]).trim_ascii().is_empty() {
+                return self.pass_through(raw, writer);
+            }
             self.flush(writer)?;
             if self.raw_passthrough {
                 return append_written_line(writer, raw);
@@ -20,15 +24,19 @@ impl JestState {
             raw
         };
         if self.frame.len().saturating_add(line.len() + 1) > MAX_FRAME_BYTES {
-            writer.write_all(&self.frame)?;
-            append_written_line(writer, line)?;
-            self.frame.clear();
-            self.last_emitted.clear();
-            self.raw_passthrough = true;
-            return Ok(());
+            return self.pass_through(raw, writer);
         }
         self.frame.extend_from_slice(line);
         self.frame.push(b'\n');
+        Ok(())
+    }
+
+    fn pass_through(&mut self, raw: &[u8], writer: &mut dyn Write) -> io::Result<()> {
+        writer.write_all(&self.frame)?;
+        append_written_line(writer, raw)?;
+        self.frame.clear();
+        self.last_emitted.clear();
+        self.raw_passthrough = true;
         Ok(())
     }
 
@@ -55,5 +63,5 @@ impl JestState {
     }
 }
 use super::line::{append_written_line, clear_frame_index};
-use super::{MAX_FRAME_BYTES, test_tools};
+use super::{MAX_FRAME_BYTES, strip_ansi, test_tools};
 use std::io::{self, Write};
