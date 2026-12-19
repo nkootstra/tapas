@@ -248,7 +248,7 @@ fn locked_store_skips_capture_then_cleans_interrupted_write_on_next_access() {
 }
 
 #[test]
-fn filtered_history_matches_either_stream_without_exposing_log_text() {
+fn filtered_history_lists_metadata_and_searches_only_the_newest_match() {
     let home = Home::new();
     let capture = |out: &str, err: &str| {
         fs::write(home.0.join("out"), out).unwrap();
@@ -264,6 +264,21 @@ fn filtered_history_matches_either_stream_without_exposing_log_text() {
     let matches = home.run(&["list", "--contains", "job.7"]);
     assert!(matches.status.success());
     assert_eq!(matches.stdout, expected);
+
+    let listing = String::from_utf8(expected).unwrap();
+    let id = listing.split_whitespace().next().unwrap();
+    let direct = home.run(&["search", id, "job.7"]);
+    assert!(direct.status.success());
+    let latest = home.run(&["search", "--latest-match", "job.7"]);
+    assert!(latest.status.success());
+    assert_eq!(
+        latest.stdout,
+        [format!("capture={id}\n").as_bytes(), &direct.stdout].concat()
+    );
+    assert_eq!(
+        home.run(&["search", "--latest-match", "absent"]).stdout,
+        b"no matching lines\n"
+    );
     assert_eq!(fs::read(home.0.join("count")).unwrap(), b"run\nrun\nrun\n");
 }
 
@@ -389,6 +404,12 @@ fn damaged_records_are_identifiable_without_hiding_healthy_captures_or_exposing_
         let text = String::from_utf8(list.stdout).unwrap();
         assert!(text.contains(&format!("{healthy} exit=1")));
         assert!(text.contains(&format!("{id} error={problem}")));
+        let lookup = home.run(&["search", "--latest-match", "absent"]);
+        assert!(!lookup.status.success() && lookup.stdout.is_empty());
+        assert_eq!(
+            lookup.stderr,
+            format!("tapas-recall: {problem} capture {id}\n").as_bytes()
+        );
         assert!(home.run(&["delete", id]).status.success());
     }
 }
