@@ -121,7 +121,8 @@ fn is_compose_line(line: &[u8]) -> bool {
             .any(|byte| !byte.is_ascii_whitespace());
     }
     let line = line.trim_ascii_start();
-    line.starts_with(b"[+]")
+    line.starts_with(b"Attaching to ")
+        || line.starts_with(b"[+]")
         || line.starts_with(b"#")
         || [b"Container ".as_slice(), b"Network ", b"Volume "]
             .iter()

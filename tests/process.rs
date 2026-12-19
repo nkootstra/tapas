@@ -724,7 +724,7 @@ fn recognized_non_tty_streaming_compacts_by_default_with_a_legacy_opt_out() {
 fn compose_up_streams_state_and_deduplicates_prefixed_logs_per_side() {
     let command = FakeCommand::new(
         "docker",
-        b"#!/bin/sh\nprintf '[+] Running 1/1\n Container demo-api-1 Started\napi-1 | 2026-08-01 10:00:00 INFO ready\napi-1 | 2026-08-01 10:00:01 INFO ready\n'\nprintf '\\033[31mcustom compose extension\\033[0m  \napi-1 | stderr detail\n' >&2\nexit 23\n",
+        b"#!/bin/sh\nprintf 'Attaching to api-1\napi-1 | 2026-08-01 10:00:00 INFO ready\napi-1 | 2026-08-01 10:00:01 INFO ready\n'\nprintf '[+] Running 1/1\n Container demo-api-1 Started\n\\033[31mcustom compose extension\\033[0m  \napi-1 | stderr detail\n' >&2\nexit 23\n",
     );
     let program = command.path().to_str().expect("UTF-8 fake command path");
     let output = tapas(&[program, "compose", "up"], b"", &[]);
@@ -732,11 +732,11 @@ fn compose_up_streams_state_and_deduplicates_prefixed_logs_per_side() {
     assert_eq!(output.status.code(), Some(23));
     assert_eq!(
         output.stdout,
-        "[+] Running 1/1\n Container demo-api-1 Started\napi-1| INFO ready ×2\n".as_bytes()
+        "Attaching to api-1\napi-1| INFO ready ×2\n".as_bytes()
     );
     assert_eq!(
         output.stderr,
-        b"\x1b[31mcustom compose extension\x1b[0m  \napi-1 | stderr detail\n"
+        b"[+] Running 1/1\n Container demo-api-1 Started\n\x1b[31mcustom compose extension\x1b[0m  \napi-1 | stderr detail\n"
     );
 }
 
