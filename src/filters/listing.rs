@@ -164,6 +164,9 @@ pub(crate) fn dispatch_streams_decision(
             )));
         }
         if matches_rg_pattern(stdout) {
+            if !rg::numbered_matches(argv) {
+                return Ok(StreamFilterDecision::Passthrough);
+            }
             return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
                 apply_rg_pattern(stdout),
                 stderr.to_vec(),

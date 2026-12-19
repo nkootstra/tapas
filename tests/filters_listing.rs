@@ -288,6 +288,24 @@ fn du_pipe_filter_matches_the_pinned_oracle() {
 }
 
 #[test]
+fn rg_keeps_match_text_that_looks_like_a_numbered_path() {
+    let matches = b"ERROR:1:event-n--\nERROR:2:event-n--\n";
+    for argv in [
+        &[b"rg".as_slice(), b"event", b"job.log"][..],
+        &[b"rg", b"-iI", b"event"],
+        &[b"rg", b"-n", b"--no-line-number", b"event", b"job.log"],
+        &[b"rg", b"-nN", b"event", b"job.log"],
+        &[b"rg", b"-e", b"-n", b"job.log"],
+        &[b"rg", b"--", b"-n", b"job.log"],
+        &[b"rg", b"-n", b"-e", b"--", b"-N", b"job.log"],
+    ] {
+        let output = listing::dispatch_streams_argv(argv, matches, b"", 0, false).unwrap();
+        assert_eq!(output.stdout, matches, "{argv:?}");
+        assert_eq!(output.evidence, EvidenceClass::ByteExact);
+    }
+}
+
+#[test]
 fn rg_pattern_dispatch_elides_only_repeated_paths_losslessly() {
     let stdout = concat!(
         "src/main.rs:7:needle one\n",
@@ -308,7 +326,7 @@ fn rg_pattern_dispatch_elides_only_repeated_paths_losslessly() {
 
     assert_eq!(
         listing::dispatch_streams_argv(
-            &[b"rg", b"needle"],
+            &[b"rg", b"-n", b"needle"],
             stdout.as_bytes(),
             b"warning \xff\n",
             0,
