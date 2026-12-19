@@ -2,6 +2,18 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.25.0](https://github.com/nkootstra/tapas/compare/v0.24.3...v0.25.0) - 2026-12-19
+
+### Minor changes
+
+- filter saved test runs by literal output ([#297](https://github.com/nkootstra/tapas/pull/297))
+- support pytest --color=no in opt-in test capture ([#295](https://github.com/nkootstra/tapas/pull/295))
+
+### Patch changes
+
+- reserve the child ID until signal forwarding ends ([#296](https://github.com/nkootstra/tapas/pull/296))
+- forward termination signals while output is blocked ([#294](https://github.com/nkootstra/tapas/pull/294))
+
 ## [0.24.3](https://github.com/nkootstra/tapas/compare/v0.24.2...v0.24.3) - 2026-12-19
 
 ### Patch changes

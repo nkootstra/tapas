@@ -75,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "tapas"
-version = "0.24.3"
+version = "0.25.0"
 dependencies = [
  "libc",
  "sha2",
