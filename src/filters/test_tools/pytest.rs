@@ -45,8 +45,8 @@ pub(super) fn compact_session(stdout: &[u8], stderr: &[u8], exit_code: i32) -> O
     compact_mixed_report(&strip_ansi(stdout))
 }
 
-// A warning may itself contain "ERROR". Keep the report body intact instead
-// of passing those lines through the traceback scanner.
+// Warnings may contain "ERROR" or even examples of progress output.
+// Keep the detail sections out of the traceback and progress scanners.
 pub(super) fn compact_mixed_report(stdout: &[u8]) -> Option<Vec<u8>> {
     let mut lines = stdout.strip_suffix(b"\n")?.split(|b| *b == b'\n');
     if framed_title(lines.next()?, b"====")? != b"test session starts"
@@ -65,8 +65,18 @@ pub(super) fn compact_mixed_report(stdout: &[u8]) -> Option<Vec<u8>> {
     }
 
     let mut output = Vec::with_capacity(stdout.len());
+    let mut collected = false;
+    let mut in_details = false;
     for line in lines {
-        if framed_title(line, b"====") == Some(b"warnings summary") {
+        let title = framed_title(line, b"====");
+        in_details |= title.is_some();
+        if !in_details {
+            collected |= collection_line(line);
+            if collected && passing_progress(line) {
+                continue;
+            }
+        }
+        if title == Some(b"warnings summary") {
             append_line(&mut output, b"warnings summary");
         } else {
             append_line(&mut output, line);
@@ -109,6 +119,10 @@ fn has_pytest_success(input: &[u8]) -> bool {
         && duration.iter().all(|b| b.is_ascii_digit() || *b == b'.')
 }
 
+fn collection_line(line: &[u8]) -> bool {
+    line.starts_with(b"collecting ... collected ") || line.starts_with(b"collected ")
+}
+
 // Verbose progress rows can follow a failure without a separating blank
 // line. Only discard a complete passing row within the test run.
 fn passing_progress(line: &[u8]) -> bool {
@@ -138,7 +152,7 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
             in_error_context = false;
             continue;
         }
-        if line.starts_with(b"collecting ... collected ") || line.starts_with(b"collected ") {
+        if collection_line(line) {
             running = true;
         } else if line.starts_with(b"====") || line.starts_with(b"___") {
             running = false;
