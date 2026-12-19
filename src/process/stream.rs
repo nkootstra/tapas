@@ -459,6 +459,28 @@ mod tests {
     }
 
     #[test]
+    fn compose_redraws_are_not_collapsed_as_repeated_log_messages() {
+        let mut side = StreamSide::new(StreamKind::Logs {
+            compose: true,
+            docker: true,
+            preserve_metadata: false,
+        });
+        let mut output = Vec::new();
+        side.feed(b"api  | ready\napi  | 20%\r", &mut output)
+            .unwrap();
+        side.feed(
+            b"done  \napi  | 20%\rdone  \napi  | ok\r\napi  | ok\r\n",
+            &mut output,
+        )
+        .unwrap();
+        side.finish(&mut output).unwrap();
+        assert_eq!(
+            output,
+            "api| ready\napi  | 20%\rdone  \napi  | 20%\rdone  \napi| ok ×2\n".as_bytes()
+        );
+    }
+
+    #[test]
     fn log_lines_are_assembled_bounded_and_deduplicated() {
         let mut side = StreamSide::new(StreamKind::Logs {
             compose: false,
