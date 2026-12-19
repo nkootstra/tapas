@@ -155,8 +155,14 @@ stdout and stderr separately using the same literal rules as `search`.
 It prints matching metadata and flags damaged records it could not check.
 Use the returned ID with `search` to see matching lines.
 
-`show` escapes
-control characters and previews up to 1 KiB per stream.
+To see the newest matching run in one step, use
+`tapas-recall search --latest-match 'test_worker'`. This searches the entire
+local history across projects, newest first. It prints the first matching
+capture ID and bounded excerpts from that run only. If it encounters a damaged
+record before a match, it stops with an error. Use an explicit ID to restrict
+the search to a known run.
+
+`show` escapes control characters and previews up to 1 KiB per stream.
 Use `search ID LITERAL` to scan both complete streams for a case-sensitive
 literal of 1–128 bytes without a newline. Search shows the first four matching
 lines per stream, with line numbers, escaped bytes and up to 48 bytes on each
