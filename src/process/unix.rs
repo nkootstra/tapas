@@ -2,7 +2,7 @@ use std::io;
 use std::os::fd::RawFd;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, ExitStatus};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -14,23 +14,42 @@ const FORWARDED_SIGNALS: [(libc::c_int, u32); 4] = [
 ];
 
 static SIGNAL_FORWARDING_LOCK: Mutex<()> = Mutex::new(());
-static CHILD_PROCESS_GROUP: AtomicI32 = AtomicI32::new(0);
+// Publish the kill(2) target in one operation: zero during startup, negative
+// for a dedicated process group, positive for a foreground child.
+static SIGNAL_TARGET: AtomicI32 = AtomicI32::new(0);
 static PENDING_SIGNALS: AtomicU32 = AtomicU32::new(0);
 /// Signals the kernel delivered on the terminal's behalf (sender PID zero).
 static PENDING_KERNEL_SIGNALS: AtomicU32 = AtomicU32::new(0);
-/// Whether forwarded signals target the child's process group or just the child.
-///
-/// Captured children run in their own group, so forwarding must target the
-/// group. An interactive child shares Tapas's foreground group and receives
-/// terminal signals directly, so only process-sent signals are forwarded, to
-/// the child's PID.
-static FORWARD_TO_GROUP: AtomicBool = AtomicBool::new(true);
 
 extern "C" fn record_signal(
     signal: libc::c_int,
     info: *mut libc::siginfo_t,
     _context: *mut libc::c_void,
 ) {
+    // A blocked output write can keep the drain loop from processing pending
+    // signals indefinitely. Only dedicated groups need immediate forwarding.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let target = SIGNAL_TARGET.load(Ordering::Acquire);
+        if target < -1 {
+            // SAFETY: kill is async-signal-safe. Preserve this thread's errno
+            // and leave failures for the normal forwarding path to report.
+            let delivered = unsafe {
+                #[cfg(target_os = "linux")]
+                let errno = libc::__errno_location();
+                #[cfg(target_os = "macos")]
+                let errno = libc::__error();
+                let saved = *errno;
+                let result = libc::kill(target, signal);
+                *errno = saved;
+                result == 0
+            };
+            if delivered {
+                return;
+            }
+        }
+    }
+
     // `si_pid` is a field on the BSDs and an accessor method on Linux.
     #[cfg(target_os = "linux")]
     let sender = if info.is_null() {
@@ -68,8 +87,7 @@ impl SignalForwarder {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let previous_mask = block_forwarded_signals()?;
-        CHILD_PROCESS_GROUP.store(0, Ordering::Release);
-        FORWARD_TO_GROUP.store(true, Ordering::Release);
+        SIGNAL_TARGET.store(0, Ordering::Release);
         PENDING_SIGNALS.store(0, Ordering::Release);
         PENDING_KERNEL_SIGNALS.store(0, Ordering::Release);
 
@@ -120,30 +138,27 @@ impl SignalForwarder {
     pub fn forward_pending(&self) -> io::Result<()> {
         let pending = PENDING_SIGNALS.swap(0, Ordering::AcqRel);
         let kernel = PENDING_KERNEL_SIGNALS.swap(0, Ordering::AcqRel);
-        let process_group = CHILD_PROCESS_GROUP.load(Ordering::Acquire);
-        if process_group <= 0 {
+        let target = SIGNAL_TARGET.load(Ordering::Acquire);
+        if target == 0 {
             PENDING_SIGNALS.fetch_or(pending, Ordering::Release);
             PENDING_KERNEL_SIGNALS.fetch_or(kernel, Ordering::Release);
             return Ok(());
         }
 
-        let to_group = FORWARD_TO_GROUP.load(Ordering::Acquire);
         // A child that shares the foreground group already received any
         // terminal-delivered signal; forwarding it again would double-deliver.
-        let effective = if to_group { pending } else { pending & !kernel };
+        let effective = if target < 0 {
+            pending
+        } else {
+            pending & !kernel
+        };
 
         let mut first_error = None;
         for &(signal, bit) in &FORWARDED_SIGNALS {
             if effective & bit == 0 {
                 continue;
             }
-            let target = if to_group {
-                -process_group
-            } else {
-                process_group
-            };
-            // SAFETY: a negative, nonzero PID asks kill to target the child process
-            // group. kill is called from ordinary Rust control flow, not the handler.
+            // SAFETY: target is a child PID or the negative of its dedicated PGID.
             if unsafe { libc::kill(target, signal) } == -1 {
                 let error = io::Error::last_os_error();
                 if error.raw_os_error() != Some(libc::ESRCH) && first_error.is_none() {
@@ -161,8 +176,7 @@ impl Drop for SignalForwarder {
             return;
         };
         let _ = self.forward_pending();
-        CHILD_PROCESS_GROUP.store(0, Ordering::Release);
-        FORWARD_TO_GROUP.store(true, Ordering::Release);
+        SIGNAL_TARGET.store(0, Ordering::Release);
         PENDING_SIGNALS.store(0, Ordering::Release);
         PENDING_KERNEL_SIGNALS.store(0, Ordering::Release);
         restore_actions(&self.previous_actions, self.previous_actions.len());
@@ -175,15 +189,14 @@ pub fn spawn_process_group(command: &mut Command) -> io::Result<(Child, SignalFo
     command.process_group(0);
     let mut child = spawn_with_text_busy_retry(command).map_err(LaunchError::wrap)?;
     let process_group = match libc::pid_t::try_from(child.id()) {
-        Ok(process_group) => process_group,
-        Err(_) => {
+        Ok(process_group) if process_group > 1 => process_group,
+        _ => {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(io::Error::other("child PID does not fit pid_t"));
+            return Err(io::Error::other("invalid child process group"));
         }
     };
-    CHILD_PROCESS_GROUP.store(process_group, Ordering::Release);
-    FORWARD_TO_GROUP.store(true, Ordering::Release);
+    SIGNAL_TARGET.store(-process_group, Ordering::Release);
     if let Err(error) = forwarder.forward_pending() {
         let _ = child.kill();
         let _ = child.wait();
@@ -208,8 +221,7 @@ pub fn spawn_foreground_child(command: &mut Command) -> io::Result<(Child, Signa
             return Err(io::Error::other("child PID does not fit pid_t"));
         }
     };
-    CHILD_PROCESS_GROUP.store(pid, Ordering::Release);
-    FORWARD_TO_GROUP.store(false, Ordering::Release);
+    SIGNAL_TARGET.store(pid, Ordering::Release);
     if let Err(error) = forwarder.forward_pending() {
         let _ = child.kill();
         let _ = child.wait();
