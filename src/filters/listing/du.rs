@@ -106,11 +106,10 @@ fn parse_u64(input: &[u8]) -> Option<u64> {
 }
 
 pub(super) fn apply_du(input: &[u8], sort_descending: bool) -> Vec<u8> {
-    let mut rows: Vec<_> = input
+    let rows = input
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty())
-        .filter_map(parse_du_line)
-        .collect();
+        .filter_map(parse_du_line);
     if !sort_descending {
         let mut output = Vec::with_capacity(input.len());
         for row in rows {
@@ -119,28 +118,38 @@ pub(super) fn apply_du(input: &[u8], sort_descending: bool) -> Vec<u8> {
         return output;
     }
 
-    rows.sort_by_key(|row| std::cmp::Reverse(row.bytes));
-    let emitted = rows.len().min(10);
-    let prefix_len = common_path_prefix(&rows[..emitted]);
-    let mut output = Vec::with_capacity(input.len());
+    const LIMIT: usize = 10;
+    let mut largest = Vec::with_capacity(LIMIT + 1);
+    let mut omitted = 0usize;
+    let mut remaining = 0u64;
+    for row in rows {
+        // Insert after equal sizes to keep input order at the cutoff.
+        let index = largest.partition_point(|other: &DuRow<'_>| other.bytes >= row.bytes);
+        largest.insert(index, row);
+        if largest.len() > LIMIT {
+            let removed = largest.pop().unwrap();
+            remaining = remaining.saturating_add(removed.bytes);
+            omitted += 1;
+        }
+    }
+
+    let prefix_len = common_path_prefix(&largest);
+    let mut output = Vec::new();
     if prefix_len > 2 {
-        output.extend_from_slice(&rows[0].path[..prefix_len]);
+        output.extend_from_slice(&largest[0].path[..prefix_len]);
         output.push(b'\n');
     }
-    for row in &rows[..emitted] {
+    for row in largest {
         write_du_row(
             &mut output,
-            *row,
+            row,
             if prefix_len > 2 { prefix_len } else { 0 },
         );
     }
-    if rows.len() > 10 {
-        let remaining = rows[10..]
-            .iter()
-            .fold(0_u64, |total, row| total.saturating_add(row.bytes));
+    if omitted > 0 {
         write_human_size(&mut output, remaining);
         output.extend_from_slice(b"\t(+");
-        output.extend_from_slice((rows.len() - 10).to_string().as_bytes());
+        output.extend_from_slice(omitted.to_string().as_bytes());
         output.extend_from_slice(b")\n");
     }
     output
