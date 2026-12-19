@@ -1090,13 +1090,22 @@ fn pytest_shortens_mixed_reports_without_rewriting_warning_details() {
     let input = format!(
         "===== test session starts =====\n{details}===== warnings summary =====\n{warning}===== {counts} =====\n"
     );
-    let output =
-        test_tools::dispatch_streams_argv(&[b"pytest", b"-rs"], input.as_bytes(), b"", 0, false)
-            .unwrap();
-    assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
-        format!("{details}warnings summary\n{warning}{counts}\n")
-    );
+    let plugin = b"\x1b[33mCI warning: upload incomplete\x1b[0m";
+    for stderr in [b"".as_slice(), plugin] {
+        let output = test_tools::dispatch_streams_argv(
+            &[b"pytest", b"-rs"],
+            input.as_bytes(),
+            stderr,
+            0,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!("{details}warnings summary\n{warning}{counts}\n")
+        );
+        assert_eq!(output.stderr, stderr);
+    }
 }
 
 #[test]

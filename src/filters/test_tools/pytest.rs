@@ -26,8 +26,8 @@ pub(super) fn apply_pytest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-pub(super) fn compact_session(stdout: &[u8], stderr: &[u8], exit_code: i32) -> Option<Vec<u8>> {
-    if exit_code != 0 || !stderr.is_empty() {
+pub(super) fn compact_session(stdout: &[u8], exit_code: i32) -> Option<Vec<u8>> {
+    if exit_code != 0 {
         return None;
     }
     if !stdout.starts_with(b"\x1b[") {
