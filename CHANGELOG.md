@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.24.2](https://github.com/nkootstra/tapas/compare/v0.24.1...v0.24.2) - 2026-12-19
+
+### Patch changes
+
+- keep compacting Compose logs after a service exits ([#285](https://github.com/nkootstra/tapas/pull/285))
+
 ## [0.24.1](https://github.com/nkootstra/tapas/compare/v0.24.0...v0.24.1) - 2026-12-19
 
 ### Patch changes
