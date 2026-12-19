@@ -204,6 +204,48 @@ fn child_signal_uses_shell_compatible_exit_status_in_buffered_and_raw_modes() {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn child_can_handle_termination_before_a_blocked_write_returns() {
+    struct WaitingWriter(PathBuf);
+    impl Write for WaitingWriter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            // SAFETY: raise targets this thread during the child's live output
+            // callback, while run owns the process-wide signal handlers.
+            assert_eq!(unsafe { libc::raise(libc::SIGTERM) }, 0);
+            let start = Instant::now();
+            while !self.0.exists() {
+                if start.elapsed() >= Duration::from_secs(3) {
+                    return Err(std::io::ErrorKind::TimedOut.into());
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let child = FakeCommand::new(
+        "producer",
+        b"#!/bin/sh\ntrap ': > \"$1\"; exit 42' TERM\nprintf x\nwhile :; do sleep 0.05; done\n",
+    );
+    let marker = child.directory.join("stopped");
+    let report = run(
+        &[child.path().into(), marker.clone().into()],
+        &mut WaitingWriter(marker),
+        &mut Vec::new(),
+        RunOptions {
+            raw: true,
+            explain: false,
+        },
+    )
+    .expect("the child must see SIGTERM before the writer unblocks");
+    assert_eq!(report.exit_code, 42);
+}
+
 #[test]
 fn wrapper_forwards_termination_signals_and_maps_the_child_signal_status() {
     let command = FakeCommand::new(
