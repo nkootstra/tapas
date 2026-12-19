@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::os::fd::AsRawFd;
-use std::process::{ExitStatus, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use super::capture::{self, DRAIN_GRACE, READ_BUFFER_BYTES};
@@ -63,7 +63,6 @@ pub(super) fn run(
         let mut stderr_open = true;
         let mut stdout_buffer = [0_u8; READ_BUFFER_BYTES];
         let mut stderr_buffer = [0_u8; READ_BUFFER_BYTES];
-        let mut child_status: Option<ExitStatus> = None;
         let mut exit_observed_at: Option<Instant> = None;
         let mut stdout_idle = Instant::now();
         let mut stderr_idle = Instant::now();
@@ -118,10 +117,7 @@ pub(super) fn run(
                 stderr_idle = Instant::now();
             }
 
-            if child_status.is_none()
-                && let Some(status) = child.try_wait()?
-            {
-                child_status = Some(status);
+            if exit_observed_at.is_none() && unix::exit_observed(&child)? {
                 exit_observed_at = Some(Instant::now());
             }
             if exit_observed_at.is_some_and(|observed| observed.elapsed() >= DRAIN_GRACE) {
@@ -138,10 +134,7 @@ pub(super) fn run(
         stderr_count.flush()?;
         let displayed_bytes = stdout_count.count + stderr_count.count;
         let displayed_lines = stdout_count.lines + stderr_count.lines;
-        let status = match child_status {
-            Some(status) => status,
-            None => unix::wait_for_child(&mut child, &forwarder)?,
-        };
+        let status = unix::wait_for_child(&mut child, &forwarder)?;
         Ok(StreamedOutput {
             exit_code: unix::exit_code(status),
             input_bytes,
