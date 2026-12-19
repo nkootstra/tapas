@@ -37,6 +37,34 @@ pub(super) fn compact_session(stdout: &[u8], exit_code: i32, has_stderr: bool) -
     compact_report(&pytest_text(stdout)?, stdout, has_stderr)
 }
 
+// A quiet mixed summary lacks the usual session header and "passed in"
+// marker. Validate the progress prefix and leave everything after it intact.
+fn compact_quiet_mixed(stdout: &[u8], passes: usize) -> Option<Vec<u8>> {
+    let mut dots = 0;
+    let mut output = Vec::new();
+    let mut rest = stdout;
+    for raw in stdout.split_inclusive(|b| *b == b'\n') {
+        let line = raw.strip_suffix(b"\n")?;
+        let (false, marks) = file_marks(line)? else {
+            return None;
+        };
+        let passed = marks.iter().filter(|b| **b == b'.').count();
+        dots += passed;
+        if passed != marks.len() {
+            output.extend_from_slice(raw);
+        }
+        rest = &rest[raw.len()..];
+        if line.ends_with(b"[100%]") {
+            if dots != passes || output.len() + rest.len() == stdout.len() {
+                return None;
+            }
+            output.extend_from_slice(rest);
+            return Some(output);
+        }
+    }
+    None
+}
+
 fn pytest_text(input: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
     // Only strip pytest's color and emphasis codes. A general escape parser
     // could swallow diagnostic text after an incomplete control sequence.
@@ -53,14 +81,20 @@ fn pytest_text(input: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
 // Keep the detail sections out of the traceback and progress scanners.
 fn compact_report(stdout: &[u8], original: &[u8], has_stderr: bool) -> Option<Vec<u8>> {
     let mut lines = stdout.strip_suffix(b"\n")?.split(|b| *b == b'\n');
-    if framed_title(lines.next()?, b"====")? != b"test session starts"
-        || !lines.clone().next()?.starts_with(b"platform ")
-    {
-        return None;
-    }
-    let summary = framed_title(lines.next_back()?, b"====")?;
+    let last = lines.next_back()?;
+    let quiet = !last.starts_with(b"=");
+    let summary = if quiet {
+        last
+    } else {
+        if framed_title(lines.next()?, b"====")? != b"test session starts"
+            || !lines.clone().next()?.starts_with(b"platform ")
+        {
+            return None;
+        }
+        framed_title(last, b"====")?
+    };
     let digits = summary.iter().take_while(|b| b.is_ascii_digit()).count();
-    let clean = has_pytest_success(summary);
+    let clean = !quiet && has_pytest_success(summary);
     if digits == 0
         || !(clean || summary[digits..].starts_with(b" passed, "))
         || find_subslice(summary, b" in ").is_none()
@@ -73,6 +107,12 @@ fn compact_report(stdout: &[u8], original: &[u8], has_stderr: bool) -> Option<Ve
         .ok()?
         .parse::<usize>()
         .ok();
+    if quiet {
+        if !matches!(summary.last(), Some(b's' | b')')) {
+            return None;
+        }
+        return compact_quiet_mixed(stdout, passes?);
+    }
     let layout = complete_file_progress(lines.clone(), passes);
     let mut output = Vec::with_capacity(stdout.len());
     let mut collected = false;
