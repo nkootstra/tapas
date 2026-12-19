@@ -109,14 +109,40 @@ fn has_pytest_success(input: &[u8]) -> bool {
         && duration.iter().all(|b| b.is_ascii_digit() || *b == b'.')
 }
 
+// Verbose progress rows can follow a failure without a separating blank
+// line. Only discard a complete passing row within the test run.
+fn passing_progress(line: &[u8]) -> bool {
+    let Some(body) = line.strip_suffix(b"%]") else {
+        return false;
+    };
+    let Some(index) = body.iter().rposition(|b| *b == b'[') else {
+        return false;
+    };
+    let percent = body[index + 1..].trim_ascii_start();
+    let Some(node) = body[..index].trim_ascii_end().strip_suffix(b" PASSED") else {
+        return false;
+    };
+    matches!(percent, [b'0'..=b'9'] | [b'0'..=b'9', b'0'..=b'9'] | b"100")
+        && find_subslice(node, b".py::")
+            .is_some_and(|end| end > 0 && !node[..end].iter().any(u8::is_ascii_whitespace))
+}
+
 fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
     let mut in_error_context = false;
     let mut after_diagnostic = false;
+    let mut running = false;
     for raw in input.split(|byte| *byte == b'\n') {
         let stripped = strip_ansi(raw);
         let line = stripped.trim_ascii();
         if line.is_empty() {
             in_error_context = false;
+            continue;
+        }
+        if line.starts_with(b"collecting ... collected ") || line.starts_with(b"collected ") {
+            running = true;
+        } else if line.starts_with(b"====") || line.starts_with(b"___") {
+            running = false;
+        } else if running && passing_progress(line) {
             continue;
         }
         let location = after_diagnostic && is_traceback_location(line);
