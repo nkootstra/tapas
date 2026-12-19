@@ -15,8 +15,8 @@ pub(super) fn matches_pytest(input: &[u8]) -> bool {
 
 pub(super) fn apply_pytest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    scan_pytest(stdout, &mut output);
-    scan_pytest(stderr, &mut output);
+    scan_pytest(stdout, &mut output)?;
+    scan_pytest(stderr, &mut output)?;
     if has_pytest_failure(&output) {
         Some(head_tail(output, 120, 80))
     } else if has_pytest_success(stdout) || has_pytest_success(stderr) {
@@ -141,7 +141,7 @@ fn passing_progress(line: &[u8]) -> bool {
             .is_some_and(|end| end > 0 && !node[..end].iter().any(u8::is_ascii_whitespace))
 }
 
-fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
+fn scan_pytest(input: &[u8], output: &mut Vec<u8>) -> Option<()> {
     let mut in_error_context = false;
     let mut after_diagnostic = false;
     let mut running = false;
@@ -151,6 +151,14 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
         if line.is_empty() {
             in_error_context = false;
             continue;
+        }
+        // Configuration can request timings without --durations in argv.
+        if line.starts_with(b"=")
+            && framed_title(line, b"=").is_some_and(|title| {
+                title.starts_with(b"slowest ") && title.ends_with(b" durations")
+            })
+        {
+            return None;
         }
         if collection_line(line) {
             running = true;
@@ -179,6 +187,7 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) {
             append_line(output, line);
         }
     }
+    Some(())
 }
 
 // A blank line separates the assertion from its location. Keep the location
