@@ -731,3 +731,13 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         .windows(needle.len())
         .any(|window| window == needle)
 }
+
+#[test]
+fn log_compaction_keeps_date_labels_and_standalone_timestamps() {
+    let output = infra::dispatch_streams_argv(
+        &[b"docker", b"logs", b"api"],
+        b"2026-08-01-schema migrated\n2026-08-02-schema migrated\n2026-08-02 10:00:00\n2026-08-02T10:00:00Z-error failed\n2026-08-02T10:00:00.123+02:00 ready\n2026-08-02 10:00:00,456+0200 ready\n2026-08-02T10:00:00+02 ready\n2026-08-02T08:00:01Z ready\n",
+        b"", 0, false,
+    ).unwrap();
+    assert_eq!(output.stdout, "2026-08-01-schema migrated\n2026-08-02-schema migrated\n2026-08-02 10:00:00\n2026-08-02T10:00:00Z-error failed\nready ×4\n".as_bytes());
+}
