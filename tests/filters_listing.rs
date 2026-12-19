@@ -55,18 +55,15 @@ fn grep_compacts_only_large_path_prefixed_multi_file_human_matches() {
     )
     .unwrap();
     assert_eq!(output.evidence, EvidenceClass::PotentiallyLossy);
-    for needle in [
-        b"src/a.rs:0: needle alpha\n".as_slice(),
-        b"src/a.rs:9: needle alpha\nsrc/a.rs: ... 100 more matches\n",
-        b"src/b.rs:9: needle beta\nsrc/b.rs: ... 100 more matches\n",
-    ] {
-        assert!(
-            output
-                .stdout
-                .windows(needle.len())
-                .any(|part| part == needle)
-        );
+    let mut expected = String::new();
+    for (path, text) in [("src/a.rs", "alpha"), ("src/b.rs", "beta")] {
+        expected.push_str(path);
+        for line in 0..10 {
+            expected.push_str(&format!(":{line}: needle {text}\n"));
+        }
+        expected.push_str(&format!("{path}: ... 100 more matches\n"));
     }
+    assert_eq!(output.stdout, expected.as_bytes());
 
     for argv in [
         &[
@@ -123,6 +120,11 @@ fn grep_compacts_only_large_path_prefixed_multi_file_human_matches() {
     )
     .unwrap();
     assert_eq!(terminated.evidence, EvidenceClass::PotentiallyLossy);
+    assert!(
+        terminated
+            .stdout
+            .starts_with(b"src/a.rs:0: needle alpha\nsrc/a.rs:1: needle alpha\n")
+    );
 
     let colon_path_input = (0..110)
         .flat_map(|line| {
@@ -153,6 +155,21 @@ fn grep_compacts_only_large_path_prefixed_multi_file_human_matches() {
     )
     .unwrap();
     assert_eq!(colon_pattern.evidence, EvidenceClass::PotentiallyLossy);
+}
+
+#[test]
+fn numbered_grep_keeps_all_hits_when_only_shortening_paths_would_save_bytes() {
+    // At eleven short hits per file, the notice costs more than the last hit.
+    let files: Vec<_> = (0..20).map(|i| format!("file{i:02}")).collect();
+    let mut argv = vec![b"grep".as_slice(), b"--line-number", b"x"];
+    argv.extend(files.iter().map(String::as_bytes));
+    let input: String = files
+        .iter()
+        .flat_map(|path| (1..=11).map(move |line| format!("{path}:{line}:x\n")))
+        .collect();
+    let output = listing::dispatch_streams_argv(&argv, input.as_bytes(), b"", 0, false).unwrap();
+    assert_eq!(output.evidence, EvidenceClass::ByteExact);
+    assert_eq!(output.stdout, input.as_bytes());
 }
 
 #[test]
