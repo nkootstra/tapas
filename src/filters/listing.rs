@@ -85,10 +85,13 @@ pub(crate) fn dispatch_streams_decision(
         && stderr.is_empty()
         && std::str::from_utf8(stdout).is_ok()
         && grep::route(argv)
-        && let Some(stdout) = grep::compact(stdout)
+        && let Some(grouped) = grep::compact(stdout)
     {
+        if grouped.len() >= stdout.len() {
+            return Ok(StreamFilterDecision::Passthrough);
+        }
         return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
-            stdout,
+            grouped,
             Vec::new(),
             EvidenceClass::PotentiallyLossy,
         )));

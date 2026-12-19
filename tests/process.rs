@@ -1639,6 +1639,29 @@ fn cat_outline_elides_function_bodies_only_when_opted_in() {
 }
 
 #[test]
+fn grep_keeps_file_order_and_all_hits_when_grouping_saves_no_bytes() {
+    // Keep both cases above the generic filter threshold. At ten hits per
+    // file grouping only reorders. At eleven the omission notices add bytes.
+    let files: Vec<_> = (0..100).rev().map(|i| format!("f{i:02}")).collect();
+    for hits in [10, 11] {
+        let original: String = files
+            .iter()
+            .map(|file| format!("{file}:x\n").repeat(hits))
+            .collect();
+        let grep = FakeCommand::new(
+            "grep",
+            format!("#!/bin/sh\nprintf '{original}'\n").as_bytes(),
+        );
+        let mut args = vec![grep.path().as_os_str().to_owned(), "x".into()];
+        args.extend(files.iter().map(OsString::from));
+        let mut stdout = Vec::new();
+        let report = run(&args, &mut stdout, &mut Vec::new(), RunOptions::default()).unwrap();
+        assert_eq!(report.evidence, tapas::filters::EvidenceClass::ByteExact);
+        assert_eq!(stdout, original.as_bytes());
+    }
+}
+
+#[test]
 fn uv_pip_list_protects_large_editable_tables_from_generic_compaction() {
     let uv = FakeCommand::new("uv", b"#!/bin/sh\nprintf 'Package Version Editable project location\\n------- ------- --------\\n'\ni=0\nwhile [ \"$i\" -lt 200 ]; do printf 'demo  1.0 /my  project\\n'; i=$((i + 1)); done\n");
     let args = [
