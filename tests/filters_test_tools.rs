@@ -1014,6 +1014,28 @@ fn go_test_keeps_data_race_reports() {
 }
 
 #[test]
+fn verbose_pytest_passes_do_not_crowd_out_failures() {
+    let input = format!(
+        "==== test session starts ====\ncollecting ... collected 302 items\n\n\
+         test_a.py::test_first FAILED [  0%]\n{}\
+         test_a.py::test_last FAILED [100%]\n\n\
+         ==== FAILURES ====\n___ test_first ___\nE   recorded output\ntest_a.py::test_error PASSED [100%]\nE   expected 42\n\ntest_a.py:3: AssertionError\n\
+         ___ test_last ___\nE   got 7\n\ntest_a.py:9: AssertionError\n\
+         ==== 2 failed, 300 passed in 0.21s ====\n",
+        "test_a.py::test_error_handling \x1b[32mPASSED\x1b[0m    [ 50%]\n".repeat(300)
+    );
+    let output =
+        test_tools::dispatch_streams_argv(&[b"pytest", b"-v"], input.as_bytes(), b"", 1, false)
+            .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!text.contains("test_error_handling") && !text.contains("omitted"));
+    assert!(text.contains("test_a.py::test_error PASSED [100%]"));
+    assert!(text.contains("expected 42\ntest_a.py:3: AssertionError"));
+    assert!(text.contains("got 7\ntest_a.py:9: AssertionError"));
+    assert!(text.ends_with("2 failed, 300 passed in 0.21s\n"));
+}
+
+#[test]
 fn pytest_keeps_source_locations_for_successive_setup_errors() {
     let input = b"==== test session starts ====\n==== ERRORS ====\n___ ERROR at setup of test_one ___\nfile test_a.py, line 1\nE   fixture 'db' not found\n\n___ ERROR at setup of test_two ___\nfile test_a.py, line 4\nE   fixture 'db' not found\n";
     let output = test_tools::apply_matched(input).unwrap();
