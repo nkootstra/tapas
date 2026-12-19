@@ -2,6 +2,13 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.24.3](https://github.com/nkootstra/tapas/compare/v0.24.2...v0.24.3) - 2026-12-19
+
+### Patch changes
+
+- preserve late test failures before a watch redraw ([#289](https://github.com/nkootstra/tapas/pull/289))
+- keep timestamped TypeScript watch rebuilds compact ([#288](https://github.com/nkootstra/tapas/pull/288))
+
 ## [0.24.2](https://github.com/nkootstra/tapas/compare/v0.24.1...v0.24.2) - 2026-12-19
 
 ### Patch changes
