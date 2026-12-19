@@ -34,15 +34,19 @@ pub(super) fn compact_session(stdout: &[u8], exit_code: i32, has_stderr: bool) -
         return compact_report(stdout, stdout, has_stderr);
     }
 
+    compact_report(&pytest_text(stdout)?, stdout, has_stderr)
+}
+
+fn pytest_text(input: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
     // Only strip pytest's color and emphasis codes. A general escape parser
     // could swallow diagnostic text after an incomplete control sequence.
-    for escape in stdout.split(|b| *b == 0x1b).skip(1) {
+    for escape in input.split(|b| *b == 0x1b).skip(1) {
         let params = escape.strip_prefix(b"[")?;
         if params.iter().find(|b| !b.is_ascii_digit() && **b != b';') != Some(&b'm') {
             return None;
         }
     }
-    compact_report(&strip_ansi(stdout), stdout, has_stderr)
+    Some(strip_ansi(input))
 }
 
 // Warnings may contain "ERROR" or even examples of progress output.
@@ -219,7 +223,44 @@ fn passing_progress(line: &[u8]) -> bool {
         .is_some_and(|end| end > 0 && !node[..end].iter().any(u8::is_ascii_whitespace))
 }
 
+// Quiet reports have no session header. Only discard plain progress before
+// a clean summary: captured output and plugin messages can look like failures.
+fn quiet_has_details(input: &[u8]) -> bool {
+    let mut lines = input.split(|b| *b == b'\n');
+    let Some(last) = lines.rfind(|line| !line.trim_ascii().is_empty()) else {
+        return false;
+    };
+    let Some(summary) = pytest_text(last) else {
+        return true;
+    };
+    let summary = summary.trim_ascii();
+    if summary.starts_with(b"=") || !has_pytest_success(summary) {
+        return false;
+    }
+
+    let mut dots = 0;
+    for line in lines {
+        let Some(plain) = pytest_text(line) else {
+            return true;
+        };
+        let line = plain.strip_suffix(b"\r").unwrap_or(&plain);
+        let marks = match file_marks(line) {
+            Some((false, marks)) => marks,
+            _ => line,
+        };
+        if marks.is_empty() || !marks.iter().all(|b| *b == b'.') {
+            return true;
+        }
+        dots += marks.len();
+    }
+    let count = summary.split(|b| *b == b' ').next().unwrap_or_default();
+    dots != 0 && std::str::from_utf8(count).ok().and_then(|n| n.parse().ok()) != Some(dots)
+}
+
 fn scan_pytest(input: &[u8], output: &mut Vec<u8>) -> Option<()> {
+    if quiet_has_details(input) {
+        return None;
+    }
     let mut in_error_context = false;
     let mut after_diagnostic = false;
     let mut running = false;
