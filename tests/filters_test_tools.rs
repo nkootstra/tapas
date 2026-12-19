@@ -1334,3 +1334,43 @@ fn pytest_still_summarizes_quiet_passes_without_details() {
         assert_eq!(output.stdout, b"all tests passed\n");
     }
 }
+
+#[test]
+fn pytest_trims_only_pass_rows_before_quiet_mixed_details() {
+    let details = ".... [100%]\nCI upload incomplete\n===== warnings summary =====\n\
+        test_a.py:9: UserWarning: ERROR status=42\n===== slowest 1 durations =====\n\
+        0.02s call test_a.py::test_slow\nSKIPPED [1] test_a.py:5: offline\n\
+        7 passed, 1 skipped, 1 warning in 0.03s\n";
+    let report = format!(".... [ 50%]\n.s [ 75%]\n.. [100%]\n{details}");
+    let output = test_tools::dispatch_streams_argv(
+        &[b"pytest", b"-q"],
+        report.as_bytes(),
+        b"CI notice",
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(output.stdout, format!(".s [ 75%]\n{details}").as_bytes());
+    assert_eq!(output.stderr, b"CI notice");
+}
+
+#[test]
+fn pytest_keeps_ambiguous_quiet_progress() {
+    for (rows, exit) in [
+        ("... [ 75%]\n.s [100%]", 0),
+        (".. [ 50%]\n.s [ 99%]", 0),
+        (".. [ 50%]\nplugin message\n.s [100%]", 0),
+        (".. [ 50%]\n.s [100%]", 1),
+    ] {
+        let report = format!("{rows}\n3 passed, 1 skipped in 0.01s\n");
+        let output = test_tools::dispatch_streams_argv(
+            &[b"pytest", b"-q"],
+            report.as_bytes(),
+            b"",
+            exit,
+            false,
+        )
+        .unwrap();
+        assert_eq!(output.stdout, report.as_bytes(), "{rows}");
+    }
+}
