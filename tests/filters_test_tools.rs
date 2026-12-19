@@ -1143,3 +1143,18 @@ fn pytest_does_not_consume_warning_text_as_a_color_code() {
     let output = test_tools::dispatch_streams_argv(&[b"pytest"], report, b"", 0, false).unwrap();
     assert_eq!(output.stdout, report);
 }
+
+#[test]
+fn pytest_preserves_duration_reports_even_when_configured_outside_argv() {
+    for (heading, summary, exit) in [
+        ("slowest 1 durations", "1 passed in 0.06s", 0),
+        ("slowest durations", "1 failed in 0.06s", 1),
+    ] {
+        let report =
+            format!("===== {heading} =====\n0.05s call     test_fast.py::test_slow\n{summary}\n");
+        let output =
+            test_tools::dispatch_streams_argv(&[b"pytest"], report.as_bytes(), b"", exit, false)
+                .unwrap();
+        assert_eq!(output.stdout, report.as_bytes());
+    }
+}
