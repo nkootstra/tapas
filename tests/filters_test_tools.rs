@@ -1262,6 +1262,8 @@ fn pytest_trims_only_passing_files_and_keeps_plugin_examples_after_progress() {
 #[test]
 fn pytest_keeps_file_progress_when_rows_are_ambiguous_or_wrapped() {
     for rows in [
+        ".. [100%]",
+        "test_a.py . [ 33%]\n.. [100%]",
         "plugin.py ..[100%]",
         "plugin.py .. [ 50%]\ntest_a.py .. [100%]",
         "test_a.py . [ 50%]\n.s [100%]",
@@ -1275,4 +1277,21 @@ fn pytest_keeps_file_progress_when_rows_are_ambiguous_or_wrapped() {
                 .unwrap();
         assert!(String::from_utf8(output.stdout).unwrap().contains(rows));
     }
+}
+
+#[test]
+fn pytest_trims_wrapped_passes_but_keeps_the_file_for_a_later_skip() {
+    let report = b"===== test session starts =====\nplatform linux\ncollected 10 items\n\n\
+        test_many.py .. [ 20%]\n.... [ 60%]\n.s.. [100%]\n\
+        .... [100%]\n===== slowest 1 durations =====\n0.05s call test_many.py::test_slow\n\
+        ===== 9 passed, 1 skipped in 0.06s =====\n";
+    let output =
+        test_tools::dispatch_streams_argv(&[b"pytest"], report, b"CI notice", 0, false).unwrap();
+    assert_eq!(
+        output.stdout,
+        b"platform linux\ncollected 10 items\n\ntest_many.py .. [ 20%]\n.s.. [100%]\n\
+        .... [100%]\n===== slowest 1 durations =====\n0.05s call test_many.py::test_slow\n\
+        9 passed, 1 skipped in 0.06s\n"
+    );
+    assert_eq!(output.stderr, b"CI notice");
 }
