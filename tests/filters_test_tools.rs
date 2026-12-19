@@ -1104,13 +1104,13 @@ fn pytest_colored_warning_is_not_a_traceback() {
     let report = concat!(
         "\x1b[1m===== test session starts =====\x1b[0m\n",
         "platform linux -- Python 3.12\ncollected 2 items\n\n",
-        "test_sum.py \x1b[32m.\x1b[0m\x1b[33ms\x1b[0m [100%]\n\n",
+        "test_sum.py::test_pass \x1b[32mPASSED\x1b[0m [ 50%]\ntest_sum.py::test_skip SKIPPED (offline) [100%]\n\n",
         "\x1b[33m===== warnings summary =====\x1b[0m\n",
-        "test_sum.py::test_warning\n  test_sum.py:7: UserWarning: ERROR status=\n",
+        "test_sum.py::test_warning\n  test_sum.py:7: UserWarning: ERROR status=\ntest_sum.py::example PASSED [100%]\n",
         "\x1b[33m===== \x1b[32m1 passed\x1b[0m, 1 skipped, 1 warning in 0.01s =====\x1b[0m\n",
     );
     let output = test_tools::dispatch_streams_argv(
-        &[b"pytest", b"--color=yes"],
+        &[b"pytest", b"-v", b"--color=yes"],
         report.as_bytes(),
         b"",
         0,
@@ -1121,8 +1121,8 @@ fn pytest_colored_warning_is_not_a_traceback() {
         String::from_utf8(output.stdout).unwrap(),
         concat!(
             "platform linux -- Python 3.12\ncollected 2 items\n\n",
-            "test_sum.py .s [100%]\n\nwarnings summary\n",
-            "test_sum.py::test_warning\n  test_sum.py:7: UserWarning: ERROR status=\n",
+            "test_sum.py::test_skip SKIPPED (offline) [100%]\n\nwarnings summary\n",
+            "test_sum.py::test_warning\n  test_sum.py:7: UserWarning: ERROR status=\ntest_sum.py::example PASSED [100%]\n",
             "1 passed, 1 skipped, 1 warning in 0.01s\n",
         )
     );
