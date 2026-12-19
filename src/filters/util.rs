@@ -243,28 +243,46 @@ pub(crate) fn timestamp_end(line: &[u8]) -> usize {
     {
         return 0;
     }
-    let mut cursor = if line.get(10) == Some(&b' ')
-        && line.len() >= 19
-        && line[11..13].iter().all(u8::is_ascii_digit)
-        && line[13] == b':'
-        && line[14..16].iter().all(u8::is_ascii_digit)
-        && line[16] == b':'
-        && line[17..19].iter().all(u8::is_ascii_digit)
+    if line.len() < 21
+        || !matches!(line[10], b'T' | b' ')
+        || !line[11..13].iter().all(u8::is_ascii_digit)
+        || line[13] != b':'
+        || !line[14..16].iter().all(u8::is_ascii_digit)
+        || line[16] != b':'
+        || !line[17..19].iter().all(u8::is_ascii_digit)
     {
-        19
-    } else {
-        0
+        return 0;
+    }
+    let mut rest = &line[19..];
+    if let [b'.' | b',', fraction @ ..] = rest {
+        let digits = fraction.iter().take_while(|b| b.is_ascii_digit()).count();
+        if digits == 0 {
+            return 0;
+        }
+        rest = &fraction[digits..];
+    }
+    rest = match rest {
+        [b'Z', tail @ ..] => tail,
+        [b'+' | b'-', a, b, tail @ ..] if a.is_ascii_digit() && b.is_ascii_digit() => match tail {
+            [b':', c, d, suffix @ ..] | [c, d, suffix @ ..]
+                if c.is_ascii_digit() && d.is_ascii_digit() =>
+            {
+                suffix
+            }
+            _ => tail,
+        },
+        _ => rest,
     };
-    while cursor < line.len() && !matches!(line[cursor], b' ' | b'\t') {
-        cursor += 1;
+    // A standalone timestamp or date-prefixed identifier is itself data.
+    if !matches!(rest.first(), Some(b' ' | b'\t')) {
+        return 0;
     }
-    while line
-        .get(cursor)
-        .is_some_and(|byte| matches!(byte, b' ' | b'\t'))
-    {
-        cursor += 1;
+    let payload = rest.trim_ascii_start();
+    if payload.is_empty() {
+        0
+    } else {
+        line.len() - payload.len()
     }
-    cursor
 }
 
 /// Removes ANSI escape sequences. Input without an escape byte, the usual case
