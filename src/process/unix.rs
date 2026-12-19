@@ -17,9 +17,21 @@ static SIGNAL_FORWARDING_LOCK: Mutex<()> = Mutex::new(());
 // Publish the kill(2) target in one operation: zero during startup, negative
 // for a dedicated process group, positive for a foreground child.
 static SIGNAL_TARGET: AtomicI32 = AtomicI32::new(0);
+static ACTIVE_RELAYS: AtomicU32 = AtomicU32::new(0);
 static PENDING_SIGNALS: AtomicU32 = AtomicU32::new(0);
 /// Signals the kernel delivered on the terminal's behalf (sender PID zero).
 static PENDING_KERNEL_SIGNALS: AtomicU32 = AtomicU32::new(0);
+
+// A handler on another thread might already have loaded the old group.
+// Order registration and retirement together so either we wait for its
+// kill call, or it sees a cleared target and cannot use the old PID.
+fn retire_target() -> i32 {
+    let target = SIGNAL_TARGET.swap(0, Ordering::SeqCst);
+    while ACTIVE_RELAYS.load(Ordering::SeqCst) != 0 {
+        std::thread::yield_now();
+    }
+    target
+}
 
 extern "C" fn record_signal(
     signal: libc::c_int,
@@ -30,11 +42,12 @@ extern "C" fn record_signal(
     // signals indefinitely. Only dedicated groups need immediate forwarding.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        let target = SIGNAL_TARGET.load(Ordering::Acquire);
-        if target < -1 {
+        ACTIVE_RELAYS.fetch_add(1, Ordering::SeqCst);
+        let target = SIGNAL_TARGET.load(Ordering::SeqCst);
+        let delivered = if target < -1 {
             // SAFETY: kill is async-signal-safe. Preserve this thread's errno
             // and leave failures for the normal forwarding path to report.
-            let delivered = unsafe {
+            unsafe {
                 #[cfg(target_os = "linux")]
                 let errno = libc::__errno_location();
                 #[cfg(target_os = "macos")]
@@ -43,10 +56,13 @@ extern "C" fn record_signal(
                 let result = libc::kill(target, signal);
                 *errno = saved;
                 result == 0
-            };
-            if delivered {
-                return;
             }
+        } else {
+            false
+        };
+        ACTIVE_RELAYS.fetch_sub(1, Ordering::SeqCst);
+        if delivered {
+            return;
         }
     }
 
@@ -176,7 +192,7 @@ impl Drop for SignalForwarder {
             return;
         };
         let _ = self.forward_pending();
-        SIGNAL_TARGET.store(0, Ordering::Release);
+        retire_target();
         PENDING_SIGNALS.store(0, Ordering::Release);
         PENDING_KERNEL_SIGNALS.store(0, Ordering::Release);
         restore_actions(&self.previous_actions, self.previous_actions.len());
@@ -198,6 +214,7 @@ pub fn spawn_process_group(command: &mut Command) -> io::Result<(Child, SignalFo
     };
     SIGNAL_TARGET.store(-process_group, Ordering::Release);
     if let Err(error) = forwarder.forward_pending() {
+        retire_target();
         let _ = child.kill();
         let _ = child.wait();
         return Err(error);
@@ -223,6 +240,7 @@ pub fn spawn_foreground_child(command: &mut Command) -> io::Result<(Child, Signa
     };
     SIGNAL_TARGET.store(pid, Ordering::Release);
     if let Err(error) = forwarder.forward_pending() {
+        retire_target();
         let _ = child.kill();
         let _ = child.wait();
         return Err(error);
@@ -287,11 +305,33 @@ pub(crate) fn spawn_with_text_busy_retry(command: &mut Command) -> io::Result<Ch
 /// survive after Tapas returns an error. The child leads its own group (set at
 /// spawn), so a negative PID targets only that group, never the caller's.
 pub fn kill_process_group_and_reap(child: &mut Child) {
-    if let Ok(pid) = libc::pid_t::try_from(child.id()) {
-        // SAFETY: negative pid targets the child's dedicated process group.
-        let _ = unsafe { libc::kill(-pid, libc::SIGKILL) };
+    let target = retire_target();
+    if target < -1 {
+        // SAFETY: negative target identifies the child's dedicated process group.
+        let _ = unsafe { libc::kill(target, libc::SIGKILL) };
     }
     let _ = child.wait();
+}
+
+/// Keep the leader waitable until all output has drained. Reaping here could
+/// allow PID reuse while a blocked writer still owns the signal target.
+pub(super) fn exit_observed(child: &Child) -> io::Result<bool> {
+    // SAFETY: waitid writes to a valid siginfo_t. Start with a zero signal
+    // number so WNOHANG can also leave the structure unchanged.
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let options = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+    // SAFETY: P_PID restricts observation to the owned child.
+    if unsafe { libc::waitid(libc::P_PID, child.id() as libc::id_t, &mut info, options) } == -1 {
+        let error = io::Error::last_os_error();
+        if error.kind() == io::ErrorKind::Interrupted {
+            return Ok(false);
+        }
+        if error.raw_os_error() == Some(libc::ECHILD) {
+            retire_target();
+        }
+        return Err(error);
+    }
+    Ok(info.si_signo != 0)
 }
 
 pub fn wait_for_child(child: &mut Child, forwarder: &SignalForwarder) -> io::Result<ExitStatus> {
@@ -300,8 +340,9 @@ pub fn wait_for_child(child: &mut Child, forwarder: &SignalForwarder) -> io::Res
     let mut timeout_ms = 1;
     loop {
         forwarder.forward_pending()?;
-        if let Some(status) = child.try_wait()? {
-            return Ok(status);
+        if exit_observed(child)? {
+            retire_target();
+            return child.wait();
         }
         poll_fds(None, None, timeout_ms)?;
         timeout_ms = (timeout_ms * 2).min(POLL_INTERVAL_MS);
@@ -440,4 +481,25 @@ pub fn exit_code(status: ExitStatus) -> i32 {
                 .map(|signal| 128 + signal)
         })
         .unwrap_or(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn observing_exit_keeps_the_group_leader_waitable_until_cleanup() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "exit 23"]).process_group(0);
+        let mut child = command.spawn().unwrap();
+        let start = std::time::Instant::now();
+        while !exit_observed(&child).unwrap() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::yield_now();
+        }
+        let pid = child.id() as libc::pid_t;
+        // SAFETY: signal zero checks PID existence without sending a signal.
+        assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
+        assert_eq!(child.wait().unwrap().code(), Some(23));
+    }
 }

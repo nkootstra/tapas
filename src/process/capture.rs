@@ -156,7 +156,6 @@ fn drain_child(
     let mut stderr_open = true;
     let mut stdout_buffer = [0_u8; READ_BUFFER_BYTES];
     let mut stderr_buffer = [0_u8; READ_BUFFER_BYTES];
-    let mut child_status: Option<ExitStatus> = None;
     let mut exit_observed_at: Option<Instant> = None;
     let mut incomplete = false;
 
@@ -179,10 +178,7 @@ fn drain_child(
             })?;
         }
 
-        if child_status.is_none()
-            && let Some(status) = child.try_wait()?
-        {
-            child_status = Some(status);
+        if exit_observed_at.is_none() && unix::exit_observed(child)? {
             exit_observed_at = Some(Instant::now());
         }
         if exit_observed_at.is_some_and(|observed| observed.elapsed() >= DRAIN_GRACE) {
@@ -193,10 +189,7 @@ fn drain_child(
 
     drop(child_stdout);
     drop(child_stderr);
-    let status = match child_status {
-        Some(status) => status,
-        None => unix::wait_for_child(child, forwarder)?,
-    };
+    let status = unix::wait_for_child(child, forwarder)?;
     Ok(state.finish(
         unix::exit_code(status),
         CommandOutcome::from_status(status),
