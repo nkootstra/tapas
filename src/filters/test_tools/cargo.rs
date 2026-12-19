@@ -114,6 +114,15 @@ fn write_cargo_result(output: &mut Vec<u8>, line: &[u8]) {
     output.extend_from_slice(b"p ");
     output.extend_from_slice(number_before(line, b" failed").unwrap_or(b"0"));
     output.push(b'f');
+    for field in [b" ignored".as_slice(), b" measured", b" filtered out"] {
+        if let Some(count) = number_before(line, field)
+            && count != b"0"
+        {
+            output.push(b' ');
+            output.extend_from_slice(count);
+            output.extend_from_slice(field);
+        }
+    }
     if let Some(position) = find_subslice(line, b"finished in ") {
         let duration = first_token(&line[position + b"finished in ".len()..]);
         if !duration.is_empty() {
