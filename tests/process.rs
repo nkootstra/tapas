@@ -1639,6 +1639,27 @@ fn cat_outline_elides_function_bodies_only_when_opted_in() {
 }
 
 #[test]
+fn moderate_grep_keeps_whitespace_distinct_matches_above_the_generic_threshold() {
+    let original = ["a.log", "b.log"]
+        .map(|path| format!("{path}:event  first\tvalue\n{path}:event first value\n").repeat(49))
+        .concat();
+    let grep = FakeCommand::new(
+        "grep",
+        format!("#!/bin/sh\nprintf '{original}'\n").as_bytes(),
+    );
+    let args = [
+        grep.path().as_os_str().to_owned(),
+        "event".into(),
+        "a.log".into(),
+        "b.log".into(),
+    ];
+    let mut stdout = Vec::new();
+    let report = run(&args, &mut stdout, &mut Vec::new(), RunOptions::default()).unwrap();
+    assert_eq!(report.evidence, tapas::filters::EvidenceClass::ByteExact);
+    assert_eq!(stdout, original.as_bytes());
+}
+
+#[test]
 fn grep_keeps_file_order_and_all_hits_when_grouping_saves_no_bytes() {
     // Keep both cases above the generic filter threshold. At ten hits per
     // file grouping only reorders. At eleven the omission notices add bytes.

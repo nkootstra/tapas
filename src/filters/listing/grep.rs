@@ -65,13 +65,15 @@ fn starts_with_line_number(field: &[u8]) -> bool {
 
 pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecision> {
     let format = route(argv)?;
-    let mut line_count = 0usize;
-    let mut groups: BTreeMap<&[u8], (usize, Vec<&[u8]>)> = BTreeMap::new();
-    for line in input
+    let lines = input
         .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-    {
-        line_count += 1;
+        .filter(|line| !line.is_empty());
+    // Own moderate searches before generic filtering can merge distinct hits.
+    if lines.clone().nth(MIN_COMPACT_LINES - 1).is_none() {
+        return Some(StreamFilterDecision::Passthrough);
+    }
+    let mut groups: BTreeMap<&[u8], (usize, Vec<&[u8]>)> = BTreeMap::new();
+    for line in lines {
         let colon = line.iter().position(|byte| *byte == b':')?;
         let path = &line[..colon];
         if path.is_empty() || path.iter().any(|byte| byte.is_ascii_whitespace()) {
@@ -83,7 +85,7 @@ pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecisi
             first.push(line);
         }
     }
-    if line_count < MIN_COMPACT_LINES || groups.len() < 2 {
+    if groups.len() < 2 {
         return None;
     }
     let mut output = Vec::new();
