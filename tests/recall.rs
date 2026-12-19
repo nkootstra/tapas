@@ -211,6 +211,26 @@ fn locked_store_skips_capture_then_cleans_interrupted_write_on_next_access() {
 }
 
 #[test]
+fn filtered_history_matches_either_stream_without_exposing_log_text() {
+    let home = Home::new();
+    let capture = |out: &str, err: &str| {
+        fs::write(home.0.join("out"), out).unwrap();
+        fs::write(home.0.join("err"), err).unwrap();
+        assert_eq!(home.run(&["failures", "pytest"]).status.code(), Some(1));
+    };
+    capture("job.7 secret", "");
+    capture("jobX7", "job.7 secret");
+    let expected = home.run(&["list"]).stdout;
+    assert_eq!(expected.iter().filter(|&&b| b == b'\n').count(), 2);
+    // Neither a regex lookalike nor a match across streams should qualify.
+    capture("jobX7 job.", "7");
+    let matches = home.run(&["list", "--contains", "job.7"]);
+    assert!(matches.status.success());
+    assert_eq!(matches.stdout, expected);
+    assert_eq!(fs::read(home.0.join("count")).unwrap(), b"run\nrun\nrun\n");
+}
+
+#[test]
 fn literal_search_finds_late_matches_in_both_streams_without_reexecution() {
     let home = Home::new();
     fs::write(
@@ -229,6 +249,10 @@ fn literal_search_finds_late_matches_in_both_streams_without_reexecution() {
     assert_eq!(search("A.B").stdout, b"no matching lines\n");
     for invalid in ["", "a\nb", &"a".repeat(129)] {
         assert_eq!(search(invalid).status.code(), Some(2));
+        assert_eq!(
+            home.run(&["list", "--contains", invalid]).status.code(),
+            Some(2)
+        );
     }
     assert_eq!(fs::read(home.0.join("count")).unwrap(), b"run\n");
 }
