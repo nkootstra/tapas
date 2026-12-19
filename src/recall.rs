@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 const LIMIT: usize = 1024 * 1024;
 const SLOTS: usize = 8;
 const TTL: Duration = Duration::from_secs(86400);
-const USAGE: &str = "tapas-recall [--hint] <failures|changed> <pytest [-q|-v] [--color=no]|cargo test>\ntapas-recall list | purge | <show|stdout|stderr|delete> ID\ntapas-recall search ID LITERAL";
+const USAGE: &str = "tapas-recall [--hint] <failures|changed> <pytest [-q|-v] [--color=no]|cargo test>\ntapas-recall list [--contains LITERAL] | purge | <show|stdout|stderr|delete> ID\ntapas-recall search ID LITERAL";
 
 pub fn main_entry() -> i32 {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -56,11 +56,10 @@ pub fn main_entry() -> i32 {
             }
             report.map(|report| report.exit_code)
         }
-        ("search", [id, term])
-            if id.to_str().is_some_and(valid_id)
-                && (1..=128).contains(&term.len())
-                && !term.as_bytes().contains(&b'\n') =>
-        {
+        ("list", [flag, term]) if flag == "--contains" && valid_term(term) => Store::open()
+            .and_then(|s| s.read(action, None, Some(term.as_bytes()), &mut out))
+            .map(|_| 0),
+        ("search", [id, term]) if id.to_str().is_some_and(valid_id) && valid_term(term) => {
             Store::open()
                 .and_then(|s| s.read(action, id.to_str(), Some(term.as_bytes()), &mut out))
                 .map(|_| 0)
@@ -99,6 +98,10 @@ fn eligible(cmd: &[std::ffi::OsString]) -> bool {
         [p, a] => p == "cargo" && a == "test",
         _ => false,
     }
+}
+
+fn valid_term(term: &std::ffi::OsStr) -> bool {
+    (1..=128).contains(&term.len()) && !term.as_bytes().contains(&b'\n')
 }
 
 fn valid_id(id: &str) -> bool {
@@ -265,6 +268,15 @@ impl Store {
                 Err(problem) => return Err(io::Error::other(format!("{problem} capture"))),
             };
             if action == "list" {
+                if let Some(term) = term {
+                    let mut data = vec![0; a + b];
+                    file.read_exact(&mut data)?;
+                    if crate::filters::find_subslice(&data[..a], term).is_none()
+                        && crate::filters::find_subslice(&data[a..], term).is_none()
+                    {
+                        continue;
+                    }
+                }
                 writeln!(out, "{key} exit={status} stdout={a} stderr={b}")?;
                 continue;
             }

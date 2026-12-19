@@ -149,7 +149,13 @@ requesting a 1 ms pause between attempts. Scheduling can make the wait longer.
 If the store remains busy, is unavailable or either stream exceeds 1 MiB,
 Tapas silently skips recording to preserve command output and status.
 
-`list` shows IDs, exit codes and stream sizes, newest first. `show` escapes
+`list` shows IDs, exit codes and stream sizes, newest first. To locate an
+older failure, try `tapas-recall list --contains 'test_worker'`. This searches
+stdout and stderr separately using the same literal rules as `search`.
+It prints matching metadata and flags damaged records it could not check.
+Use the returned ID with `search` to see matching lines.
+
+`show` escapes
 control characters and previews up to 1 KiB per stream.
 Use `search ID LITERAL` to scan both complete streams for a case-sensitive
 literal of 1–128 bytes without a newline. Search shows the first four matching
