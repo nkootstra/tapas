@@ -360,12 +360,25 @@ pub(crate) fn requests_machine_output(argv: &[&[u8]]) -> bool {
     }
 }
 
+pub(crate) fn log_metadata_option(arg: &[u8]) -> bool {
+    arg == b"-t"
+        || short_bundle_contains(&[arg], b"t")
+        || long_option(arg, b"--timestamps")
+        || long_option(arg, b"--details")
+        || long_option(arg, b"--no-log-prefix")
+        || long_option(arg, b"--prefix")
+}
+
 pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
     let Some(command) = command(argv) else {
         return false;
     };
     let arguments = options(argv);
     match command {
+        b"docker" | b"docker-compose" => arguments
+            .iter()
+            .skip_while(|arg| **arg != b"logs")
+            .any(|arg| log_metadata_option(arg)),
         b"cargo" => {
             has_any(arguments, &[b"--json"])
                 || option_values(arguments, b"--message-format", b"")

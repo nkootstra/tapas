@@ -187,23 +187,11 @@ impl StreamKind {
         }
         let compose = command == b"docker-compose"
             || command == b"docker" && argv.get(1).is_some_and(|value| value == "compose");
-        let preserve_metadata = argv.iter().any(|argument| {
-            let argument = argument.as_encoded_bytes();
-            argument == b"-t"
-                || [
-                    b"--timestamps".as_slice(),
-                    b"--details",
-                    b"--prefix",
-                    b"--no-log-prefix",
-                ]
-                .iter()
-                .any(|option| {
-                    argument == *option
-                        || argument
-                            .strip_prefix(*option)
-                            .is_some_and(|rest| rest.starts_with(b"="))
-                })
-        });
+        let preserve_metadata = argv
+            .iter()
+            .skip(1)
+            .take_while(|arg| *arg != "--")
+            .any(|arg| crate::invocation_policy::log_metadata_option(arg.as_encoded_bytes()));
         Self::Logs {
             compose,
             docker: matches!(command, b"docker" | b"docker-compose"),
