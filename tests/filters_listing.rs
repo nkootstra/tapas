@@ -515,6 +515,16 @@ fn ls_block_modes_match_the_pinned_fixture_outputs() {
 }
 
 #[test]
+fn du_summary_keeps_earlier_ties_and_counts_displaced_rows_once() {
+    let input = b"2K\ta\n2K\tb\n2K\tc\n2K\td\n2K\te\n2K\tf\n2K\tg\n2K\th\n2K\ti\n2K\tj\n1K\tk\n9K\tl\n2K\tm\n";
+    let output = listing::dispatch_streams_argv(&[b"du", b"-sh"], input, b"", 0, false).unwrap();
+    assert_eq!(
+        output.stdout,
+        b"9K\tl\n2K\ta\n2K\tb\n2K\tc\n2K\td\n2K\te\n2K\tf\n2K\tg\n2K\th\n2K\ti\n5.0K\t(+3)\n"
+    );
+}
+
+#[test]
 fn du_dispatch_rounds_and_only_sorts_summarized_output() {
     let input = b"1.2G\t./vendor\n234M\t./build\n17K\t./src\n5G\t./huge\n";
     let expected_in_order = b"1.2G\t./vendor\n230M\t./build\n17K\t./src\n5G\t./huge\n";
