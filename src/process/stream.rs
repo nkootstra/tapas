@@ -543,9 +543,12 @@ mod tests {
         side.feed(
             concat!(
                 "[10:00:00] Starting compilation in watch mode...\n",
+                "[\x1b[90m9:03:00 AM\x1b[0m] Found 0 errors. Watching for file changes.\n",
+                "9:03:01 AM - File change detected. Starting incremental compilation...\n",
+                "9:03:01 AM - Found 0 errors. Watching for file changes.\n",
                 "src/app.ts:1:7 - error TS2322: bad type\n",
                 "        ~\n",
-                "Found 1 error. Watching for file changes.\n",
+                "09:03:02 - Found 1 error. Watching for file changes.\n",
                 "Found 0 errors. Watching for file changes.\n",
                 "Found 0 errors. Watching for file changes.\n",
             )
@@ -557,9 +560,10 @@ mod tests {
         assert_eq!(
             output,
             concat!(
+                "clean (0 errors)\n",
                 "src/app.ts:1:7 TS2322: bad type\n",
                 "        ~\n",
-                "Found 1 error. Watching for file changes.\n",
+                "09:03:02 - Found 1 error. Watching for file changes.\n",
                 "clean (0 errors)\n",
             )
             .as_bytes()
@@ -568,7 +572,7 @@ mod tests {
         let mut unknown = StreamSide::new(StreamKind::Tsc);
         let mut output = Vec::new();
         unknown
-            .feed(b"custom policy output\n", &mut output)
+            .feed(b"Found 0 errors in cache, build failed\n", &mut output)
             .unwrap();
         unknown
             .feed(b"Found 0 errors. Watching for file changes.\n", &mut output)
@@ -576,7 +580,7 @@ mod tests {
         unknown.finish(&mut output).unwrap();
         assert_eq!(
             output,
-            b"custom policy output\nFound 0 errors. Watching for file changes.\n"
+            b"Found 0 errors in cache, build failed\nFound 0 errors. Watching for file changes.\n"
         );
     }
 
