@@ -84,6 +84,32 @@ pub(super) fn apply_rg_files(input: &[u8]) -> Vec<u8> {
     output
 }
 
+// A match like ERROR:2:event is indistinguishable from path:line:text
+// without an explicit request for line numbers.
+pub(super) fn numbered_matches(argv: &[&[u8]]) -> bool {
+    let mut numbered = false;
+    for &arg in &argv[1..] {
+        match arg {
+            b"--line-number" => numbered = true,
+            b"--no-line-number" | b"--no-filename" | b"--heading" => return false,
+            _ if !arg.starts_with(b"-") => continue,
+            _ if !arg.starts_with(b"--") && arg[1..].iter().all(|c| b"niHFsSwxv".contains(c)) => {
+                numbered |= arg.contains(&b'n');
+            }
+            [b'-', b'j' | b'A' | b'B' | b'C' | b'm', n @ ..]
+                if !n.is_empty() && n.iter().all(u8::is_ascii_digit) => {}
+            // An unknown option may consume the next argument (e.g. -e -n).
+            _ if !numbered => return false,
+            // Even -- can be a pattern operand, so keep checking for overrides.
+            _ if !arg.starts_with(b"--") && (arg.contains(&b'N') || arg.contains(&b'I')) => {
+                return false;
+            }
+            _ => {}
+        }
+    }
+    numbered
+}
+
 pub(super) fn matches_rg_pattern(input: &[u8]) -> bool {
     input
         .split(|byte| *byte == b'\n')
