@@ -1295,3 +1295,42 @@ fn pytest_trims_wrapped_passes_but_keeps_the_file_for_a_later_skip() {
     );
     assert_eq!(output.stderr, b"CI notice");
 }
+
+#[test]
+fn pytest_preserves_quiet_details_even_when_configured_outside_argv() {
+    for details in [
+        "===== PASSES =====\n___ test_upload ___\n----- Captured stdout call -----\nsentinel\n",
+        "===== short test summary info =====\nPASSED test_ci.py::test_upload\n",
+        "CI warning: upload incomplete\n",
+        "CI notice\nERROR uploading results\n",
+        "..... [100%]\n",
+        "\x1b]plugin warning\x07\n",
+    ] {
+        let report = format!(". [100%]\n{details}1 passed in 0.02s\n");
+        let output =
+            test_tools::dispatch_streams_argv(&[b"pytest"], report.as_bytes(), b"", 0, false)
+                .unwrap();
+        assert_eq!(output.stdout, report.as_bytes(), "{details}");
+    }
+}
+
+#[test]
+fn pytest_still_summarizes_quiet_passes_without_details() {
+    for progress in [
+        ".. [ 50%]\n.. [100%]",
+        "....",
+        ".... [100%]\r",
+        "\x1b[32m....\x1b[0m [100%]",
+    ] {
+        let report = format!("{progress}\n4 passed in 0.02s\n");
+        let output = test_tools::dispatch_streams_argv(
+            &[b"pytest", b"-q"],
+            report.as_bytes(),
+            b"",
+            0,
+            false,
+        )
+        .unwrap();
+        assert_eq!(output.stdout, b"all tests passed\n");
+    }
+}
