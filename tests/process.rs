@@ -1626,3 +1626,34 @@ fn python_module_pip_list_preserves_package_row() {
     assert_eq!(report.exit_code, 0);
     assert_eq!(stdout, b"package 1.0\n");
 }
+
+#[test]
+fn docker_log_metadata_options_preserve_output() {
+    let command = FakeCommand::new(
+        "docker",
+        b"#!/bin/sh\nprintf 'api-1  | 2026-08-01T10:00:00Z ready\\napi-1  | 2026-08-01T10:00:01Z ready\\n'\n",
+    );
+    let program = command.path().to_str().unwrap();
+    for args in [
+        &[program, "logs", "--details"][..],
+        &[program, "logs", "-ft", "api"],
+        &[program, "compose", "logs", "-t"],
+        &[program, "compose", "logs", "--no-log-prefix"],
+        &[
+            program,
+            "compose",
+            "-f",
+            "compose.yml",
+            "logs",
+            "--timestamps=true",
+        ],
+    ] {
+        let output = tapas(args, b"", &[]);
+        assert!(output.status.success());
+        assert_eq!(
+            output.stdout,
+            b"api-1  | 2026-08-01T10:00:00Z ready\napi-1  | 2026-08-01T10:00:01Z ready\n",
+            "{args:?}"
+        );
+    }
+}
