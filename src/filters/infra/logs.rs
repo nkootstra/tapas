@@ -16,39 +16,34 @@ pub(super) fn compact_logs(stdout: &[u8], stderr: &[u8], compose: bool) -> Vec<u
 
 fn scan_logs(input: &[u8], output: &mut Vec<u8>, compose: bool) {
     let mut pending = Vec::new();
-    let mut pending_fingerprint = Vec::new();
+    let mut pending_start = 0;
     let mut repeats = 0usize;
     for raw in input.split(|byte| *byte == b'\n') {
         let clean = strip_ansi(raw);
         let line = clean.trim_ascii_end();
         if line.is_empty() {
-            flush_log(output, &mut pending, &mut pending_fingerprint, &mut repeats);
+            flush_log(output, &mut pending, &mut repeats);
             continue;
         }
         let normalized = normalize_log_line(line, compose);
-        let fingerprint = if compose {
-            normalized.clone()
+        let start = if compose {
+            0
         } else {
-            normalized[timestamp_end(&normalized)..].to_vec()
+            timestamp_end(&normalized)
         };
-        if repeats > 0 && fingerprint == pending_fingerprint {
+        if repeats > 0 && normalized[start..] == pending[pending_start..] {
             repeats += 1;
             continue;
         }
-        flush_log(output, &mut pending, &mut pending_fingerprint, &mut repeats);
-        pending = normalized;
-        pending_fingerprint = fingerprint;
+        flush_log(output, &mut pending, &mut repeats);
+        pending = normalized.into_owned();
+        pending_start = start;
         repeats = 1;
     }
-    flush_log(output, &mut pending, &mut pending_fingerprint, &mut repeats);
+    flush_log(output, &mut pending, &mut repeats);
 }
 
-fn flush_log(
-    output: &mut Vec<u8>,
-    pending: &mut Vec<u8>,
-    fingerprint: &mut Vec<u8>,
-    repeats: &mut usize,
-) {
+fn flush_log(output: &mut Vec<u8>, pending: &mut Vec<u8>, repeats: &mut usize) {
     if *repeats == 0 {
         return;
     }
@@ -64,7 +59,6 @@ fn flush_log(
     }
     output.push(b'\n');
     pending.clear();
-    fingerprint.clear();
     *repeats = 0;
 }
 

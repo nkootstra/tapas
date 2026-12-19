@@ -3,7 +3,7 @@ pub(super) struct LogState {
     preserve_metadata: bool,
     raw_passthrough: bool,
     pending: Vec<u8>,
-    fingerprint: Vec<u8>,
+    pending_start: usize,
     repeats: usize,
     startup: bool,
     pending_since: Option<Instant>,
@@ -16,7 +16,7 @@ impl LogState {
             preserve_metadata,
             raw_passthrough: false,
             pending: Vec::new(),
-            fingerprint: Vec::new(),
+            pending_start: 0,
             repeats: 0,
             startup: true,
             pending_since: None,
@@ -58,14 +58,14 @@ impl LogState {
         } else {
             timestamp_end(&normalized)
         };
-        if self.repeats > 0 && normalized[start..] == self.fingerprint {
+        if self.repeats > 0 && normalized[start..] == self.pending[self.pending_start..] {
             self.startup = false;
             self.repeats += 1;
             return Ok(());
         }
         self.flush(writer)?;
-        self.fingerprint.extend_from_slice(&normalized[start..]);
-        self.pending = normalized;
+        self.pending_start = start;
+        self.pending = normalized.into_owned();
         self.repeats = 1;
         self.pending_since = Some(Instant::now());
         Ok(())
@@ -107,7 +107,6 @@ impl LogState {
         }
         writer.write_all(b"\n")?;
         self.pending.clear();
-        self.fingerprint.clear();
         self.repeats = 0;
         Ok(())
     }

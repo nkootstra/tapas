@@ -215,7 +215,7 @@ pub(crate) fn trim_ascii_end_space(mut input: &[u8]) -> &[u8] {
     input
 }
 
-pub(crate) fn normalize_log_line(line: &[u8], compose: bool) -> Vec<u8> {
+pub(crate) fn normalize_log_line(line: &[u8], compose: bool) -> Cow<'_, [u8]> {
     if compose && let Some(pipe) = line.iter().position(|byte| *byte == b'|') {
         let service = line[..pipe].trim_ascii();
         if !service.is_empty() {
@@ -227,10 +227,10 @@ pub(crate) fn normalize_log_line(line: &[u8], compose: bool) -> Vec<u8> {
                 normalized.push(b' ');
                 normalized.extend_from_slice(payload);
             }
-            return normalized;
+            return Cow::Owned(normalized);
         }
     }
-    line.to_vec()
+    Cow::Borrowed(line)
 }
 
 pub(crate) fn timestamp_end(line: &[u8]) -> usize {
