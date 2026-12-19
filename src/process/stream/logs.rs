@@ -121,7 +121,8 @@ fn is_compose_line(line: &[u8]) -> bool {
             .any(|byte| !byte.is_ascii_whitespace());
     }
     let line = line.trim_ascii_start();
-    line.starts_with(b"Attaching to ")
+    is_service_exit(line)
+        || line.starts_with(b"Attaching to ")
         || line.starts_with(b"[+]")
         || line.starts_with(b"#")
         || [b"Container ".as_slice(), b"Network ", b"Volume "]
@@ -136,6 +137,17 @@ fn is_compose_line(line: &[u8]) -> bool {
         ]
         .iter()
         .any(|state| line.ends_with(state))
+}
+
+// A service can exit while the rest of the project is still streaming.
+fn is_service_exit(line: &[u8]) -> bool {
+    let Some(end) = line.iter().position(u8::is_ascii_whitespace) else {
+        return false;
+    };
+    let Some(code) = line[end..].strip_prefix(b" exited with code ") else {
+        return false;
+    };
+    end > 0 && !code.is_empty() && code.iter().all(u8::is_ascii_digit)
 }
 
 fn contains_word(line: &[u8], word: &[u8]) -> bool {

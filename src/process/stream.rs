@@ -447,6 +447,28 @@ mod tests {
     }
 
     #[test]
+    fn compose_exit_keeps_other_services_compacting_in_order() {
+        let mut side = StreamSide::new(StreamKind::Logs {
+            compose: true,
+            docker: true,
+            preserve_metadata: false,
+        });
+        let mut output = Vec::new();
+        side.feed(
+            b"api-1 | ready\nworker-1 | ready\n\r\x1b[Kapi-1 exited with code 17\n",
+            &mut output,
+        )
+        .unwrap();
+        side.feed(
+            b"worker-1 | ready\nworker-1 | ready\nworker-1 exited with code 0\n",
+            &mut output,
+        )
+        .unwrap();
+        side.finish(&mut output).unwrap();
+        assert_eq!(output, "api-1| ready\nworker-1| ready\n\r\x1b[Kapi-1 exited with code 17\nworker-1| ready ×2\nworker-1 exited with code 0\n".as_bytes());
+    }
+
+    #[test]
     fn compose_redraws_are_not_collapsed_as_repeated_log_messages() {
         let mut side = StreamSide::new(StreamKind::Logs {
             compose: true,
