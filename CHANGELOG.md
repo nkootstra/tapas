@@ -2,6 +2,18 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.24.1](https://github.com/nkootstra/tapas/compare/v0.24.0...v0.24.1) - 2026-12-19
+
+### Patch changes
+
+- keep compacting logs after the Compose attachment banner ([#283](https://github.com/nkootstra/tapas/pull/283))
+- preserve carriage-return progress records in Compose streams ([#282](https://github.com/nkootstra/tapas/pull/282))
+- preserve requested Docker log metadata in finite output ([#281](https://github.com/nkootstra/tapas/pull/281))
+- preserve date-prefixed labels and standalone timestamps in logs ([#280](https://github.com/nkootstra/tapas/pull/280))
+- preserve partial lines in live command output ([#278](https://github.com/nkootstra/tapas/pull/278))
+- show the first quiet log line sooner in follow mode ([#277](https://github.com/nkootstra/tapas/pull/277))
+- preserve diagnostics in colored mixed pytest reports ([#275](https://github.com/nkootstra/tapas/pull/275))
+
 ## [0.24.0](https://github.com/nkootstra/tapas/compare/v0.23.0...v0.24.0) - 2026-12-18
 
 ### Minor changes
