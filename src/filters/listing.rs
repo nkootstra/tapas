@@ -84,17 +84,9 @@ pub(crate) fn dispatch_streams_decision(
         && exit_code == 0
         && stderr.is_empty()
         && std::str::from_utf8(stdout).is_ok()
-        && grep::route(argv)
-        && let Some(grouped) = grep::compact(stdout)
+        && let Some(decision) = grep::compact(argv, stdout)
     {
-        if grouped.len() >= stdout.len() {
-            return Ok(StreamFilterDecision::Passthrough);
-        }
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
-            grouped,
-            Vec::new(),
-            EvidenceClass::PotentiallyLossy,
-        )));
+        return Ok(decision);
     }
     if command == b"find" {
         if matches_find_plain(stdout) {

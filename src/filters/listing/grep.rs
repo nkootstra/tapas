@@ -1,41 +1,53 @@
 use std::collections::BTreeMap;
 
-pub(super) fn route(argv: &[&[u8]]) -> bool {
+use super::{EvidenceClass, StreamFilterDecision, StreamFilterOutput};
+
+enum Format {
+    Plain,
+    Numbered,
+}
+
+fn route(argv: &[&[u8]]) -> Option<Format> {
+    let mut format = Format::Plain;
     let mut positionals = 0usize;
     let mut after_terminator = false;
     for argument in argv.get(1..).unwrap_or_default() {
         if !after_terminator && *argument == b"--" {
             after_terminator = true;
         } else if !after_terminator && argument.starts_with(b"--") {
-            if !matches!(
+            if *argument == b"--line-number" {
+                format = Format::Numbered;
+            } else if !matches!(
                 *argument,
                 b"--extended-regexp"
                     | b"--fixed-strings"
                     | b"--basic-regexp"
                     | b"--ignore-case"
-                    | b"--line-number"
                     | b"--with-filename"
                     | b"--word-regexp"
                     | b"--line-regexp"
                     | b"--invert-match"
             ) {
-                return false;
+                return None;
             }
         } else if !after_terminator && argument.starts_with(b"-") && argument.len() > 1 {
+            if argument.contains(&b'n') {
+                format = Format::Numbered;
+            }
             if !argument[1..].iter().all(|flag| b"EFGinvwHx".contains(flag)) {
-                return false;
+                return None;
             }
         } else {
             // The compact output format also uses ':' between the filename and
             // match. Without escaping, a target containing ':' is ambiguous.
             // Keep such invocations byte-exact instead of guessing the path.
             if positionals > 0 && argument.contains(&b':') {
-                return false;
+                return None;
             }
             positionals += 1;
         }
     }
-    positionals >= 3
+    (positionals >= 3).then_some(format)
 }
 
 /// Below this many matching lines a multi-file search is returned unchanged:
@@ -44,7 +56,15 @@ const MIN_COMPACT_LINES: usize = 200;
 /// Matches kept per file once the search is large enough to compact.
 const KEEP_PER_FILE: usize = 10;
 
-pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
+fn starts_with_line_number(field: &[u8]) -> bool {
+    field
+        .iter()
+        .position(|byte| *byte == b':')
+        .is_some_and(|end| end > 0 && field[..end].iter().all(u8::is_ascii_digit))
+}
+
+pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecision> {
+    let format = route(argv)?;
     let mut line_count = 0usize;
     let mut groups: BTreeMap<&[u8], (usize, Vec<&[u8]>)> = BTreeMap::new();
     for line in input
@@ -67,9 +87,19 @@ pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let mut output = Vec::new();
+    let mut elided_bytes = 0;
     for (path, (count, first)) in groups {
-        for line in first {
-            output.extend_from_slice(line);
+        for (index, line) in first.into_iter().enumerate() {
+            let hit = if index > 0
+                && matches!(format, Format::Numbered)
+                && starts_with_line_number(&line[path.len() + 1..])
+            {
+                elided_bytes += path.len();
+                &line[path.len()..]
+            } else {
+                line
+            };
+            output.extend_from_slice(hit);
             output.push(b'\n');
         }
         if count > KEEP_PER_FILE {
@@ -79,5 +109,13 @@ pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
             output.extend_from_slice(b" more matches\n");
         }
     }
-    Some(output)
+    // Only omit hits if grouping with full paths already saves bytes.
+    if output.len() + elided_bytes >= input.len() {
+        return Some(StreamFilterDecision::Passthrough);
+    }
+    Some(StreamFilterDecision::Applied(StreamFilterOutput::new(
+        output,
+        Vec::new(),
+        EvidenceClass::PotentiallyLossy,
+    )))
 }
