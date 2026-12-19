@@ -2,6 +2,18 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.26.0](https://github.com/nkootstra/tapas/compare/v0.25.0...v0.26.0) - 2026-12-19
+
+### Minor changes
+
+- search the newest matching test capture in one command ([#300](https://github.com/nkootstra/tapas/pull/300))
+
+### Patch changes
+
+- show nonzero ignored, measured and filtered counts in Cargo test summaries ([#302](https://github.com/nkootstra/tapas/pull/302))
+- keep passing pytest progress out of failure reports ([#301](https://github.com/nkootstra/tapas/pull/301))
+- release the capture lock before writing recall output ([#299](https://github.com/nkootstra/tapas/pull/299))
+
 ## [0.25.0](https://github.com/nkootstra/tapas/compare/v0.24.3...v0.25.0) - 2026-12-19
 
 ### Minor changes
