@@ -140,8 +140,9 @@ command after a successful capture. The hint appears only when standard error
 is a terminal. Omit `--hint` to keep both streams free of retrieval hints.
 
 Use `failures` for nonzero exits or `changed` when filtering changed the
-output, including successful runs. Supported commands are `pytest`, `pytest -q`,
-`pytest -v` and `cargo test`. Tapas buffers output until exit. It skips live,
+output, including successful runs. Supported commands are `cargo test` and `pytest`. For pytest, you can add
+`-q` or `-v` and optionally `--color=no` in either order.
+Tapas buffers output until exit. It skips live,
 lossless, plugin-processed, interrupted and incomplete runs. Capture is best
 effort. When the store is busy, a writer retries the lock up to 24 times,
 requesting a 1 ms pause between attempts. Scheduling can make the wait longer.
