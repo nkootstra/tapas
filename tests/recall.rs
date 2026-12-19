@@ -189,6 +189,43 @@ fn history_evicts_oldest_expires_on_access_and_purges() {
 }
 
 #[test]
+fn paused_retrieval_does_not_prevent_saving_another_failure() {
+    use std::io::Read;
+    use std::process::Stdio;
+
+    let home = Home::new();
+    let original = vec![b'x'; 1024 * 1024];
+    fs::write(home.0.join("out"), &original).unwrap();
+    assert_eq!(home.run(&["failures", "pytest"]).status.code(), Some(1));
+    let list = String::from_utf8(home.run(&["list"]).stdout).unwrap();
+    let id = list.split_whitespace().next().unwrap();
+    let mut reader = home
+        .command(&["stdout", id])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Read one byte to synchronize, then leave the output pipe full.
+    let mut first = [0];
+    reader
+        .stdout
+        .as_mut()
+        .unwrap()
+        .read_exact(&mut first)
+        .unwrap();
+    assert!(reader.try_wait().unwrap().is_none());
+
+    fs::write(home.0.join("out"), b"second failure").unwrap();
+    let second = home.run(&["failures", "pytest"]);
+    let rest = reader.wait_with_output().unwrap();
+    assert!(rest.status.success());
+    assert_eq!(first[0], original[0]);
+    assert_eq!(rest.stdout, original[1..]);
+    assert_eq!(second.status.code(), Some(1));
+    let saved = home.run(&["list", "--contains", "second failure"]);
+    assert!(saved.status.success() && !saved.stdout.is_empty());
+}
+
+#[test]
 fn locked_store_skips_capture_then_cleans_interrupted_write_on_next_access() {
     let home = Home::new();
     let root = home.0.join(".tapas-recall");

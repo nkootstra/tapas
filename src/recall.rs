@@ -240,12 +240,13 @@ impl Store {
     }
 
     fn read(
-        &self,
+        self,
         action: &str,
         id: Option<&str>,
         term: Option<&[u8]>,
         out: &mut dyn Write,
     ) -> io::Result<()> {
+        let mut listing = Vec::new();
         for (_, name) in self.entries.iter().rev() {
             let key = name.strip_prefix("capture-").unwrap();
             if id.is_some_and(|id| id != key) {
@@ -262,7 +263,7 @@ impl Store {
             let (mut file, status, a, b) = match open_record(path) {
                 Ok(record) => record,
                 Err(problem) if action == "list" => {
-                    writeln!(out, "{key} error={problem}")?;
+                    writeln!(listing, "{key} error={problem}")?;
                     continue;
                 }
                 Err(problem) => return Err(io::Error::other(format!("{problem} capture"))),
@@ -277,11 +278,15 @@ impl Store {
                         continue;
                     }
                 }
-                writeln!(out, "{key} exit={status} stdout={a} stderr={b}")?;
+                writeln!(listing, "{key} exit={status} stdout={a} stderr={b}")?;
                 continue;
             }
             let mut data = vec![0; a + b];
             file.read_exact(&mut data)?;
+            // The snapshot is complete. A slow output pipe must not hold
+            // the store lock while another test run tries to save.
+            drop(file);
+            drop(self);
             let (stdout, stderr) = data.split_at(a);
             if let Some(term) = term {
                 return search(stdout, stderr, term, out);
@@ -315,7 +320,8 @@ impl Store {
                 },
             ));
         }
-        Ok(())
+        drop(self);
+        out.write_all(&listing)
     }
 }
 
