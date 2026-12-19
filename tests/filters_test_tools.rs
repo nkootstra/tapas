@@ -298,6 +298,19 @@ fn pytest_keeps_failure_locations_after_blank_lines() {
 }
 
 #[test]
+fn cargo_summary_distinguishes_ignored_tests_from_an_empty_selection() {
+    let report = concat!(
+        "test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 12 filtered out; finished in 0.01s\n",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.02s\n",
+    );
+    let output = test_tools::apply_matched(report.as_bytes()).unwrap();
+    assert_eq!(
+        output.bytes,
+        b"res 0p 0f 1 ignored 12 filtered out 0.01s\nres 0p 0f 13 filtered out 0.02s\n"
+    );
+}
+
+#[test]
 fn cargo_test_stream_dispatch_compacts_nonzero_actionable_output() {
     let input = fixture("cargo_test_failing.txt");
     let expected = test_tools::apply_matched(&input).unwrap();
