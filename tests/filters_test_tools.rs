@@ -1240,3 +1240,39 @@ fn pytest_keeps_short_clean_summary_for_partial_verbose_progress() {
         assert_eq!(output.stdout, b"all tests passed\n");
     }
 }
+
+#[test]
+fn pytest_trims_only_passing_files_and_keeps_plugin_examples_after_progress() {
+    let report = b"===== test session starts =====\nplatform linux\ncollected 5 items\n\n\
+        tests/test_one.py ...            [ 60%]\ntest_extra.py s.                 [100%]\n\
+        example.py ... [100%]\n===== warnings summary =====\ntest_extra.py:3: UserWarning: legacy\n\
+        SKIPPED [1] test_extra.py:2: offline\n===== 4 passed, 1 skipped, 1 warning in 0.02s =====\n";
+    let output =
+        test_tools::dispatch_streams_argv(&[b"pytest", b"-rs"], report, b"CI notice", 0, false)
+            .unwrap();
+    assert_eq!(
+        output.stdout,
+        b"platform linux\ncollected 5 items\n\ntest_extra.py s.                 [100%]\n\
+        example.py ... [100%]\nwarnings summary\ntest_extra.py:3: UserWarning: legacy\n\
+        SKIPPED [1] test_extra.py:2: offline\n4 passed, 1 skipped, 1 warning in 0.02s\n"
+    );
+    assert_eq!(output.stderr, b"CI notice");
+}
+
+#[test]
+fn pytest_keeps_file_progress_when_rows_are_ambiguous_or_wrapped() {
+    for rows in [
+        "plugin.py ..[100%]",
+        "plugin.py .. [ 50%]\ntest_a.py .. [100%]",
+        "test_a.py . [ 50%]\n.s [100%]",
+        "test_a.py .. [ 50%]\nplugin status [100%]",
+    ] {
+        let report = format!(
+            "===== test session starts =====\nplatform linux\ncollected 3 items\n\n{rows}\n===== 2 passed, 1 skipped in 0.01s =====\n"
+        );
+        let output =
+            test_tools::dispatch_streams_argv(&[b"pytest"], report.as_bytes(), b"", 0, false)
+                .unwrap();
+        assert!(String::from_utf8(output.stdout).unwrap().contains(rows));
+    }
+}

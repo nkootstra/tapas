@@ -65,6 +65,11 @@ fn compact_report(stdout: &[u8], original: &[u8], has_stderr: bool) -> Option<Ve
         return None;
     }
 
+    let passes = std::str::from_utf8(&summary[..digits])
+        .ok()?
+        .parse::<usize>()
+        .ok();
+    let trim_files = complete_file_progress(lines.clone(), passes);
     let mut output = Vec::with_capacity(stdout.len());
     let mut collected = false;
     let mut in_details = false;
@@ -81,7 +86,12 @@ fn compact_report(stdout: &[u8], original: &[u8], has_stderr: bool) -> Option<Ve
             } else {
                 // Session-finish hooks can print examples of passing rows.
                 in_details = line.ends_with(b"[100%]");
-                if passing_progress(line) {
+                let passing = if trim_files {
+                    file_marks(line).is_some_and(|marks| marks.iter().all(|b| *b == b'.'))
+                } else {
+                    passing_progress(line)
+                };
+                if passing {
                     removed += 1;
                     continue;
                 }
@@ -98,12 +108,7 @@ fn compact_report(stdout: &[u8], original: &[u8], has_stderr: bool) -> Option<Ve
         return None;
     }
     // A plugin can also print a progress example during the run.
-    if removed > 0
-        && std::str::from_utf8(&summary[..digits])
-            .ok()?
-            .parse::<usize>()
-            != Ok(removed)
-    {
+    if !trim_files && removed > 0 && passes != Some(removed) {
         return Some(original.to_vec());
     }
     append_line(&mut output, summary);
@@ -147,22 +152,56 @@ fn collection_line(line: &[u8]) -> bool {
     line.starts_with(b"collecting ... collected ") || line.starts_with(b"collected ")
 }
 
+// A wrapped continuation may carry a skip for the preceding file. Only
+// trim a complete run of named rows, counting dots on retained rows too.
+fn complete_file_progress<'a>(
+    mut lines: impl Iterator<Item = &'a [u8]>,
+    passes: Option<usize>,
+) -> bool {
+    lines.find(|line| collection_line(line));
+    let mut dots = 0;
+    for line in lines.filter(|line| !line.is_empty()) {
+        let Some(marks) = file_marks(line) else {
+            return false;
+        };
+        dots += marks.iter().filter(|b| **b == b'.').count();
+        if line.ends_with(b"[100%]") {
+            return passes == Some(dots);
+        }
+    }
+    false
+}
+
+fn file_marks(line: &[u8]) -> Option<&[u8]> {
+    // Pytest pads the percentage to three columns and separates it from the marks.
+    if !matches!(line, [.., b' ', b'[', _, _, _, b'%', b']']) {
+        return None;
+    }
+    let body = progress_body(line)?;
+    let space = body.iter().position(|b| b.is_ascii_whitespace())?;
+    let marks = &body[space + 1..];
+    (body[..space].ends_with(b".py")
+        && !marks.is_empty()
+        && marks.iter().all(|b| matches!(b, b'.' | b's' | b'x' | b'X')))
+    .then_some(marks)
+}
+
+fn progress_body(line: &[u8]) -> Option<&[u8]> {
+    let body = line.strip_suffix(b"%]")?;
+    let index = body.iter().rposition(|b| *b == b'[')?;
+    let percent = body[index + 1..].trim_ascii_start();
+    matches!(percent, [b'0'..=b'9'] | [b'0'..=b'9', b'0'..=b'9'] | b"100")
+        .then(|| body[..index].trim_ascii_end())
+}
+
 // Verbose progress rows can follow a failure without a separating blank
 // line. Only discard a complete passing row within the test run.
 fn passing_progress(line: &[u8]) -> bool {
-    let Some(body) = line.strip_suffix(b"%]") else {
+    let Some(node) = progress_body(line).and_then(|body| body.strip_suffix(b" PASSED")) else {
         return false;
     };
-    let Some(index) = body.iter().rposition(|b| *b == b'[') else {
-        return false;
-    };
-    let percent = body[index + 1..].trim_ascii_start();
-    let Some(node) = body[..index].trim_ascii_end().strip_suffix(b" PASSED") else {
-        return false;
-    };
-    matches!(percent, [b'0'..=b'9'] | [b'0'..=b'9', b'0'..=b'9'] | b"100")
-        && find_subslice(node, b".py::")
-            .is_some_and(|end| end > 0 && !node[..end].iter().any(u8::is_ascii_whitespace))
+    find_subslice(node, b".py::")
+        .is_some_and(|end| end > 0 && !node[..end].iter().any(u8::is_ascii_whitespace))
 }
 
 fn scan_pytest(input: &[u8], output: &mut Vec<u8>) -> Option<()> {
