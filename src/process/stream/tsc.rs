@@ -18,7 +18,8 @@ impl TscState {
             }
             return Ok(());
         }
-        if trimmed.starts_with(b"Found 0 errors") {
+        let status = watch_status(trimmed);
+        if status == b"Found 0 errors. Watching for file changes." {
             if !self.clean_emitted {
                 writer.write_all(b"clean (0 errors)\n")?;
                 self.clean_emitted = true;
@@ -26,7 +27,10 @@ impl TscState {
             self.diagnostic_context = false;
             return Ok(());
         }
-        if trimmed.starts_with(b"Found ") && find_subslice(trimmed, b"error").is_some() {
+        if status.starts_with(b"Found ")
+            && (status.ends_with(b" error. Watching for file changes.")
+                || status.ends_with(b" errors. Watching for file changes."))
+        {
             append_written_line(writer, trimmed)?;
             self.clean_emitted = false;
             self.diagnostic_context = false;
@@ -52,19 +56,47 @@ impl TscState {
         if self.diagnostic_context {
             return append_written_line(writer, line);
         }
-        if find_subslice(trimmed, b"Starting compilation in watch mode").is_some()
-            || find_subslice(
-                trimmed,
-                b"File change detected. Starting incremental compilation",
-            )
-            .is_some()
-        {
+        if matches!(
+            status,
+            b"Starting compilation in watch mode..."
+                | b"File change detected. Starting incremental compilation..."
+        ) {
             return Ok(());
         }
         self.raw = true;
         append_written_line(writer, line)
     }
 }
+// Pretty output uses "[clock] message", plain output uses "clock - message".
+fn watch_status(line: &[u8]) -> &[u8] {
+    let (start, separator): (&[u8], &[u8]) = match line.strip_prefix(b"[") {
+        Some(rest) => (rest, b"] "),
+        None => (line, b" - "),
+    };
+    let Some(end) = find_subslice(start, separator) else {
+        return line;
+    };
+    let clock = &start[..end];
+    let time = clock
+        .strip_suffix(b" AM")
+        .or_else(|| clock.strip_suffix(b" PM"))
+        .unwrap_or(clock);
+    let [hours @ .., b':', m, mm, b':', s, ss] = time else {
+        return line;
+    };
+    if matches!(
+        hours,
+        [b'0'..=b'9'] | [b'0'..=b'1', b'0'..=b'9'] | [b'2', b'0'..=b'3']
+    ) && [*m, *s].iter().all(|d| matches!(d, b'0'..=b'5'))
+        && mm.is_ascii_digit()
+        && ss.is_ascii_digit()
+    {
+        &start[end + separator.len()..]
+    } else {
+        line
+    }
+}
+
 use super::line::append_written_line;
 use super::{find_subslice, strip_ansi};
 use std::io::{self, Write};
