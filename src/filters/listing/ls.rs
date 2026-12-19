@@ -65,7 +65,7 @@ fn apply_ls_flat(input: &[u8], columns: bool) -> Vec<u8> {
         }
     }
     if columns {
-        names.sort();
+        names.sort_unstable();
     }
     let mut output = Vec::with_capacity(input.len());
     for name in names {
@@ -140,7 +140,7 @@ fn apply_ls_blocks(input: &[u8], columns: bool) -> Option<Vec<u8>> {
         }
         if previous_blank && line.len() >= 2 && line.ends_with(b":") {
             if columns {
-                entries.sort();
+                entries.sort_unstable();
             }
             segments.push((header, std::mem::take(&mut entries)));
             header = Some(&line[..line.len() - 1]);
@@ -155,7 +155,7 @@ fn apply_ls_blocks(input: &[u8], columns: bool) -> Option<Vec<u8>> {
         }
     }
     if columns {
-        entries.sort();
+        entries.sort_unstable();
     }
     segments.push((header, entries));
 
