@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 const LIMIT: usize = 1024 * 1024;
 const SLOTS: usize = 8;
 const TTL: Duration = Duration::from_secs(86400);
-const USAGE: &str = "tapas-recall [--hint] <failures|changed> <pytest [-q|-v]|cargo test>\ntapas-recall list | purge | <show|stdout|stderr|delete> ID\ntapas-recall search ID LITERAL";
+const USAGE: &str = "tapas-recall [--hint] <failures|changed> <pytest [-q|-v] [--color=no]|cargo test>\ntapas-recall list | purge | <show|stdout|stderr|delete> ID\ntapas-recall search ID LITERAL";
 
 pub fn main_entry() -> i32 {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -89,9 +89,14 @@ pub fn main_entry() -> i32 {
 }
 
 fn eligible(cmd: &[std::ffi::OsString]) -> bool {
+    let verbosity = |arg: &std::ffi::OsString| arg == "-q" || arg == "-v";
     match cmd {
         [p] => p == "pytest",
-        [p, a] => (p == "pytest" && (a == "-q" || a == "-v")) || (p == "cargo" && a == "test"),
+        [p, a] if p == "pytest" => verbosity(a) || a == "--color=no",
+        [p, a, b] if p == "pytest" => {
+            (verbosity(a) && b == "--color=no") || (a == "--color=no" && verbosity(b))
+        }
+        [p, a] => p == "cargo" && a == "test",
         _ => false,
     }
 }

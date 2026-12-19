@@ -66,6 +66,34 @@ fn recover_a_compacted_failure_without_repeating_the_command() {
 }
 
 #[test]
+fn colorless_pytest_capture_preserves_arguments_and_rejects_extra_options() {
+    let home = Home::new();
+    fs::write(
+        home.0.join("pytest"),
+        b"#!/bin/sh\nprintf '%s\\n' \"$@\" >> args\n/bin/cat out\nexit 1\n",
+    )
+    .unwrap();
+    let rejected = home.run(&["failures", "pytest", "--color=no", "-s"]);
+    assert_eq!(rejected.status.code(), Some(2));
+    assert!(!home.0.join("args").exists());
+
+    for options in [
+        &["--color=no"][..],
+        &["-q", "--color=no"],
+        &["--color=no", "-v"],
+    ] {
+        let run = home.run(&[&["failures", "pytest"][..], options].concat());
+        assert_eq!(run.status.code(), Some(1));
+    }
+    let list = String::from_utf8(home.run(&["list"]).stdout).unwrap();
+    assert_eq!(list.lines().count(), 3);
+    assert_eq!(
+        fs::read(home.0.join("args")).unwrap(),
+        b"--color=no\n-q\n--color=no\n--color=no\n-v\n"
+    );
+}
+
+#[test]
 fn failure_capture_keeps_exact_streams_and_escapes_preview_controls() {
     let home = Home::new();
     fs::write(home.0.join("err"), b"\x1b[2J\xff\0").unwrap();
