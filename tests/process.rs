@@ -1664,6 +1664,39 @@ fn moderate_grep_keeps_whitespace_distinct_matches_above_the_generic_threshold()
 }
 
 #[test]
+fn single_file_grep_preserves_match_text_and_only_shortens_explicit_paths() {
+    let plain = "event  first\tvalue here\nevent first value here\n".repeat(90);
+    let mut numbered = String::new();
+    let mut prefixed = String::new();
+    let mut shortened = String::from("job.log");
+    for line in 1..=200 {
+        let hit = format!("{line}:event  first\tvalue here\n");
+        numbered.push_str(&hit);
+        prefixed.push_str(&format!("job.log:{hit}"));
+        shortened.push_str(&format!(":{hit}"));
+    }
+
+    for (flags, input, expected) in [
+        (&[][..], &plain, &plain),
+        (&["-n"][..], &numbered, &numbered),
+        (&["-nH"][..], &prefixed, &shortened),
+        (
+            &["--with-filename", "--line-number"][..],
+            &prefixed,
+            &shortened,
+        ),
+    ] {
+        let grep = FakeCommand::new("grep", format!("#!/bin/sh\nprintf '{input}'\n").as_bytes());
+        let mut args = vec![grep.path().as_os_str().to_owned()];
+        args.extend(flags.iter().map(OsString::from));
+        args.extend(["event", "job.log"].map(OsString::from));
+        let mut stdout = Vec::new();
+        run(&args, &mut stdout, &mut Vec::new(), RunOptions::default()).unwrap();
+        assert_eq!(stdout, expected.as_bytes(), "{flags:?}");
+    }
+}
+
+#[test]
 fn grep_keeps_file_order_and_all_hits_when_grouping_saves_no_bytes() {
     // Keep both cases above the generic filter threshold. At ten hits per
     // file grouping only reorders. At eleven the omission notices add bytes.
