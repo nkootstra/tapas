@@ -65,9 +65,6 @@ fn route<'a>(argv: &[&'a [u8]]) -> Option<Search<'a>> {
     })
 }
 
-/// Below this many matching lines a search is returned unchanged:
-/// it is cheap to read, and agents often want every hit.
-const MIN_COMPACT_LINES: usize = 200;
 /// Matches kept per file once the search is large enough to compact.
 const KEEP_PER_FILE: usize = 10;
 
@@ -102,46 +99,6 @@ fn ungrouped(input: &[u8], format: Format) -> Option<StreamFilterDecision> {
     )))
 }
 
-// Keep the first filename and the colon on every subsequent match. Check
-// the actual operand so a numeric or colon-rich payload stays opaque.
-fn explicit_path(input: &[u8], path: &[u8]) -> Option<StreamFilterDecision> {
-    use crate::filters::generic;
-    if path.is_empty()
-        || !generic::matches(input)
-        || input
-            .iter()
-            .any(|b| b.is_ascii_control() && !matches!(b, b'\n' | b'\t'))
-    {
-        return None;
-    }
-    let lines = input.split_inclusive(|b| *b == b'\n');
-    let mut size = path.len();
-    for line in lines.clone() {
-        let hit = line.strip_prefix(path)?;
-        if !hit.starts_with(b":") {
-            return None;
-        }
-        size += hit.len();
-    }
-    // A run count can be much smaller. Reuse it when it wins and free
-    // the generic buffer before allocating the exact display otherwise.
-    let mut result = generic::apply_matched(input).ok()?;
-    if size <= result.bytes.len() {
-        drop(result);
-        let mut bytes = Vec::with_capacity(size);
-        bytes.extend_from_slice(path);
-        for line in lines {
-            bytes.extend_from_slice(&line[path.len()..]);
-        }
-        result = crate::filters::FilterOutput::new(bytes, EvidenceClass::FactComplete);
-    }
-    Some(StreamFilterDecision::Applied(StreamFilterOutput::new(
-        result.bytes,
-        Vec::new(),
-        result.evidence,
-    )))
-}
-
 pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecision> {
     let Search {
         format,
@@ -152,13 +109,13 @@ pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecisi
         // Blank hits count too when grep prints no filename prefix.
         if input
             .split_inclusive(|byte| *byte == b'\n')
-            .nth(MIN_COMPACT_LINES - 1)
+            .nth(super::MIN_SEARCH_LINES - 1)
             .is_none()
         {
             return Some(StreamFilterDecision::Passthrough);
         }
         if with_filename && matches!(format, Format::Plain) {
-            return explicit_path(input, path);
+            return super::explicit_paths(input, &[path]);
         }
         // Never infer a filename from the contents of a single file.
         if matches!(format, Format::Numbered) && !with_filename {
@@ -170,7 +127,7 @@ pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecisi
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty());
     // Own moderate searches before generic filtering can merge distinct hits.
-    if lines.clone().nth(MIN_COMPACT_LINES - 1).is_none() {
+    if lines.clone().nth(super::MIN_SEARCH_LINES - 1).is_none() {
         return Some(StreamFilterDecision::Passthrough);
     }
     let mut groups: BTreeMap<&[u8], (usize, Vec<&[u8]>)> = BTreeMap::new();

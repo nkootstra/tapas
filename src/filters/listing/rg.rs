@@ -84,6 +84,47 @@ pub(super) fn apply_rg_files(input: &[u8]) -> Vec<u8> {
     output
 }
 
+// A single file or a config override may suppress filename output, making
+// even a known filename at the start of a line ambiguous.
+pub(super) fn plain_files(argv: &[&[u8]], input: &[u8]) -> Option<super::StreamFilterDecision> {
+    if input.len() <= crate::filters::generic::THRESHOLD_BYTES
+        || std::env::var_os("RIPGREP_CONFIG_PATH").is_some_and(|p| !p.is_empty())
+    {
+        return None;
+    }
+    let mut args = &argv[1..];
+    while let Some((&arg, rest)) = args.split_first() {
+        match arg {
+            b"--" => {
+                args = rest;
+                break;
+            }
+            b"-F" | b"-i" | b"-H" => args = rest,
+            [b'-', b'j', n @ ..] if !n.is_empty() && n.iter().all(u8::is_ascii_digit) => {
+                args = rest
+            }
+            _ if arg.starts_with(b"-") => return None,
+            _ => break,
+        }
+    }
+    let files = args.get(1..)?;
+    if files.len() < 2
+        || files
+            .iter()
+            .any(|file| file.starts_with(b"-") || file.contains(&b':'))
+        || input
+            .split_inclusive(|b| *b == b'\n')
+            .nth(super::MIN_SEARCH_LINES - 1)
+            .is_none()
+        || std::str::from_utf8(input).is_err()
+    {
+        return None;
+    }
+    let mut paths = files.to_vec();
+    paths.sort_unstable();
+    super::explicit_paths(input, &paths)
+}
+
 // A match like ERROR:2:event is indistinguishable from path:line:text
 // without an explicit request for line numbers.
 pub(super) fn numbered_matches(argv: &[&[u8]]) -> bool {
