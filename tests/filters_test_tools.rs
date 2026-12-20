@@ -1336,6 +1336,33 @@ fn pytest_still_summarizes_quiet_passes_without_details() {
 }
 
 #[test]
+fn pytest_trims_verified_quiet_passes_with_plugin_stderr() {
+    let details =
+        "===== slowest 1 durations =====\n0.02s call test_a.py::test_slow\n4 passed in 0.03s\n";
+    let stderr = b"CI warning: upload incomplete";
+    for (progress, trim) in [
+        (".. [ 50%]\n.. [100%]\n", true),
+        (".. [ 50%]\n.s. [100%]\n", false),
+        (".. [ 50%]\n. [100%]\n", false),
+    ] {
+        let report = format!("{progress}{details}");
+        let output = test_tools::dispatch_streams_argv(
+            &[b"pytest", b"-q"],
+            report.as_bytes(),
+            stderr,
+            0,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            output.stdout,
+            if trim { details } else { &report }.as_bytes()
+        );
+        assert_eq!(output.stderr, stderr);
+    }
+}
+
+#[test]
 fn pytest_trims_only_pass_rows_before_quiet_mixed_details() {
     let details = ".... [100%]\nCI upload incomplete\n===== warnings summary =====\n\
         test_a.py:9: UserWarning: ERROR status=42\n===== slowest 1 durations =====\n\
