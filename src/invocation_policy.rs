@@ -531,36 +531,7 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
                 || has_option(arguments, b"--stderr", b"", false)
         }
         b"cat" | b"bat" | b"batcat" => arguments.iter().any(|argument| argument.starts_with(b"-")),
-        b"grep" => arguments.iter().any(|argument| {
-            matches!(
-                *argument,
-                b"-c"
-                    | b"--count"
-                    | b"-l"
-                    | b"--files-with-matches"
-                    | b"-L"
-                    | b"--files-without-match"
-                    | b"-o"
-                    | b"--only-matching"
-                    | b"-q"
-                    | b"--quiet"
-                    | b"-b"
-                    | b"--byte-offset"
-                    | b"-z"
-                    | b"--null-data"
-                    | b"-Z"
-                    | b"--null"
-                    | b"-a"
-                    | b"--text"
-                    | b"-I"
-                    | b"--binary-files"
-            ) || argument.starts_with(b"-A")
-                || argument.starts_with(b"-B")
-                || argument.starts_with(b"-C")
-                || argument.starts_with(b"--after-context")
-                || argument.starts_with(b"--before-context")
-                || argument.starts_with(b"--context")
-        }),
+        b"grep" => grep_requests_exact(arguments),
         b"find" => has_any(
             arguments,
             &[
@@ -669,38 +640,80 @@ fn short_option_joined(argument: &[u8], option: &[u8]) -> bool {
     argument.starts_with(option) && argument.len() > option.len()
 }
 
-fn diff_requests_exact(arguments: &[&[u8]]) -> bool {
+fn grep_requests_exact(arguments: &[&[u8]]) -> bool {
+    const GREP_FLAGS: &[&[u8]] = &[
+        b"-c",
+        b"--count",
+        b"-l",
+        b"--files-with-matches",
+        b"-L",
+        b"--files-without-match",
+        b"-o",
+        b"--only-matching",
+        b"-q",
+        b"--quiet",
+        b"-b",
+        b"--byte-offset",
+        b"-z",
+        b"--null-data",
+        b"-Z",
+        b"--null",
+        b"-a",
+        b"--text",
+        b"-I",
+        b"--binary-files",
+    ];
+
     arguments.iter().any(|argument| {
-        matches!(
-            *argument,
-            b"-c"
-                | b"--context"
-                | b"-C"
-                | b"-u"
-                | b"--unified"
-                | b"-U"
-                | b"-e"
-                | b"--ed"
-                | b"-f"
-                | b"--forward-ed"
-                | b"-n"
-                | b"--rcs"
-                | b"-y"
-                | b"--side-by-side"
-                | b"--left-column"
-                | b"--suppress-common-lines"
-                | b"-q"
-                | b"--brief"
-                | b"--normal"
-                | b"--color"
-                | b"--expand-tabs"
-                | b"-t"
-                | b"--initial-tab"
-                | b"-T"
-                | b"--strip-trailing-cr"
-                | b"-D"
-                | b"--ifdef"
-        ) || long_option(argument, b"--context")
+        if !argument.starts_with(b"-") {
+            return false;
+        }
+        GREP_FLAGS.contains(argument)
+            || argument.starts_with(b"-A")
+            || argument.starts_with(b"-B")
+            || argument.starts_with(b"-C")
+            || argument.starts_with(b"--after-context")
+            || argument.starts_with(b"--before-context")
+            || argument.starts_with(b"--context")
+    })
+}
+
+fn diff_requests_exact(arguments: &[&[u8]]) -> bool {
+    const DIFF_FLAGS: &[&[u8]] = &[
+        b"-c",
+        b"--context",
+        b"-C",
+        b"-u",
+        b"--unified",
+        b"-U",
+        b"-e",
+        b"--ed",
+        b"-f",
+        b"--forward-ed",
+        b"-n",
+        b"--rcs",
+        b"-y",
+        b"--side-by-side",
+        b"--left-column",
+        b"--suppress-common-lines",
+        b"-q",
+        b"--brief",
+        b"--normal",
+        b"--color",
+        b"--expand-tabs",
+        b"-t",
+        b"--initial-tab",
+        b"-T",
+        b"--strip-trailing-cr",
+        b"-D",
+        b"--ifdef",
+    ];
+    arguments.iter().any(|argument| {
+        if !argument.starts_with(b"-") {
+            return false;
+        }
+        DIFF_FLAGS.contains(argument)
+            || long_option(argument, b"--context")
             || long_option(argument, b"--unified")
             || long_option(argument, b"--color")
             || long_option(argument, b"--palette")
