@@ -870,6 +870,32 @@ fn log_and_show_preserve_unrecognized_or_subjectless_output() {
 }
 
 #[test]
+fn history_keeps_relationship_ids_and_automatic_notes() {
+    let commit = "commit 4192ea445d06762d32376533d479652757b64ad0";
+    let related = format!("{commit} 0123456789abcdef0123456789abcdef01234567\n\n    subject\n");
+    let plain = format!("{commit}\n\n    subject\n");
+    for (argv, input) in [
+        (
+            &[b"git".as_slice(), b"log", b"--children"][..],
+            related.clone(),
+        ),
+        (&[b"git", b"show", b"--parents", b"--stat"], related),
+        (
+            &[b"git", b"log"],
+            format!("{plain}\nNotes:\n    reviewed\n"),
+        ),
+        (
+            &[b"git", b"show", b"--stat"],
+            format!("{plain}\nNotes (review):\n    approved\n"),
+        ),
+    ] {
+        let output = git::dispatch_argv(argv, input.as_bytes(), b"", 0, false).unwrap();
+        assert_eq!(output.bytes, input.as_bytes(), "{argv:?}");
+        assert_eq!(output.evidence, EvidenceClass::ByteExact);
+    }
+}
+
+#[test]
 fn explicit_history_details_take_precedence_over_compaction() {
     let header = "commit 4192ea445d06762d32376533d479652757b64ad0\n\n    update\n";
     for (argv, detail) in [
@@ -877,6 +903,15 @@ fn explicit_history_details_take_precedence_over_compaction() {
             &[b"git".as_slice(), b"log", b"--numstat", b"-z"][..],
             "1\t2\tfile name\0",
         ),
+        (
+            &[b"git", b"log", b"--notes=review"],
+            "Anmerkungen (review):\n    approved\n",
+        ),
+        (
+            &[b"git", b"show", b"--show-notes"],
+            "Anmerkungen:\n    reviewed\n",
+        ),
+        (&[b"git", b"show", b"--show-signature"], "Good signature\n"),
         (&[b"git", b"show", b"--numstat"], "1\t2\tfile name\n"),
         (
             &[b"git", b"log", b"-wz"],
@@ -912,8 +947,8 @@ fn explicit_history_details_take_precedence_over_compaction() {
     }
 
     let output = git::dispatch_argv(
-        &[b"git", b"log", b"-Supdate", b"--", b"--numstat"],
-        header.as_bytes(),
+        &[b"git", b"log", b"-Supdate", b"--", b"--numstat", b"--notes"],
+        format!("{header}\n    Notes: ordinary message\n").as_bytes(),
         b"",
         0,
         false,

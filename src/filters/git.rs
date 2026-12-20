@@ -109,6 +109,11 @@ pub fn dispatch_argv(
 // summary nor the diffstat parser can reproduce. Check before choosing either.
 fn history_requests_details(args: &[&[u8]]) -> bool {
     const DETAILS: &[&[u8]] = &[
+        b"--parents",
+        b"--children",
+        b"--notes",
+        b"--show-notes",
+        b"--show-signature",
         b"--numstat",
         b"--raw",
         b"--summary",
@@ -154,6 +159,12 @@ fn compact_history(
 ) -> Option<FilterOutput> {
     // Configured log formats and objects shown by ID need not be commit logs.
     if !matches_log(stdout) || history_requests_details(args) {
+        return None;
+    }
+    // Git can display notes by default. Commit messages are indented,
+    // so only match a notes heading at the start of a line.
+    if find_subslice(stdout, b"\nNotes:").is_some() || find_subslice(stdout, b"\nNotes (").is_some()
+    {
         return None;
     }
     let bytes = if has_stat_arg(args) || has_arg(args, b"--shortstat") {
