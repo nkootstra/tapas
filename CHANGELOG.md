@@ -2,6 +2,14 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.26.2](https://github.com/nkootstra/tapas/compare/v0.26.1...v0.26.2) - 2026-12-20
+
+### Patch changes
+
+- preserve git show output for multiple objects ([#338](https://github.com/nkootstra/tapas/pull/338))
+- preserve Git histories containing subjectless commits ([#337](https://github.com/nkootstra/tapas/pull/337))
+- trim quiet pytest progress when plugins write to stderr ([#336](https://github.com/nkootstra/tapas/pull/336))
+
 ## [0.26.1](https://github.com/nkootstra/tapas/compare/v0.26.0...v0.26.1) - 2026-12-20
 
 ### Patch changes
