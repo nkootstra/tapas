@@ -127,6 +127,19 @@ pub(crate) fn dispatch_streams_decision(
         )));
     }
     if command == b"du" {
+        if du::lists_all_files(argv) {
+            if exit_code == 0
+                && stderr.is_empty()
+                && let Some(bytes) = du::compact_all(stdout)
+            {
+                return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+                    bytes,
+                    Vec::new(),
+                    EvidenceClass::FactComplete,
+                )));
+            }
+            return Ok(StreamFilterDecision::Passthrough);
+        }
         if !matches_du(stdout) {
             return Ok(StreamFilterDecision::Unchanged);
         }
