@@ -105,6 +105,26 @@ pub fn dispatch_argv(
         .map(|output| output.unwrap_or_else(|| passthrough(stdout)))
 }
 
+fn compact_history(
+    args: &[&[u8]],
+    stdout: &[u8],
+    compact: fn(&[u8]) -> Vec<u8>,
+) -> Option<FilterOutput> {
+    // Configured log formats and objects shown by ID need not be commit logs.
+    if !matches_log(stdout) {
+        return None;
+    }
+    let bytes = if has_stat_arg(args) || has_arg(args, b"--shortstat") {
+        apply_log_stat_compact(stdout)
+    } else {
+        compact(stdout)
+    };
+    // A header without a usable subject can otherwise trigger the CLI's
+    // "no output" hint even though Git returned content.
+    (!bytes.trim_ascii().is_empty())
+        .then(|| FilterOutput::new(bytes, EvidenceClass::PotentiallyLossy))
+}
+
 fn try_dispatch_argv(
     argv: &[&[u8]],
     stdout: &[u8],
@@ -183,16 +203,8 @@ fn try_dispatch_argv(
                 || has_format_or_pretty_arg(args);
             if custom {
                 Ok(None)
-            } else if has_stat_arg(args) || has_arg(args, b"--shortstat") {
-                Ok(Some(FilterOutput::new(
-                    apply_log_stat_compact(stdout),
-                    EvidenceClass::PotentiallyLossy,
-                )))
             } else {
-                Ok(Some(FilterOutput::new(
-                    apply_log_compact(stdout),
-                    EvidenceClass::PotentiallyLossy,
-                )))
+                Ok(compact_history(args, stdout, apply_log_compact))
             }
         }
         b"show" => {
@@ -212,16 +224,8 @@ fn try_dispatch_argv(
                 .any(|argument| !argument.starts_with(b"-") && argument.contains(&b':'));
             if summary || has_format_or_pretty_arg(args) || blob {
                 Ok(None)
-            } else if has_stat_arg(args) || has_arg(args, b"--shortstat") {
-                Ok(Some(FilterOutput::new(
-                    apply_log_stat_compact(stdout),
-                    EvidenceClass::PotentiallyLossy,
-                )))
             } else {
-                Ok(Some(FilterOutput::new(
-                    apply_show(stdout),
-                    EvidenceClass::PotentiallyLossy,
-                )))
+                Ok(compact_history(args, stdout, apply_show))
             }
         }
         b"branch" => Ok(Some(FilterOutput::new(

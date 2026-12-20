@@ -846,6 +846,30 @@ fn argv_log_dispatch_matches_oracle_and_honors_custom_format_bypasses() {
 }
 
 #[test]
+fn log_and_show_preserve_unrecognized_or_subjectless_output() {
+    let header = "commit 4192ea445d06762d32376533d479652757b64ad0\n";
+    for (argv, input) in [
+        (
+            &[b"git".as_slice(), b"log"][..],
+            format!("\x1b[33m{}\x1b[m\n\n    subject\n", header.trim_end()),
+        ),
+        (
+            &[b"git", b"show", b"v1"],
+            format!("tag v1\nrelease notes\n\n{header}\n    subject\n"),
+        ),
+        (
+            &[b"git", b"log", b"--stat"],
+            format!("{header}Author: A <a@example.com>\n\n"),
+        ),
+        (&[b"git", b"show"], header.to_owned()),
+    ] {
+        let output = git::dispatch_argv(argv, input.as_bytes(), b"", 0, false).unwrap();
+        assert_eq!(output.evidence, EvidenceClass::ByteExact, "{argv:?}");
+        assert_eq!(output.bytes, input.as_bytes(), "{argv:?}");
+    }
+}
+
+#[test]
 fn argv_log_stat_dispatch_matches_the_pinned_oracle() {
     let input = fixture("git_log_stat.txt");
     let expected = concat!(
