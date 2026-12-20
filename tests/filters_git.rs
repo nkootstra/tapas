@@ -870,11 +870,24 @@ fn log_and_show_preserve_unrecognized_or_subjectless_output() {
 }
 
 #[test]
-fn history_keeps_relationship_ids_and_automatic_notes() {
+fn history_preserves_relationships_notes_and_signatures() {
     let commit = "commit 4192ea445d06762d32376533d479652757b64ad0";
+    let unsigned = "commit 0123456789abcdef0123456789abcdef01234567\nAuthor: A\n\n    first\n";
     let related = format!("{commit} 0123456789abcdef0123456789abcdef01234567\n\n    subject\n");
     let plain = format!("{commit}\n\n    subject\n");
     for (argv, input) in [
+        (
+            &[b"git".as_slice(), b"log", b"--stat"][..],
+            format!(
+                "{unsigned}\n{commit}\nGood \"git\" signature\nNo principal matched.\nAuthor: B\n\n    second\n"
+            ),
+        ),
+        (
+            &[b"git", b"show"],
+            format!(
+                "{commit}\ngpg: BAD signature\nMerge: abcdef0 1234567\nAuthor: B\n\n    merge\n"
+            ),
+        ),
         (
             &[b"git".as_slice(), b"log", b"--children"][..],
             related.clone(),
