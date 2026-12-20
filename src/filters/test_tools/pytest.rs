@@ -39,9 +39,9 @@ pub(super) fn compact_session(stdout: &[u8], exit_code: i32, has_stderr: bool) -
     compact_report(&pytest_text(stdout)?, stdout, has_stderr)
 }
 
-// A quiet mixed summary lacks the usual session header and "passed in"
-// marker. Validate the progress prefix and leave everything after it intact.
-fn compact_quiet_mixed(stdout: &[u8], passes: usize) -> Option<Vec<u8>> {
+// Quiet reports lack a session header. Validate progress against the final
+// count and keep everything after the first complete progress block.
+fn compact_quiet(stdout: &[u8], passes: usize, clean: bool) -> Option<Vec<u8>> {
     let mut dots = 0;
     let mut output = Vec::new();
     let mut rest = stdout;
@@ -53,6 +53,9 @@ fn compact_quiet_mixed(stdout: &[u8], passes: usize) -> Option<Vec<u8>> {
         let passed = marks.iter().filter(|b| **b == b'.').count();
         dots += passed;
         if passed != marks.len() {
+            if clean {
+                return None;
+            }
             output.extend_from_slice(raw);
         }
         rest = &rest[raw.len()..];
@@ -96,7 +99,8 @@ fn compact_report(stdout: &[u8], original: &[u8], has_stderr: bool) -> Option<Ve
         framed_title(last, b"====")?
     };
     let digits = summary.iter().take_while(|b| b.is_ascii_digit()).count();
-    let clean = !quiet && has_pytest_success(summary);
+    // Without stderr, clean quiet sessions already have a shorter summary.
+    let clean = (!quiet || has_stderr) && has_pytest_success(summary);
     if digits == 0
         || !(clean || summary[digits..].starts_with(b" passed, "))
         || find_subslice(summary, b" in ").is_none()
@@ -113,7 +117,7 @@ fn compact_report(stdout: &[u8], original: &[u8], has_stderr: bool) -> Option<Ve
         if !matches!(summary.last(), Some(b's' | b')')) {
             return None;
         }
-        return compact_quiet_mixed(stdout, passes?);
+        return compact_quiet(stdout, passes?, clean);
     }
     let layout = complete_file_progress(lines.clone(), passes);
     let mut output = Vec::with_capacity(stdout.len());
