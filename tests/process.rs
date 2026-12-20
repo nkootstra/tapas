@@ -1664,6 +1664,40 @@ fn moderate_grep_keeps_whitespace_distinct_matches_above_the_generic_threshold()
 }
 
 #[test]
+fn explicit_grep_filename_keeps_exact_hits_when_shorter_than_run_counts() {
+    let path = "worker  one.log";
+    let mut original = String::new();
+    let mut shortened = path.to_owned();
+    for index in 0..200 {
+        let hit = format!(":{index}:event  first\tvalue\n");
+        original.push_str(path);
+        original.push_str(&hit);
+        shortened.push_str(&hit);
+    }
+    let repeated = "job.log:event repeated\n".repeat(500);
+    for (flag, file, input, expected) in [
+        ("-H", path, &original, shortened.as_str()),
+        (
+            "--with-filename",
+            "job.log",
+            &repeated,
+            "job.log:event repeated ×500\n",
+        ),
+    ] {
+        let grep = FakeCommand::new("grep", format!("#!/bin/sh\nprintf '{input}'\n").as_bytes());
+        let args = [
+            grep.path().as_os_str().to_owned(),
+            flag.into(),
+            "event".into(),
+            file.into(),
+        ];
+        let mut stdout = Vec::new();
+        run(&args, &mut stdout, &mut Vec::new(), RunOptions::default()).unwrap();
+        assert_eq!(stdout, expected.as_bytes(), "{flag}");
+    }
+}
+
+#[test]
 fn single_file_grep_preserves_match_text_and_only_shortens_explicit_paths() {
     let plain = "event  first\tvalue here\nevent first value here\n".repeat(90);
     let mut numbered = String::new();

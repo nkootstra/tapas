@@ -7,15 +7,16 @@ enum Format {
     Numbered,
 }
 
-struct Search {
+struct Search<'a> {
     format: Format,
-    single_target: bool,
+    single_target: Option<&'a [u8]>,
     with_filename: bool,
 }
 
-fn route(argv: &[&[u8]]) -> Option<Search> {
+fn route<'a>(argv: &[&'a [u8]]) -> Option<Search<'a>> {
     let mut with_filename = false;
     let mut format = Format::Plain;
+    let mut target = None;
     let mut positionals = 0usize;
     let mut after_terminator = false;
     for argument in argv.get(1..).unwrap_or_default() {
@@ -53,12 +54,13 @@ fn route(argv: &[&[u8]]) -> Option<Search> {
             if positionals > 0 && argument.contains(&b':') {
                 return None;
             }
+            target = Some(*argument);
             positionals += 1;
         }
     }
     (positionals >= 2).then_some(Search {
         format,
-        single_target: positionals == 2,
+        single_target: target.filter(|_| positionals == 2),
         with_filename,
     })
 }
@@ -100,13 +102,53 @@ fn ungrouped(input: &[u8], format: Format) -> Option<StreamFilterDecision> {
     )))
 }
 
+// Keep the first filename and the colon on every subsequent match. Check
+// the actual operand so a numeric or colon-rich payload stays opaque.
+fn explicit_path(input: &[u8], path: &[u8]) -> Option<StreamFilterDecision> {
+    use crate::filters::generic;
+    if path.is_empty()
+        || !generic::matches(input)
+        || input
+            .iter()
+            .any(|b| b.is_ascii_control() && !matches!(b, b'\n' | b'\t'))
+    {
+        return None;
+    }
+    let lines = input.split_inclusive(|b| *b == b'\n');
+    let mut size = path.len();
+    for line in lines.clone() {
+        let hit = line.strip_prefix(path)?;
+        if !hit.starts_with(b":") {
+            return None;
+        }
+        size += hit.len();
+    }
+    // A run count can be much smaller. Reuse it when it wins and free
+    // the generic buffer before allocating the exact display otherwise.
+    let mut result = generic::apply_matched(input).ok()?;
+    if size <= result.bytes.len() {
+        drop(result);
+        let mut bytes = Vec::with_capacity(size);
+        bytes.extend_from_slice(path);
+        for line in lines {
+            bytes.extend_from_slice(&line[path.len()..]);
+        }
+        result = crate::filters::FilterOutput::new(bytes, EvidenceClass::FactComplete);
+    }
+    Some(StreamFilterDecision::Applied(StreamFilterOutput::new(
+        result.bytes,
+        Vec::new(),
+        result.evidence,
+    )))
+}
+
 pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecision> {
     let Search {
         format,
         single_target,
         with_filename,
     } = route(argv)?;
-    if single_target {
+    if let Some(path) = single_target {
         // Blank hits count too when grep prints no filename prefix.
         if input
             .split_inclusive(|byte| *byte == b'\n')
@@ -114,6 +156,9 @@ pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecisi
             .is_none()
         {
             return Some(StreamFilterDecision::Passthrough);
+        }
+        if with_filename && matches!(format, Format::Plain) {
+            return explicit_path(input, path);
         }
         // Never infer a filename from the contents of a single file.
         if matches!(format, Format::Numbered) && !with_filename {
