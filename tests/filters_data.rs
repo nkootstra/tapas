@@ -488,6 +488,23 @@ fn file_readers_dispatch_byte_exact_without_the_outline_opt_in() {
 }
 
 #[test]
+fn outlines_keep_control_flow_and_only_hide_method_bodies_in_source_files() {
+    let mut input = b"const enabled = true;\nif (enabled) {\n    register();\n}\nclass Worker {\n    ifReady() {\n".to_vec();
+    input.extend_from_slice(&b"        run();\n".repeat(40));
+    input.extend_from_slice(b"    }\n}");
+
+    let outline = data::outline_file_read(&[b"cat", b"worker.ts"], &input, b"", 0).unwrap();
+    assert_eq!(
+        outline.stdout,
+        b"const enabled = true;\nif (enabled) {\n    register();\n}\nclass Worker {\n    ifReady() {\n    // ... (41 lines)\n    }\n}\n"
+    );
+    assert_eq!(
+        data::outline_file_read(&[b"cat", b"worker.ts.md"], &input, b"", 0),
+        None
+    );
+}
+
+#[test]
 fn cat_outline_marks_each_omitted_python_body() {
     let mut input = Vec::new();
     input.extend_from_slice(b"def first():\n");

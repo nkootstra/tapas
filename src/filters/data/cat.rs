@@ -22,22 +22,45 @@ fn detect_language(argv: &[&[u8]]) -> Language {
     if dot == 0 {
         return Language::Unknown;
     }
-    match &basename[dot + 1..] {
-        b"rs" => Language::Rust,
-        b"zig" => Language::Zig,
-        b"go" => Language::Go,
-        b"py" | b"pyi" => Language::Python,
-        b"ts" | b"tsx" | b"mts" => Language::TypeScript,
-        b"js" | b"jsx" | b"mjs" => Language::JavaScript,
-        b"java" | b"kt" | b"kts" => Language::Java,
-        b"c" | b"h" | b"cpp" | b"cc" | b"hpp" | b"hh" => Language::Cpp,
-        b"rb" => Language::Ruby,
-        b"json" | b"yaml" | b"yml" | b"toml" | b"xml" | b"csv" | b"sql" | b"md" | b"markdown"
-        | b"html" | b"css" | b"txt" | b"env" | b"ini" | b"cfg" | b"conf" | b"lock" | b"sum" => {
-            Language::Data
-        }
-        _ => Language::Unknown,
-    }
+    const EXTENSIONS: &[(Language, &[&[u8]])] = &[
+        (Language::Rust, &[b"rs"]),
+        (Language::Zig, &[b"zig"]),
+        (Language::Go, &[b"go"]),
+        (Language::Python, &[b"py", b"pyi"]),
+        (Language::TypeScript, &[b"ts", b"tsx", b"mts"]),
+        (Language::JavaScript, &[b"js", b"jsx", b"mjs"]),
+        (Language::Java, &[b"java", b"kt", b"kts"]),
+        (Language::Cpp, &[b"c", b"h", b"cpp", b"cc", b"hpp", b"hh"]),
+        (Language::Ruby, &[b"rb"]),
+        (
+            Language::Data,
+            &[
+                b"json",
+                b"yaml",
+                b"yml",
+                b"toml",
+                b"xml",
+                b"csv",
+                b"sql",
+                b"md",
+                b"markdown",
+                b"html",
+                b"css",
+                b"txt",
+                b"env",
+                b"ini",
+                b"cfg",
+                b"conf",
+                b"lock",
+                b"sum",
+            ],
+        ),
+    ];
+    let extension = &basename[dot + 1..];
+    EXTENSIONS
+        .iter()
+        .find(|(_, exts)| exts.contains(&extension))
+        .map_or(Language::Unknown, |&(language, _)| language)
 }
 
 fn looks_like_code(input: &[u8]) -> bool {
@@ -230,6 +253,22 @@ fn is_ts_arrow_function(line: &[u8]) -> bool {
     find_subslice(&line[..arrow], b" = ").is_some()
 }
 
+fn is_non_method_keyword(token: &[u8]) -> bool {
+    let keywords: &[&[u8]] = match token.len() {
+        2 => &[b"if", b"do", b"in", b"of"],
+        3 => &[b"for", b"new"],
+        4 => &[b"else", b"with", b"case", b"enum", b"type", b"void"],
+        5 => &[b"while", b"catch", b"class", b"await", b"yield", b"throw"],
+        6 => &[
+            b"switch", b"return", b"typeof", b"delete", b"import", b"export",
+        ],
+        8 => &[b"function"],
+        9 => &[b"interface", b"namespace"],
+        _ => return false,
+    };
+    keywords.contains(&token)
+}
+
 fn is_ts_method_shorthand(line: &[u8]) -> bool {
     if !line.ends_with(b"{") || find_subslice(line, b"=>").is_some() {
         return false;
@@ -247,37 +286,7 @@ fn is_ts_method_shorthand(line: &[u8]) -> bool {
         .filter(|token| !token.is_empty())
     {
         saw_token = true;
-        if matches!(
-            token,
-            b"if"
-                | b"else"
-                | b"for"
-                | b"while"
-                | b"switch"
-                | b"catch"
-                | b"do"
-                | b"with"
-                | b"return"
-                | b"case"
-                | b"function"
-                | b"class"
-                | b"interface"
-                | b"enum"
-                | b"namespace"
-                | b"type"
-                | b"new"
-                | b"typeof"
-                | b"await"
-                | b"yield"
-                | b"throw"
-                | b"delete"
-                | b"void"
-                | b"in"
-                | b"of"
-                | b"import"
-                | b"export"
-        ) || !is_ident_like_token(token)
-        {
+        if is_non_method_keyword(token) || !is_ident_like_token(token) {
             return false;
         }
     }
