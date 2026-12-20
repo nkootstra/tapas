@@ -63,6 +63,30 @@ fn starts_with_line_number(field: &[u8]) -> bool {
         .is_some_and(|end| end > 0 && field[..end].iter().all(u8::is_ascii_digit))
 }
 
+// Keep every hit when grouping is unavailable. Generic filtering can
+// collapse whitespace in both the filename and the matched text.
+fn ungrouped(input: &[u8], format: Format) -> Option<StreamFilterDecision> {
+    if matches!(format, Format::Plain) {
+        return None;
+    }
+    for line in input
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+    {
+        let Some(colon) = line.iter().position(|byte| *byte == b':') else {
+            return Some(StreamFilterDecision::Passthrough);
+        };
+        if colon == 0 || !starts_with_line_number(&line[colon + 1..]) {
+            return Some(StreamFilterDecision::Passthrough);
+        }
+    }
+    Some(StreamFilterDecision::Applied(StreamFilterOutput::new(
+        super::apply_rg_pattern(input),
+        Vec::new(),
+        EvidenceClass::FactComplete,
+    )))
+}
+
 pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecision> {
     let format = route(argv)?;
     let lines = input
@@ -74,10 +98,12 @@ pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecisi
     }
     let mut groups: BTreeMap<&[u8], (usize, Vec<&[u8]>)> = BTreeMap::new();
     for line in lines {
-        let colon = line.iter().position(|byte| *byte == b':')?;
+        let Some(colon) = line.iter().position(|byte| *byte == b':') else {
+            return ungrouped(input, format);
+        };
         let path = &line[..colon];
         if path.is_empty() || path.iter().any(|byte| byte.is_ascii_whitespace()) {
-            return None;
+            return ungrouped(input, format);
         }
         let (count, first) = groups.entry(path).or_default();
         *count += 1;
@@ -86,7 +112,7 @@ pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecisi
         }
     }
     if groups.len() < 2 {
-        return None;
+        return ungrouped(input, format);
     }
     let mut output = Vec::new();
     let mut elided_bytes = 0;
