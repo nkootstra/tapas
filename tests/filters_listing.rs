@@ -104,6 +104,9 @@ fn grep_compacts_only_large_path_prefixed_multi_file_human_matches() {
     .unwrap();
     assert_eq!(no_match.evidence, EvidenceClass::ByteExact);
 
+    let plain = ["src/a.rs", "src/b.rs"]
+        .map(|path| format!("{path}:needle  value:42\n").repeat(110))
+        .concat();
     let terminated = listing::dispatch_streams_argv(
         &[
             b"grep",
@@ -113,18 +116,20 @@ fn grep_compacts_only_large_path_prefixed_multi_file_human_matches() {
             b"--",
             b"--count",
         ],
-        &input,
+        plain.as_bytes(),
         b"",
         0,
         false,
     )
     .unwrap();
     assert_eq!(terminated.evidence, EvidenceClass::PotentiallyLossy);
-    assert!(
-        terminated
-            .stdout
-            .starts_with(b"src/a.rs:0: needle alpha\nsrc/a.rs:1: needle alpha\n")
-    );
+    let expected = ["src/a.rs", "src/b.rs"]
+        .map(|path| {
+            let hits = ":needle  value:42\n".repeat(10);
+            format!("{path}{hits}{path}: ... 100 more matches\n")
+        })
+        .concat();
+    assert_eq!(terminated.stdout, expected.as_bytes());
 
     let colon_path_input = (0..110)
         .flat_map(|line| {

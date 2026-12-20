@@ -196,8 +196,8 @@ pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecisi
     for (path, (count, first)) in groups {
         for (index, line) in first.into_iter().enumerate() {
             let hit = if index > 0
-                && matches!(format, Format::Numbered)
-                && starts_with_line_number(&line[path.len() + 1..])
+                && (matches!(format, Format::Plain)
+                    || starts_with_line_number(&line[path.len() + 1..]))
             {
                 elided_bytes += path.len();
                 &line[path.len()..]
