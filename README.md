@@ -297,7 +297,7 @@ Windows stable binaries are not published yet because the current runtime uses U
 
 Use `--version X.Y.Z` to install a specific tagged Unix release.
 
-Stable releases are prepared from pull request titles; the [release automation runbook](docs/github-app-release-automation.md#release-title-policy) defines the policy. Release-plz opens or updates a release pull request containing `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md`; GitHub automatically squash-merges it after the required checks pass and then creates a signed tag.
+Stable releases are prepared from pull request titles; the [release automation runbook](docs/github-app-release-automation.md#release-title-policy) defines the policy. Release-plz opens or updates a release pull request containing `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md`. After review and required checks, a maintainer squash-merges the PR to trigger signed tagging and publication.
 
 The signed tag triggers the existing checked-artifact pipeline. It verifies the tag and package version, builds each supported target, and publishes the GitHub Release only after CI succeeds. See [GitHub App release automation](docs/github-app-release-automation.md) for setup, credential rotation, and recovery.
 

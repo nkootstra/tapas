@@ -1,6 +1,6 @@
 # GitHub App release automation
 
-release-plz prepares version and changelog pull requests. GitHub automatically squash-merges a trusted release pull request after its required checks pass. The reusable Tapas release workflow then validates it and creates the signed release tag directly. The existing tag-triggered CI remains responsible for building checksummed binaries and publishing the GitHub Release.
+release-plz prepares version and changelog pull requests. A maintainer reviews the generated pull request and squash-merges it after its required checks pass. The reusable Tapas release workflow then validates it and creates the signed release tag directly. The existing tag-triggered CI remains responsible for building checksummed binaries and publishing the GitHub Release.
 
 ## Start a release
 
@@ -12,7 +12,7 @@ gh workflow run release-plz.yml --ref main
 
 Only dispatches on `main` prepare a release. The workflow considers all merged titles since the last version tag. For example, two patches and a minor feature after v0.20.0 produce v0.21.0 together. With no pending bump the workflow stops before opening a PR. Wait for the previous release tag before starting another batch.
 
-Running this workflow authorizes the automated release. Once the generated release pull request reaches `main`, the Tapas workflow creates a signed `vX.Y.Z` tag at the validated merge commit and the regular CI and publishing workflows run. release-plz does not create tags or GitHub Releases.
+Dispatch prepares the pull request and leaves it open for review. Once the generated release pull request reaches `main`, the Tapas workflow creates a signed `vX.Y.Z` tag at the validated merge commit and the regular CI and publishing workflows run. release-plz does not create tags or GitHub Releases.
 
 ## Required repository settings
 
@@ -32,7 +32,7 @@ Configure pull request merging under **Settings → General → Pull Requests**:
 2. Disable merge commits and rebase merging.
 3. Set the default squash commit title to **Pull request title**. Always use the pull request title so the validated `major:`, `minor:`, `patch:`, or `skip:` prefix reaches `main`.
 4. Protect `main` with **Require a pull request before merging**, **Require conversation resolution before merging**, and **Require linear history**. Apply the rule to administrators. A solo-maintainer repository can require zero approving reviews while still requiring the pull-request path.
-5. Require the uniquely named **CI gate** and **Release intent** checks from GitHub Actions. Enable **Require branches to be up to date before merging**. Configure these checks before merging any change that enables release-PR auto-merge.
+5. Require the uniquely named **CI gate** and **Release intent** checks from GitHub Actions. Enable **Require branches to be up to date before merging**.
 
 These repository settings are required setup and ensure the pull request title becomes the commit subject on `main`. The workflow does not inspect the repository merge settings at runtime. Before calculating a version, it validates the actual merged commit subject and fails closed only when a reserved release-intent prefix is malformed. The equivalent GitHub CLI commands for configuring the merge settings and strict required checks are:
 
@@ -113,15 +113,21 @@ Pull request titles may use one release-intent prefix:
 
 An unprefixed title does not create a release. It remains pending and appears under **Other changes** when a later `major:`, `minor:`, or `patch:` pull request creates one. A reserved prefix must be lowercase, followed by a colon and one space, then a nonblank single-line description; malformed reserved prefixes fail the required title check.
 
-When several pull requests are awaiting release, the highest intent wins. Release-plz maintains one release PR containing the accumulated version, lockfile, and changelog changes. The release App suspends any earlier auto-merge request before updating that PR, validates its final head and exact file set, and re-enables squash auto-merge against that head only.
+When several pull requests are awaiting release, the highest intent wins. Release-plz maintains one release PR containing the accumulated version, lockfile, and changelog changes. The release App suspends any earlier auto-merge request before updating that PR, validates its final head and exact file set, and reports the PR number, title and commit in the workflow summary.
 
-## Auto-merge operation and recovery
+## Review and merge the release
 
 The release App uses only Contents and Pull requests write permissions. It never receives Administration permission and never bypasses branch protection. Failed or pending required checks leave the release pull request open. If a newer merge to `main` makes the release branch stale, start a new run on `main` to refresh it and repeat the checks.
 
-If auto-merge is disabled or preparation fails while the release pull request remains open, start a fresh Release automation run on `main`. Replaying an older run may target a stale commit. A maintainer may disable an incorrect pending request with `gh pr merge <number> --disable-auto`; branch protections should remain enabled. A manual squash merge remains the break-glass fallback after validating the same release metadata and checks.
+After preparation succeeds, review the version, lockfile and changelog at the commit in the workflow summary. Wait for required checks, then squash-merge the reviewed commit using the exact PR title. For example, replace the values below with those from the summary.
 
-If release-plz reports that it did not create or update a pull request while a desired version is pending, preparation fails before editing or enabling auto-merge on any open branch. The workflow binds release-plz's structured pull-request output to the live App-owned pull request instead of adopting an older release branch by discovery alone.
+```sh
+gh pr merge 123 --squash --match-head-commit "REVIEWED_SHA" --subject "skip: prepare v1.2.3"
+```
+
+If preparation fails or the head changes, start a fresh run on current `main` and review the resulting commit again.
+
+If release-plz reports that it did not create or update a pull request while a desired version is pending, preparation fails before editing any open branch. The workflow binds release-plz's structured pull-request output to the live App-owned pull request instead of adopting an older release branch by discovery alone.
 
 If a stale release PR nevertheless merges, signing stops when the release branch did not include the merge parent. Do not retry tagging that incomplete batch. Revert the untagged version and changelog changes in a reviewed `skip:` PR and start a fresh run on `main`. All ordinary changes since the previous tag remain pending.
 
