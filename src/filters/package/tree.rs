@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn compact_package_tree(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let pnpm = is_pnpm_list(stdout);
     let mut root: Option<Vec<u8>> = None;
@@ -6,7 +8,7 @@ pub(super) fn compact_package_tree(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut nested_rows = 0usize;
     let mut in_section = false;
 
-    for raw in stdout.split(|byte| *byte == b'\n') {
+    for raw in stdout.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = trim_end(&clean);
         if line.is_empty() {
@@ -89,7 +91,7 @@ pub(super) fn compact_pnpm_list(stdout: &[u8]) -> Option<Vec<u8>> {
     let mut saw_root = false;
     let mut in_section = false;
     let mut dependency_rows = 0usize;
-    for raw in stdout.split(|byte| *byte == b'\n') {
+    for raw in stdout.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = trim_end(&clean).trim_ascii_start();
         if line.is_empty() {

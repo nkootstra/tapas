@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn compact_pnpm(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     #[derive(Clone, Copy)]
     enum Section {
@@ -17,7 +19,7 @@ pub(super) fn compact_pnpm(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
 
     for input in [stdout, stderr] {
         let mut section = Section::None;
-        for raw in input.split(|byte| *byte == b'\n') {
+        for raw in input.split(is_newline) {
             let clean = strip_ansi(raw);
             let line = trim_ascii(&clean);
             if line.is_empty() {

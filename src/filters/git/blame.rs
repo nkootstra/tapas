@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn matches_blame(input: &[u8]) -> bool {
     if input.len() < 60 {
         return false;
@@ -5,7 +7,7 @@ pub(super) fn matches_blame(input: &[u8]) -> bool {
     let mut checked = 0;
     let mut matched = 0;
     for line in input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .filter(|line| !line.is_empty())
         .take(5)
     {
@@ -28,7 +30,7 @@ pub(super) fn apply_blame(input: &[u8]) -> Vec<u8> {
     let mut last_date: &[u8] = b"";
     let mut last_author: &[u8] = b"";
 
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if line.is_empty() {
             continue;
         }
@@ -137,7 +139,7 @@ fn parse_blame_metadata(content: &[u8]) -> (&[u8], &[u8]) {
 
 fn truncate_blame_blocks(input: &[u8]) -> Vec<u8> {
     let lines: Vec<&[u8]> = input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .filter(|line| !line.is_empty())
         .collect();
     let mut output = Vec::with_capacity(input.len());

@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn matches_jest(input: &[u8]) -> bool {
     find_subslice(input, b"Test Suites:").is_some()
         || find_subslice(input, b"Test Files").is_some()
@@ -20,7 +22,7 @@ pub(super) fn apply_jest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
 
 fn has_jest_success(input: &[u8]) -> bool {
     find_subslice(input, b"Ran all test suites").is_some()
-        || input.split(|byte| *byte == b'\n').any(|line| {
+        || input.split(is_newline).any(|line| {
             find_subslice(line, b"Tests:").is_some()
                 && nonzero_count_before(line, b"passed")
                 && !nonzero_count_before(line, b"failed")
@@ -29,7 +31,7 @@ fn has_jest_success(input: &[u8]) -> bool {
 
 fn scan_jest(input: &[u8], output: &mut Vec<u8>) {
     let mut in_error_context = false;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let stripped = strip_ansi(raw);
         let line = stripped.trim_ascii();
         if line.is_empty() {
@@ -105,7 +107,7 @@ fn has_jest_failure(input: &[u8]) -> bool {
         return true;
     }
     input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .any(|line| nonzero_count_before(line, b"failed"))
 }
 

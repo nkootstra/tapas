@@ -1,4 +1,5 @@
 use super::{RecognizedStream, split_location};
+use crate::filters::is_newline;
 use crate::filters::{append_line, find_subslice, strip_ansi_csi};
 
 pub(super) fn classify_rubocop(input: &[u8]) -> Option<RecognizedStream> {
@@ -10,7 +11,7 @@ pub(super) fn classify_rubocop(input: &[u8]) -> Option<RecognizedStream> {
     let mut found_diagnostic = false;
     let mut found_summary = false;
     let mut in_diagnostic = false;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let clean = strip_ansi_csi(raw);
         let line = clean.trim_ascii_end();
         if is_offense(line) {

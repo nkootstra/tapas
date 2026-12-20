@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 /// Returns the input unchanged, claiming only that it is unchanged.
 ///
 /// The fallback every gate in this module aims at: a command tapas does not understand
@@ -48,7 +50,7 @@ pub(super) fn has_format_or_pretty_arg(argv: &[&[u8]]) -> bool {
 
 pub(super) fn compact_trimmed_lines(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         let line = line.trim_ascii();
         if !line.is_empty() {
             output.extend_from_slice(line);
@@ -68,7 +70,7 @@ pub(super) fn compact_remote(argv: &[&[u8]], input: &[u8]) -> Option<Vec<u8>> {
     }
 
     let mut output = Vec::with_capacity(input.len());
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if line.trim_ascii().is_empty() {
             continue;
         }
@@ -92,7 +94,7 @@ pub(super) fn compact_remote(argv: &[&[u8]], input: &[u8]) -> Option<Vec<u8>> {
 
 pub(super) fn compact_shortlog(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         let line = line.trim_ascii();
         if line.is_empty() {
             continue;
@@ -118,7 +120,7 @@ pub(super) fn compact_shortlog(input: &[u8]) -> Vec<u8> {
 
 pub(super) fn compact_worktree(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         let line = line.trim_ascii();
         if line.is_empty() {
             continue;
@@ -209,7 +211,7 @@ fn parse_reflog_line(line: &[u8]) -> Option<ReflogLine<'_>> {
 pub(super) fn apply_reflog(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let mut previous = None;
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if line.is_empty() {
             continue;
         }
@@ -243,7 +245,7 @@ pub(super) fn apply_branch(input: &[u8]) -> Vec<u8> {
     let mut locals = HashSet::new();
     let mut origins = HashSet::new();
     if has_remotes {
-        for raw in input.split(|byte| *byte == b'\n') {
+        for raw in input.split(is_newline) {
             let line = raw.strip_suffix(b"\r").unwrap_or(raw);
             let Some(token) = plain_branch_name(line) else {
                 continue;
@@ -259,7 +261,7 @@ pub(super) fn apply_branch(input: &[u8]) -> Vec<u8> {
     }
 
     let mut output = Vec::with_capacity(input.len());
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
         if line.is_empty() {
             continue;

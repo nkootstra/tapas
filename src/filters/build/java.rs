@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 #[derive(Default)]
 struct GradleState {
     in_cause_block: bool,
@@ -21,7 +23,7 @@ fn scan_gradle(input: &[u8], output: &mut Vec<u8>, state: &mut GradleState) {
     if input.is_empty() {
         return;
     }
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = trim_ascii(&clean);
         if line.is_empty() {
@@ -116,7 +118,7 @@ pub(super) fn compact_maven(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         if input.is_empty() {
             continue;
         }
-        for raw in input.split(|byte| *byte == b'\n') {
+        for raw in input.split(is_newline) {
             let clean = strip_ansi(raw);
             let line = trim_ascii(&clean);
             if line.is_empty() {

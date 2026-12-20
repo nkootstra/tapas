@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn du_has_summarize(argv: &[&[u8]]) -> bool {
     argv.iter().any(|argument| {
         matches!(*argument, b"-s" | b"--summarize")
@@ -13,7 +15,7 @@ pub(super) fn apply_wc(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         return stderr.to_vec();
     }
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    for raw in stdout.split(|byte| *byte == b'\n') {
+    for raw in stdout.split(is_newline) {
         if raw.is_empty() {
             continue;
         }
@@ -66,7 +68,7 @@ pub(super) fn env_is_listing(argv: &[&[u8]]) -> bool {
 pub(super) fn apply_env(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
     let mut in_sensitive_value = false;
-    for raw in stdout.split(|byte| *byte == b'\n') {
+    for raw in stdout.split(is_newline) {
         if raw.is_empty() {
             continue;
         }

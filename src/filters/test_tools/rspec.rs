@@ -1,4 +1,5 @@
 use super::find_subslice;
+use crate::filters::is_newline;
 
 pub(super) fn human_route(argv: &[&[u8]]) -> bool {
     let mut format = None;
@@ -42,7 +43,7 @@ pub(super) fn human_route(argv: &[&[u8]]) -> bool {
 pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
     let finished = line_start(input, b"Finished in ")?;
     let summary = input[finished..]
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .find(|line| rspec_summary(line))?;
     if let Some(failures) = line_start(input, b"Failures:") {
         return Some(input[failures..].to_vec());

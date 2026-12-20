@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn matches_status(input: &[u8]) -> bool {
     first_nonempty_line(input).is_some_and(|line| {
         line.starts_with(b"On branch ")
@@ -45,7 +47,7 @@ pub(super) fn apply_status(input: &[u8]) -> Vec<u8> {
     let mut run_key: &[u8] = b"";
     let mut run_dir: &[u8] = b"";
 
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if !branch_written {
             if let Some(name) = line.strip_prefix(b"On branch ") {
                 branch.extend_from_slice(&name[..name.len().min(256)]);

@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 #[derive(Clone, Copy)]
 struct TreeEntry<'a> {
     depth: usize,
@@ -22,7 +24,7 @@ fn is_tree_summary(line: &[u8]) -> bool {
 pub(super) fn apply_tree_compact(input: &[u8]) -> Option<Vec<u8>> {
     let mut entries = Vec::new();
     let mut summary = None;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
         if line.is_empty() {
             continue;

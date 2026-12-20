@@ -16,6 +16,12 @@ pub(crate) use util::{
     strip_ansi_csi, timestamp_end, trim_ascii_end_space,
 };
 
+// A single predicate lets the filters share slice::Split code instead of
+// generating a different iterator type for each identical closure.
+fn is_newline(byte: &u8) -> bool {
+    *byte == b'\n'
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EvidenceClass {
     ByteExact,

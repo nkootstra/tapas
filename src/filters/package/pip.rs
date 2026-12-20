@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn uv_list_options(args: &[&[u8]]) -> bool {
     let mut args = args.iter().copied();
     while let Some(flag) = args.next() {
@@ -25,7 +27,7 @@ pub(super) fn compact_list(stdout: &[u8], allow_outdated: bool) -> Option<Vec<u8
         line.split(|b| *b == b' ').filter(|s| !s.is_empty())
     }
 
-    let mut lines = stdout.strip_suffix(b"\n")?.split(|b| *b == b'\n');
+    let mut lines = stdout.strip_suffix(b"\n")?.split(is_newline);
     let mut header = fields(lines.next()?);
     if header.next()? != b"Package" || header.next()? != b"Version" {
         return None;
@@ -72,7 +74,7 @@ fn compact_pip_table(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         return stderr.to_vec();
     }
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    for raw in stdout.split(|byte| *byte == b'\n') {
+    for raw in stdout.split(is_newline) {
         if raw.is_empty() {
             continue;
         }
@@ -206,7 +208,7 @@ fn scan_pip_install(
     downloads: &mut usize,
     important: &mut Vec<u8>,
 ) {
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = trim_ascii(&clean);
         if line.is_empty() {

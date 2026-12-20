@@ -1,4 +1,5 @@
 use super::append_line;
+use crate::filters::is_newline;
 
 pub(super) fn compact(argv: &[&[u8]], stdout: &[u8]) -> Option<Vec<u8>> {
     match argv.get(1).copied()? {
@@ -13,14 +14,14 @@ pub(super) fn compact(argv: &[&[u8]], stdout: &[u8]) -> Option<Vec<u8>> {
 
 fn matches_table(input: &[u8], first: &[u8]) -> bool {
     input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .next()
         .is_some_and(|header| header.trim_ascii_start().starts_with(first))
 }
 
 fn compact_list(input: &[u8]) -> Option<Vec<u8>> {
     let mut output = Vec::new();
-    for line in input.split(|byte| *byte == b'\n').skip(1) {
+    for line in input.split(is_newline).skip(1) {
         let columns = fields(line);
         if columns.is_empty() {
             continue;
@@ -44,7 +45,7 @@ fn compact_list(input: &[u8]) -> Option<Vec<u8>> {
 
 fn compact_history(input: &[u8]) -> Option<Vec<u8>> {
     let mut output = Vec::new();
-    for line in input.split(|byte| *byte == b'\n').skip(1) {
+    for line in input.split(is_newline).skip(1) {
         let columns = fields(line);
         if columns.is_empty() {
             continue;
@@ -67,14 +68,14 @@ fn compact_history(input: &[u8]) -> Option<Vec<u8>> {
 fn matches_status(input: &[u8]) -> bool {
     input.starts_with(b"NAME:")
         && input
-            .split(|byte| *byte == b'\n')
+            .split(is_newline)
             .any(|line| line.starts_with(b"STATUS:"))
 }
 
 fn compact_status(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
     let mut notes = false;
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if line.is_empty() {
             continue;
         }

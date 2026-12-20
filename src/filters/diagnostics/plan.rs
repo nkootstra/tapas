@@ -1,4 +1,5 @@
 use super::super::{append_line, find_subslice, strip_ansi_csi as strip_ansi};
+use crate::filters::is_newline;
 
 pub(super) fn matches_plan(input: &[u8]) -> bool {
     [
@@ -27,7 +28,7 @@ pub(super) fn compact_plan(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
 fn scan_plan(input: &[u8], output: &mut Vec<u8>, emitted: &mut bool) {
     let mut in_actions = false;
     let mut in_diagnostic = false;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = clean.trim_ascii();
         if line.is_empty() {

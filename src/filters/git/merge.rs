@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn matches_merge(input: &[u8]) -> bool {
     first_nonempty_line(input).is_some_and(|line| {
         line.starts_with(b"Merge made by")
@@ -11,7 +13,7 @@ pub(super) fn apply_merge(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     if source.is_empty() && stderr.is_empty() {
         return Vec::new();
     }
-    let lines: Vec<&[u8]> = source.split(|byte| *byte == b'\n').collect();
+    let lines: Vec<&[u8]> = source.split(is_newline).collect();
     let Some(first_index) = lines.iter().position(|line| !line.is_empty()) else {
         return Vec::new();
     };
@@ -56,7 +58,7 @@ pub(super) fn apply_merge(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         emit_merge_conflicts(&mut output, &lines[first_index + 1..]);
     }
     if !stdout.is_empty() && !stderr.is_empty() {
-        let stderr_lines: Vec<&[u8]> = stderr.split(|byte| *byte == b'\n').collect();
+        let stderr_lines: Vec<&[u8]> = stderr.split(is_newline).collect();
         emit_merge_conflicts(&mut output, &stderr_lines);
     }
     group_merge_entries(&output)
@@ -130,7 +132,7 @@ fn write_stat_line(output: &mut Vec<u8>, line: &[u8]) {
 
 fn group_merge_entries(input: &[u8]) -> Vec<u8> {
     let lines: Vec<&[u8]> = input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .filter(|line| !line.is_empty())
         .collect();
     let mut output = Vec::with_capacity(input.len());

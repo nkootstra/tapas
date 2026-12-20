@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 #[derive(Debug)]
 struct TscDiagnostic {
     location: Vec<u8>,
@@ -37,7 +39,7 @@ fn collect_tsc(
     raw_lines: &mut Vec<Vec<u8>>,
     summaries: &mut Vec<Vec<u8>>,
 ) {
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let stripped = strip_ansi(raw);
         let line = stripped.trim_ascii();
         if line.is_empty() {

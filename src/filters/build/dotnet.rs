@@ -1,7 +1,9 @@
+use crate::filters::is_newline;
+
 pub(super) fn compact_dotnet(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
     for input in [stdout, stderr] {
-        for raw in input.split(|byte| *byte == b'\n') {
+        for raw in input.split(is_newline) {
             if raw.is_empty() {
                 continue;
             }
@@ -56,7 +58,7 @@ fn should_keep_dotnet(line: &[u8]) -> bool {
 }
 
 pub(super) fn matches_command_output(command: &[u8], input: &[u8]) -> bool {
-    input.split(|byte| *byte == b'\n').any(|raw| {
+    input.split(is_newline).any(|raw| {
         let line = trim_ascii(raw);
         match command {
             b"build" => {

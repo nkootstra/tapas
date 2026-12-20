@@ -1,16 +1,18 @@
+use crate::filters::is_newline;
+
 pub(super) fn matches_tree(input: &[u8]) -> bool {
     if input.is_empty() || matches!(input[0], b' ' | b'\t' | 0..=0x1f) {
         return false;
     }
     input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .take(6)
         .any(|line| unicode_tree_line(line) || parse_ascii_tree_line(line).is_some())
 }
 
 pub(super) fn matches_ls_long(input: &[u8]) -> bool {
     input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .find(|line| !line.is_empty())
         .is_some_and(|line| is_ls_total(line) || is_ls_long_line(line))
 }
@@ -35,7 +37,7 @@ pub(super) fn apply_ls_long(input: &[u8]) -> Option<Vec<u8>> {
     let mut output = Vec::with_capacity(input.len());
     let mut had_content = false;
     let mut parsed_any = false;
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if line.is_empty() {
             continue;
         }
@@ -105,7 +107,7 @@ pub(super) fn trim_ascii_end_space(mut input: &[u8]) -> &[u8] {
 
 pub(super) fn matches_find_ls(input: &[u8]) -> bool {
     let mut saw_any = false;
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if line.is_empty() {
             continue;
         }

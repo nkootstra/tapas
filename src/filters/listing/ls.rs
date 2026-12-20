@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn ls_wants_columns(argv: &[&[u8]]) -> bool {
     argv.iter().any(|argument| {
         if let Some(format) = argument.strip_prefix(b"--format=") {
@@ -29,7 +31,7 @@ fn ls_looks_like_blocks(input: &[u8]) -> bool {
     let mut saw_content = false;
     let mut pending_blank = false;
     let mut saw_interior_blank = false;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
         if line.is_empty() {
             previous_blank = true;
@@ -53,7 +55,7 @@ fn ls_looks_like_blocks(input: &[u8]) -> bool {
 
 fn apply_ls_flat(input: &[u8], columns: bool) -> Vec<u8> {
     let mut names = Vec::new();
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
         if line.is_empty() {
             continue;
@@ -132,7 +134,7 @@ fn apply_ls_blocks(input: &[u8], columns: bool) -> Option<Vec<u8>> {
     let mut entries = Vec::new();
     let mut segments: Vec<Segment<'_>> = Vec::new();
     let mut previous_blank = true;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
         if line.is_empty() {
             previous_blank = true;

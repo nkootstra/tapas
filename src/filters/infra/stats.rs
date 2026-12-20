@@ -1,3 +1,4 @@
+use crate::filters::is_newline;
 use crate::invocation_policy::{
     COMPOSE_BOOLEAN_OPTIONS, COMPOSE_VALUE_OPTIONS, option_consumption,
 };
@@ -50,7 +51,7 @@ fn compose_stats_index(argv: &[&[u8]], mut index: usize) -> Option<usize> {
 }
 
 pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
-    let mut lines = input.split(|byte| *byte == b'\n');
+    let mut lines = input.split(is_newline);
     let header = lines.next()?;
     let container_id =
         header.starts_with(b"CONTAINER ID") && header.windows(4).any(|part| part == b"CPU ");

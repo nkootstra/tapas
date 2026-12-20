@@ -1,4 +1,5 @@
 use super::exact::trim_ascii;
+use crate::filters::is_newline;
 
 #[derive(Clone, Copy)]
 enum Route {
@@ -16,7 +17,7 @@ pub(super) fn matches(argv: &[&[u8]], input: &[u8]) -> bool {
     let Some(route) = route(argv) else {
         return false;
     };
-    input.split(|byte| *byte == b'\n').any(|raw| {
+    input.split(is_newline).any(|raw| {
         let line = trim_ascii(raw);
         match route {
             Route::Tasks => {

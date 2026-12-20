@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 #[derive(Debug)]
 struct AssetEntry {
     bytes: usize,
@@ -66,7 +68,7 @@ fn scan_build_output(
         return;
     }
     let mut previous_blank = false;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let trimmed = trim_ascii_end(&clean);
         if trimmed.is_empty() {
@@ -264,7 +266,7 @@ fn head_tail(data: Vec<u8>, head_lines: usize, tail_lines: usize) -> Vec<u8> {
 pub(super) fn matches_build_compact(stdout: &[u8], stderr: &[u8]) -> bool {
     [stdout, stderr]
         .into_iter()
-        .flat_map(|input| input.split(|byte| *byte == b'\n'))
+        .flat_map(|input| input.split(is_newline))
         .any(|line| {
             line.starts_with(b"Build Summary: ") || classify_build_line(line) != BuildLine::Other
         })

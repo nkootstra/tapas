@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 #[derive(Clone, Copy)]
 enum JsTestMode {
     Mocha,
@@ -43,7 +45,7 @@ fn matches_node_test(input: &[u8]) -> bool {
     }
     let mut has_tests = false;
     let mut has_result = false;
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         let line = line.trim_ascii();
         has_tests |= line.starts_with(b"# tests ");
         has_result |= line.starts_with(b"# fail ")
@@ -84,7 +86,7 @@ fn scan_mocha(input: &[u8], output: &mut Vec<u8>) {
         return;
     }
     let mut in_failure = false;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let stripped = strip_ansi(raw);
         let line = stripped.trim_ascii_end();
         let trimmed = line.trim_ascii();
@@ -110,7 +112,7 @@ fn scan_node_test(input: &[u8], output: &mut Vec<u8>) {
     }
     let mut in_failure = false;
     let mut skipping_pass = false;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let stripped = strip_ansi(raw);
         let line = stripped.trim_ascii_end();
         let trimmed = line.trim_ascii();

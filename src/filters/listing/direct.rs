@@ -2,6 +2,7 @@ use super::{
     EvidenceClass, StreamFilterDecision, StreamFilterInput, StreamFilterOutput, command_basename,
     find_subslice,
 };
+use crate::filters::is_newline;
 
 pub(super) fn dispatch(input: StreamFilterInput<'_>) -> StreamFilterDecision {
     if input.lossless || crate::invocation_policy::requests_passthrough(input.argv) {
@@ -180,6 +181,6 @@ fn logical_lines(input: &[u8]) -> Vec<&[u8]> {
     if input.is_empty() {
         Vec::new()
     } else {
-        input.split(|byte| *byte == b'\n').collect()
+        input.split(is_newline).collect()
     }
 }

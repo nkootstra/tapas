@@ -1,4 +1,5 @@
 use super::{EvidenceClass, apply_status, matches_status, strip_ansi};
+use crate::filters::is_newline;
 
 pub(super) fn route(argv: &[&[u8]], stdout: &[u8]) -> Option<(Vec<u8>, EvidenceClass)> {
     match argv {
@@ -161,7 +162,7 @@ fn valid_git_status(input: &[u8]) -> bool {
     if std::str::from_utf8(input).is_err() || !matches_status(input) {
         return false;
     }
-    input.split(|byte| *byte == b'\n').all(|line| {
+    input.split(is_newline).all(|line| {
         line.is_empty()
             || line.starts_with(b"On branch ")
             || line.starts_with(b"HEAD detached ")

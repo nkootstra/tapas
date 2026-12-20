@@ -1,5 +1,6 @@
 use super::exact::trim_ascii;
 use super::find_subslice;
+use crate::filters::is_newline;
 
 #[derive(Clone, Copy)]
 pub(super) enum Route {
@@ -120,7 +121,7 @@ fn option_len(arguments: &[&[u8]], index: usize, values: &[&[u8]]) -> Option<usi
 }
 
 pub(super) fn matches(route: Route, input: &[u8]) -> bool {
-    input.split(|byte| *byte == b'\n').any(|raw| {
+    input.split(is_newline).any(|raw| {
         let line = trim_ascii(raw);
         is_error(line)
             || match route {

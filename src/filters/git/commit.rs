@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn matches_commit(input: &[u8]) -> bool {
     first_nonempty_line(input).is_some_and(is_commit_summary_header)
 }
@@ -18,7 +20,7 @@ fn is_commit_summary_header(line: &[u8]) -> bool {
 }
 
 pub(super) fn apply_commit(input: &[u8]) -> Vec<u8> {
-    let mut lines = input.split(|byte| *byte == b'\n');
+    let mut lines = input.split(is_newline);
     let Some(header) = lines.find(|line| !line.is_empty()) else {
         return Vec::new();
     };
@@ -84,7 +86,7 @@ pub(super) fn apply_commit(input: &[u8]) -> Vec<u8> {
 
 fn group_file_entries(input: &[u8]) -> Vec<u8> {
     let lines: Vec<&[u8]> = input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .filter(|line| !line.is_empty())
         .collect();
     let mut output = Vec::with_capacity(input.len());

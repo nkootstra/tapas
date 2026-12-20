@@ -1,4 +1,5 @@
 use super::pipe::{field_remainder, trim_ascii_start_space};
+use crate::filters::is_newline;
 
 struct FindEntry<'a> {
     path: &'a [u8],
@@ -32,7 +33,7 @@ impl<'a> FindEntry<'a> {
 /// already known to be a `find -ls` line and is not validated again.
 pub(super) fn apply_find_ls(input: &[u8]) -> Vec<u8> {
     let mut entries = Vec::new();
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         let Some(path) = field_remainder(line, 10) else {
             continue;
         };
@@ -52,7 +53,7 @@ pub(super) fn matches_find_plain(input: &[u8]) -> bool {
         return false;
     }
     let mut saw_any = false;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
         if line.is_empty() {
             continue;
@@ -67,7 +68,7 @@ pub(super) fn matches_find_plain(input: &[u8]) -> bool {
 
 pub(super) fn apply_find_plain(input: &[u8], files_noun: bool) -> Vec<u8> {
     let entries = input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .map(|raw| raw.strip_suffix(b"\r").unwrap_or(raw))
         .filter(|path| !path.is_empty() && !path.contains(&0))
         .map(|path| FindEntry::new(path, false))
