@@ -2,6 +2,16 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.26.3](https://github.com/nkootstra/tapas/compare/v0.26.2...v0.26.3) - 2026-12-20
+
+### Patch changes
+
+- verify Git rename and copy paths before compacting ([#344](https://github.com/nkootstra/tapas/pull/344))
+- preserve combined Git merge patches and their parent columns ([#343](https://github.com/nkootstra/tapas/pull/343))
+- preserve git show patches with custom file prefixes ([#342](https://github.com/nkootstra/tapas/pull/342))
+- preserve Git patches with incomplete unified diff hunks ([#341](https://github.com/nkootstra/tapas/pull/341))
+- preserve incomplete and detailed Git histories in pipes ([#340](https://github.com/nkootstra/tapas/pull/340))
+
 ## [0.26.2](https://github.com/nkootstra/tapas/compare/v0.26.1...v0.26.2) - 2026-12-20
 
 ### Patch changes
