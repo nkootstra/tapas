@@ -118,6 +118,7 @@ fn history_requests_details(args: &[&[u8]]) -> bool {
         b"--patch",
         b"--patch-with-stat",
         b"--patch-with-raw",
+        b"--diff-merges",
         b"--cc",
         b"--dd",
         b"--remerge-diff",

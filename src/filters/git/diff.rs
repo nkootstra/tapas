@@ -1,5 +1,11 @@
 use crate::filters::is_newline;
 
+pub(super) fn is_patch_header(line: &[u8]) -> bool {
+    line.starts_with(b"diff --git ")
+        || line.starts_with(b"diff --cc ")
+        || line.starts_with(b"diff --combined ")
+}
+
 pub(super) fn apply_diff(input: &[u8]) -> Option<Vec<u8>> {
     let had_trailing_newline = input.ends_with(b"\n");
     let content = input.strip_suffix(b"\n").unwrap_or(input);
@@ -40,8 +46,8 @@ pub(super) fn apply_diff(input: &[u8]) -> Option<Vec<u8>> {
                 value.extend_from_slice(new);
             }
             Some(value)
-        } else if line.starts_with(b"diff --git ") {
-            // Custom prefixes change which file headers are safe to remove.
+        } else if is_patch_header(line) {
+            // Neither custom prefixes nor multi-parent patches fit a two-file header.
             return None;
         } else if line.starts_with(b"@@ ") {
             let (header, counts) = compact_hunk_header(line)?;

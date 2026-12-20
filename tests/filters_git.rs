@@ -131,6 +131,34 @@ fn diff_keeps_changed_lines_across_multiple_hunks_and_files() {
 }
 
 #[test]
+fn combined_diffs_keep_all_parents_and_the_merge_resolution() {
+    let commit = "commit 0123456789abcdef0123456789abcdef01234567\nMerge: abcdef0 1234567\n\n    resolve\n\n";
+    for marker in ["diff --cc", "diff --combined"] {
+        let patch = format!(
+            "{marker} file\nindex abc,def..123\n--- a/file\n+++ b/file\n\
+             @@@ -1,1 -1,1 +1,1 @@@\n- left\n -right\n++resolution\n"
+        );
+        let show = format!("{commit}{patch}");
+        for (argv, input) in [
+            (&[b"git".as_slice(), b"show"][..], show.as_bytes()),
+            (
+                &[b"git", b"log", b"--diff-merges=combined"],
+                show.as_bytes(),
+            ),
+            (&[b"git", b"diff"], patch.as_bytes()),
+        ] {
+            let output = git::dispatch_argv(argv, input, b"", 0, false).unwrap();
+            assert_eq!(output.bytes, input, "{argv:?}");
+            assert_eq!(output.evidence, EvidenceClass::ByteExact);
+        }
+        assert_eq!(
+            git::apply_matched(patch.as_bytes()).unwrap().bytes,
+            patch.as_bytes()
+        );
+    }
+}
+
+#[test]
 fn show_preserves_patches_without_standard_file_prefixes() {
     for paths in [
         "f f",
