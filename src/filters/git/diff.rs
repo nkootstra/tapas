@@ -39,6 +39,9 @@ pub(super) fn apply_diff(input: &[u8]) -> Option<Vec<u8>> {
                 value.extend_from_slice(rest);
             }
             Some(value)
+        } else if line.starts_with(b"diff --git ") {
+            // Custom prefixes change which file headers are safe to remove.
+            return None;
         } else if line.starts_with(b"@@ ") {
             let (header, counts) = compact_hunk_header(line)?;
             remaining = Some(counts);

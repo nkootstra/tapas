@@ -69,6 +69,16 @@ fn incomplete_hunks_keep_the_entire_piped_patch() {
 }
 
 #[test]
+fn diff_preserves_unrecognized_file_boundaries_after_a_hunk() {
+    let patch = b"diff --git f f\n@@ -1 +1 @@\n-old\n+new\n\
+        diff --git g g\nnew file mode 100644\n--- /dev/null\n+++ g\n@@ -0,0 +1 @@\n+added\n";
+    let output =
+        git::dispatch_argv(&[b"git", b"diff", b"--no-prefix"], patch, b"", 0, false).unwrap();
+    assert_eq!(output.bytes, patch);
+    assert_eq!(output.evidence, EvidenceClass::ByteExact);
+}
+
+#[test]
 fn diff_keeps_changed_lines_across_multiple_hunks_and_files() {
     let input = concat!(
         "diff --git a/f b/f\n",
