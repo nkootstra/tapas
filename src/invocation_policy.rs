@@ -440,20 +440,13 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
         b"pip" | b"pip3" => argv.get(1).is_some_and(|subcommand| {
             matches!(*subcommand, b"freeze" | b"show" | b"check" | b"inspect")
         }),
-        b"ctest" => options(argv).iter().any(|argument| {
-            matches!(
-                *argument,
-                b"-N"
-                    | b"--show-only"
-                    | b"--print-labels"
-                    | b"--output-junit"
-                    | b"-D"
-                    | b"-M"
-                    | b"-T"
-                    | b"-S"
-            ) || argument.starts_with(b"--show-only=")
-                || argument.starts_with(b"--output-junit=")
-        }),
+        b"ctest" => {
+            has_any(
+                arguments,
+                &[b"-N", b"--print-labels", b"-D", b"-M", b"-T", b"-S"],
+            ) || has_option(arguments, b"--show-only", b"", false)
+                || has_option(arguments, b"--output-junit", b"", false)
+        }
         b"playwright" => {
             has_any(options(argv), &[b"--list"])
                 || option_values(arguments, b"--reporter", b"").any(is_custom_reporter)
@@ -487,25 +480,21 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
             has_any(arguments, &[b"--json"]) || has_option(arguments, b"--format", b"", false)
         }
         b"diff" => diff_requests_exact(arguments),
-        b"head" | b"tail" => arguments.iter().any(|argument| {
-            matches!(
-                *argument,
-                b"-c"
-                    | b"--bytes"
-                    | b"-n"
-                    | b"--lines"
-                    | b"-q"
-                    | b"--quiet"
-                    | b"--silent"
-                    | b"-v"
-                    | b"--verbose"
-                    | b"-z"
-                    | b"--zero-terminated"
-            ) || long_option(argument, b"--bytes")
-                || long_option(argument, b"--lines")
-                || short_option_joined(argument, b"-c")
-                || short_option_joined(argument, b"-n")
-        }),
+        b"head" | b"tail" => {
+            has_any(
+                arguments,
+                &[
+                    b"-q",
+                    b"--quiet",
+                    b"--silent",
+                    b"-v",
+                    b"--verbose",
+                    b"-z",
+                    b"--zero-terminated",
+                ],
+            ) || has_option(arguments, b"--bytes", b"-c", true)
+                || has_option(arguments, b"--lines", b"-n", true)
+        }
         b"psql" => {
             has_option(arguments, b"--output", b"-o", true)
                 || has_option(arguments, b"--log-file", b"-L", true)
@@ -550,19 +539,17 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
             ],
         ),
         b"tree" => arguments.iter().any(|argument| {
-            argument.len() >= 2
-                && argument[0] == b'-'
-                && !matches!(
-                    *argument,
-                    b"-a"
-                        | b"-d"
-                        | b"-L"
-                        | b"-I"
-                        | b"-P"
-                        | b"--dirsfirst"
-                        | b"--noreport"
-                        | b"--prune"
-                )
+            const SUPPORTED: &[&[u8]] = &[
+                b"-a",
+                b"-d",
+                b"-L",
+                b"-I",
+                b"-P",
+                b"--dirsfirst",
+                b"--noreport",
+                b"--prune",
+            ];
+            argument.len() >= 2 && argument[0] == b'-' && !SUPPORTED.contains(argument)
         }),
         b"ls" => ls_requests_exact(arguments),
         b"git" => arguments.iter().any(|argument| {
