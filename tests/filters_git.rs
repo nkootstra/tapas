@@ -872,6 +872,10 @@ fn log_and_show_preserve_unrecognized_or_subjectless_output() {
             &[b"git", b"show"],
             format!("{empty}diff --git a/f b/f\n+added\n"),
         ),
+        (
+            &[b"git", b"show", b"HEAD", b"abc1234"],
+            format!("{named}payload from a blob\n"),
+        ),
         (&[b"git", b"show"], header.to_owned()),
     ] {
         let output = git::dispatch_argv(argv, input.as_bytes(), b"", 0, false).unwrap();
@@ -1075,10 +1079,15 @@ fn argv_log_stat_dispatch_does_not_invent_counts_from_scaled_graphs() {
 fn argv_show_dispatch_matches_oracle_and_preserves_blob_specs() {
     let input = fixture("git_show_body.txt");
     let expected = b"f666a84 feat: extend a.txt\n  This body explains why we added a second line.\n  It spans multiple lines and contains punctuation.\n\nd a.txt\n@1|1,2\n line1\n+line2\n";
-    assert_eq!(
-        git::dispatch_argv(&[b"git", b"show"], &input, b"", 0, false).unwrap(),
-        tapas::filters::FilterOutput::new(expected.to_vec(), EvidenceClass::PotentiallyLossy)
-    );
+    for argv in [
+        &[b"git".as_slice(), b"show"][..],
+        &[b"git", b"show", b"HEAD", b"--", b"a.txt", b"b.txt"],
+    ] {
+        assert_eq!(
+            git::dispatch_argv(argv, &input, b"", 0, false).unwrap(),
+            tapas::filters::FilterOutput::new(expected.to_vec(), EvidenceClass::PotentiallyLossy)
+        );
+    }
     assert_eq!(
         git::dispatch_argv(&[b"git", b"show", b"HEAD:file"], &input, b"", 0, false).unwrap(),
         tapas::filters::FilterOutput::new(input, EvidenceClass::ByteExact)
