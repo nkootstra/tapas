@@ -12,13 +12,7 @@ pub(super) fn has_unexpected_header(mut input: &[u8]) -> bool {
             return true;
         };
         let rest = &input[end + 1..];
-        let mut lines = rest.split(is_newline).peekable();
-        lines.next_if(|line| line.starts_with(b"Merge:"));
-        if lines.next_if(|line| line.starts_with(b"Author:")).is_some() {
-            lines.next_if(|line| line.starts_with(b"Date:"));
-        }
-        let subject = lines.find(|line| !line.trim_ascii().is_empty());
-        if !subject.is_some_and(|line| line.starts_with(b"    ")) {
+        if !take_subject(&mut rest.split(is_newline)) {
             return true;
         }
         let Some(next) = find_subslice(rest, b"\ncommit ") else {
@@ -29,8 +23,40 @@ pub(super) fn has_unexpected_header(mut input: &[u8]) -> bool {
     false
 }
 
-pub(super) fn matches_show(input: &[u8]) -> bool {
-    matches_log(input) && find_diff_start(&input[..input.len().min(8 * 1024)]).is_some()
+fn take_subject<'a>(lines: &mut impl Iterator<Item = &'a [u8]>) -> bool {
+    let mut lines = lines.by_ref().peekable();
+    lines.next_if(|line| line.starts_with(b"Merge:"));
+    if lines.next_if(|line| line.starts_with(b"Author:")).is_some() {
+        lines.next_if(|line| line.starts_with(b"Date:"));
+    }
+    lines
+        .find(|line| !line.trim_ascii().is_empty())
+        .is_some_and(|line| line.starts_with(b"    "))
+}
+
+// With no argv, only compact plain records and a single commit with a patch.
+// An unindented line can carry notes, stats or another object's contents.
+pub(super) fn compact_piped_history(input: &[u8]) -> Option<Vec<u8>> {
+    input.strip_suffix(b"\n")?;
+    let mut lines = input.split(is_newline);
+    let mut commits = 0;
+    while let Some(line) = lines.next() {
+        if line.is_empty() || line.starts_with(b"    ") {
+            continue;
+        }
+        if line.starts_with(b"diff --git a/") {
+            if commits != 1 || lines.any(|line| line.starts_with(b"commit ")) {
+                return None;
+            }
+            return Some(apply_show(input));
+        }
+        if line.len() != b"commit ".len() + 40 || !is_commit_line(line) || !take_subject(&mut lines)
+        {
+            return None;
+        }
+        commits += 1;
+    }
+    Some(apply_log_compact(input))
 }
 
 pub(super) fn apply_show(input: &[u8]) -> Vec<u8> {

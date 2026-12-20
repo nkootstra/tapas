@@ -7,7 +7,6 @@ pub fn matches(input: &[u8]) -> bool {
     matches_status(input)
         || matches_branch(input)
         || matches_reflog(input)
-        || matches_show(input)
         || matches_diff(input)
         || matches_log(input)
         || matches_commit(input)
@@ -45,22 +44,16 @@ pub(crate) fn try_apply_matched(input: &[u8]) -> Result<Option<FilterOutput>, Fi
             EvidenceClass::FactComplete,
         )));
     }
-    if matches_show(input) {
-        return Ok(Some(FilterOutput::new(
-            apply_show(input),
-            EvidenceClass::PotentiallyLossy,
-        )));
+    if matches_log(input) {
+        return Ok(Some(match log::compact_piped_history(input) {
+            Some(bytes) => FilterOutput::new(bytes, EvidenceClass::PotentiallyLossy),
+            None => passthrough(input),
+        }));
     }
     if matches_diff(input) {
         return Ok(Some(FilterOutput::new(
             apply_diff(input),
             EvidenceClass::FactComplete,
-        )));
-    }
-    if matches_log(input) {
-        return Ok(Some(FilterOutput::new(
-            apply_log_compact(input),
-            EvidenceClass::PotentiallyLossy,
         )));
     }
     if matches_commit(input) {
@@ -566,7 +559,7 @@ mod wrapper;
 use blame::{apply_blame, matches_blame};
 use commit::{apply_commit, matches_commit};
 use diff::apply_diff;
-use log::{apply_log_compact, apply_log_stat_compact, apply_show, matches_log, matches_show};
+use log::{apply_log_compact, apply_log_stat_compact, apply_show, matches_log};
 use merge::{apply_merge, matches_merge};
 use refs::{
     apply_branch, apply_reflog, compact_remote, compact_shortlog, compact_trimmed_lines,

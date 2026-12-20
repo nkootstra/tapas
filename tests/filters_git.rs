@@ -144,6 +144,27 @@ fn log_pipe_filter_matches_the_pinned_oracle() {
 }
 
 #[test]
+fn piped_history_preserves_incomplete_records_and_unparsed_details() {
+    let commit = "commit 0123456789abcdef0123456789abcdef01234567\n";
+    let log = format!("{commit}\n    first\n");
+    let patch = "diff --git a/f b/f\n@@ -1 +1 @@\n-old\n+new\n";
+    for input in [
+        format!("{} (HEAD -> main)\n\n    first\n", commit.trim_end()),
+        format!("{log}\n{commit}"),
+        format!("{log}\n{commit}Author: A\n"),
+        format!("{log}\n{commit}\n    cut off"),
+        format!("{commit}Bad signature\nAuthor: A\n\n    first\n"),
+        format!("{log}\nNotes:\n    keep this note\n\n{patch}"),
+        format!("{log}\n file | 1 +\n"),
+        format!("{log}\n{patch}\n{commit}\n    second\n"),
+    ] {
+        let output = git::apply_matched(input.as_bytes()).unwrap();
+        assert_eq!(output.evidence, EvidenceClass::ByteExact, "{input}");
+        assert_eq!(output.bytes, input.as_bytes());
+    }
+}
+
+#[test]
 fn show_wins_before_log_and_matches_the_pinned_oracle() {
     let input = fixture("git_show_body.txt");
 
