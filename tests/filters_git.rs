@@ -159,6 +159,24 @@ fn combined_diffs_keep_all_parents_and_the_merge_resolution() {
 }
 
 #[test]
+fn diff_checks_rename_and_copy_paths_before_removing_metadata() {
+    for (operation, from, to) in [
+        ("rename", "a/f", "b/f"),
+        ("rename", "f", "b/f"),
+        ("copy", "a/f", "f"),
+    ] {
+        let patch = format!(
+            "diff --git a/f b/f\nsimilarity index 100%\n{operation} from {from}\n{operation} to {to}\n"
+        );
+        let output = git::apply_matched(patch.as_bytes()).unwrap();
+        assert_eq!(output.bytes, patch.as_bytes());
+        assert_eq!(output.evidence, EvidenceClass::ByteExact);
+    }
+    let rename = b"diff --git a/a/f b/b/f\nsimilarity index 100%\nrename from a/f\nrename to b/f\n";
+    assert_eq!(git::apply_matched(rename).unwrap().bytes, b"d a/f -> b/f\n");
+}
+
+#[test]
 fn show_preserves_patches_without_standard_file_prefixes() {
     for paths in [
         "f f",
