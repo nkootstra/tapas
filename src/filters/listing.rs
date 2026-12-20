@@ -168,8 +168,63 @@ pub(crate) fn dispatch_streams_decision(
                 EvidenceClass::FactComplete,
             )));
         }
+        if exit_code == 0
+            && stderr.is_empty()
+            && let Some(decision) = rg::plain_files(argv, stdout)
+        {
+            return Ok(decision);
+        }
     }
     Ok(StreamFilterDecision::Unchanged)
+}
+
+/// Below this many matching lines a search is returned unchanged:
+/// it is cheap to read, and agents often want every hit.
+const MIN_SEARCH_LINES: usize = 200;
+
+// Only shorten consecutive paths verified against sorted file operands.
+// The match itself can contain arbitrary colons and whitespace.
+fn explicit_paths(input: &[u8], paths: &[&[u8]]) -> Option<StreamFilterDecision> {
+    use crate::filters::generic;
+    if !generic::matches(input)
+        || input
+            .iter()
+            .any(|b| b.is_ascii_control() && !matches!(b, b'\n' | b'\t'))
+    {
+        return None;
+    }
+    let mut previous = None;
+    let hits = input.split_inclusive(|b| *b == b'\n').map(move |line| {
+        let end = line.iter().position(|b| *b == b':')?;
+        let path = &line[..end];
+        if previous == Some(path) {
+            return Some(&line[end..]);
+        }
+        if path.is_empty() || paths.binary_search(&path).is_err() {
+            return None;
+        }
+        previous = Some(path);
+        Some(line)
+    });
+    let size = hits
+        .clone()
+        .try_fold(0usize, |size, hit| Some(size + hit?.len()))?;
+    // A run count can be much smaller. Reuse it when it wins and free
+    // the generic buffer before allocating the exact display otherwise.
+    let mut result = generic::apply_matched(input).ok()?;
+    if size <= result.bytes.len() {
+        drop(result);
+        let mut bytes = Vec::with_capacity(size);
+        for hit in hits {
+            bytes.extend_from_slice(hit?);
+        }
+        result = FilterOutput::new(bytes, EvidenceClass::FactComplete);
+    }
+    Some(StreamFilterDecision::Applied(StreamFilterOutput::new(
+        result.bytes,
+        Vec::new(),
+        result.evidence,
+    )))
 }
 
 mod direct;

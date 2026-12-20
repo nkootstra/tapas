@@ -1664,6 +1664,42 @@ fn moderate_grep_keeps_whitespace_distinct_matches_above_the_generic_threshold()
 }
 
 #[test]
+fn ripgrep_shortens_only_confirmed_filenames_and_keeps_match_whitespace() {
+    let mut input = String::new();
+    let mut expected = String::new();
+    for file in ["two.log", "one.log"] {
+        expected.push_str(file);
+        for i in 0..100 {
+            let hit = format!(":event  first\tvalue:{i}\n");
+            input.push_str(file);
+            input.push_str(&hit);
+            expected.push_str(&hit);
+        }
+    }
+    let rg = FakeCommand::new("rg", format!("#!/bin/sh\nprintf '{input}'\n").as_bytes());
+    let command = rg.path().to_str().unwrap();
+    let files = [command, "-j1", "-F", "--", "event", "one.log", "two.log"];
+    let run_rg = |args: &[&str], config| {
+        let output = tapas(args, b"", &[("RIPGREP_CONFIG_PATH", config)]);
+        assert!(output.status.success());
+        output.stdout
+    };
+    assert_eq!(run_rg(&files, ""), expected.as_bytes());
+
+    // Without filename output, the same prefixes could be literal match text.
+    let plain = run_rg(&[command, "event", "one.log"], "");
+    assert_eq!(
+        run_rg(&[command, "-I", "event", "one.log", "two.log"], ""),
+        plain
+    );
+    assert_eq!(run_rg(&files, "custom.conf"), plain);
+    assert_eq!(
+        run_rg(&[command, "event", "one.log", "other.log"], ""),
+        plain
+    );
+}
+
+#[test]
 fn explicit_grep_filename_keeps_exact_hits_when_shorter_than_run_counts() {
     let path = "worker  one.log";
     let mut original = String::new();
