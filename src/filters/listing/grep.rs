@@ -7,7 +7,14 @@ enum Format {
     Numbered,
 }
 
-fn route(argv: &[&[u8]]) -> Option<Format> {
+struct Search {
+    format: Format,
+    single_target: bool,
+    with_filename: bool,
+}
+
+fn route(argv: &[&[u8]]) -> Option<Search> {
+    let mut with_filename = false;
     let mut format = Format::Plain;
     let mut positionals = 0usize;
     let mut after_terminator = false;
@@ -17,13 +24,14 @@ fn route(argv: &[&[u8]]) -> Option<Format> {
         } else if !after_terminator && argument.starts_with(b"--") {
             if *argument == b"--line-number" {
                 format = Format::Numbered;
+            } else if *argument == b"--with-filename" {
+                with_filename = true;
             } else if !matches!(
                 *argument,
                 b"--extended-regexp"
                     | b"--fixed-strings"
                     | b"--basic-regexp"
                     | b"--ignore-case"
-                    | b"--with-filename"
                     | b"--word-regexp"
                     | b"--line-regexp"
                     | b"--invert-match"
@@ -31,6 +39,7 @@ fn route(argv: &[&[u8]]) -> Option<Format> {
                 return None;
             }
         } else if !after_terminator && argument.starts_with(b"-") && argument.len() > 1 {
+            with_filename |= argument.contains(&b'H');
             if argument.contains(&b'n') {
                 format = Format::Numbered;
             }
@@ -47,10 +56,14 @@ fn route(argv: &[&[u8]]) -> Option<Format> {
             positionals += 1;
         }
     }
-    (positionals >= 3).then_some(format)
+    (positionals >= 2).then_some(Search {
+        format,
+        single_target: positionals == 2,
+        with_filename,
+    })
 }
 
-/// Below this many matching lines a multi-file search is returned unchanged:
+/// Below this many matching lines a search is returned unchanged:
 /// it is cheap to read, and agents often want every hit.
 const MIN_COMPACT_LINES: usize = 200;
 /// Matches kept per file once the search is large enough to compact.
@@ -88,7 +101,26 @@ fn ungrouped(input: &[u8], format: Format) -> Option<StreamFilterDecision> {
 }
 
 pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecision> {
-    let format = route(argv)?;
+    let Search {
+        format,
+        single_target,
+        with_filename,
+    } = route(argv)?;
+    if single_target {
+        // Blank hits count too when grep prints no filename prefix.
+        if input
+            .split_inclusive(|byte| *byte == b'\n')
+            .nth(MIN_COMPACT_LINES - 1)
+            .is_none()
+        {
+            return Some(StreamFilterDecision::Passthrough);
+        }
+        // Never infer a filename from the contents of a single file.
+        if matches!(format, Format::Numbered) && !with_filename {
+            return Some(StreamFilterDecision::Passthrough);
+        }
+        return ungrouped(input, format);
+    }
     let lines = input
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty());
