@@ -216,7 +216,7 @@ jobs:
             --title "skip: prepare v${DESIRED_VERSION}" \
             --body-file "$body_file"
 
-      - name: Enable guarded release pull request auto-merge
+      - name: Validate the release pull request for review
         env:
           APP_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -253,13 +253,8 @@ jobs:
           if [ "$(jq -r '.disable_existing' "$auto_merge_file")" = true ]; then
             gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --disable-auto
           fi
-          # Never arm an older batch after another merge advanced main.
           if [[ "$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
             echo "main has advanced. Start a new release run on main." >&2
             exit 1
           fi
-          gh pr merge "$number" \
-            --repo "$GITHUB_REPOSITORY" \
-            --auto --squash \
-            --match-head-commit "$final_head" \
-            --subject "$final_title"
+          echo "Review PR #${number} ($final_title) at $final_head before squash merging." >> "$GITHUB_STEP_SUMMARY"

@@ -83,16 +83,16 @@ class ReleaseAutomationContractTests(unittest.TestCase):
         ):
             self.assertIn(result, workflow)
 
-    def test_release_pr_auto_merge_is_fail_closed(self) -> None:
+    def test_preparation_can_only_cancel_auto_merge(self) -> None:
         workflow = (ROOT / ".github/workflows/release-plz.yml").read_text(
             encoding="utf-8"
         )
 
         self.assertIn("release_normalization.py auto-merge", workflow)
-        self.assertIn("--auto --squash", workflow)
-        self.assertIn("--match-head-commit", workflow)
-        self.assertIn("--subject", workflow)
-        self.assertIn("--disable-auto", workflow)
+        commands = [line for line in workflow.splitlines() if "gh pr merge" in line]
+        self.assertTrue(commands)
+        for command in commands:
+            self.assertIn("--disable-auto", command)
         self.assertNotIn("--admin", workflow)
         self.assertNotIn("--delete-branch", workflow)
 
