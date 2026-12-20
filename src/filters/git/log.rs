@@ -48,7 +48,7 @@ pub(super) fn compact_piped_history(input: &[u8]) -> Option<Vec<u8>> {
             if commits != 1 || lines.any(|line| line.starts_with(b"commit ")) {
                 return None;
             }
-            return Some(apply_show(input));
+            return apply_show(input);
         }
         if line.len() != b"commit ".len() + 40 || !is_commit_line(line) || !take_subject(&mut lines)
         {
@@ -59,9 +59,9 @@ pub(super) fn compact_piped_history(input: &[u8]) -> Option<Vec<u8>> {
     Some(apply_log_compact(input))
 }
 
-pub(super) fn apply_show(input: &[u8]) -> Vec<u8> {
+pub(super) fn apply_show(input: &[u8]) -> Option<Vec<u8>> {
     let Some(diff_start) = find_diff_start(input) else {
-        return apply_log_with_body(input);
+        return Some(apply_log_with_body(input));
     };
     let mut header_end = diff_start;
     while header_end > 0 && matches!(input[header_end - 1], b' ' | b'\t' | b'\r' | b'\n') {
@@ -69,8 +69,8 @@ pub(super) fn apply_show(input: &[u8]) -> Vec<u8> {
     }
     let mut output = apply_log_with_body(&input[..header_end]);
     output.push(b'\n');
-    output.extend_from_slice(&apply_diff(&input[diff_start..]));
-    output
+    output.extend_from_slice(&apply_diff(&input[diff_start..])?);
+    Some(output)
 }
 
 pub(super) fn find_diff_start(input: &[u8]) -> Option<usize> {

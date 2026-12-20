@@ -51,10 +51,10 @@ pub(crate) fn try_apply_matched(input: &[u8]) -> Result<Option<FilterOutput>, Fi
         }));
     }
     if matches_diff(input) {
-        return Ok(Some(FilterOutput::new(
-            apply_diff(input),
-            EvidenceClass::FactComplete,
-        )));
+        return Ok(Some(match apply_diff(input) {
+            Some(bytes) => FilterOutput::new(bytes, EvidenceClass::FactComplete),
+            None => passthrough(input),
+        }));
     }
     if matches_commit(input) {
         return Ok(Some(FilterOutput::new(
@@ -148,7 +148,7 @@ fn history_requests_details(args: &[&[u8]]) -> bool {
 fn compact_history(
     args: &[&[u8]],
     stdout: &[u8],
-    compact: fn(&[u8]) -> Vec<u8>,
+    compact: fn(&[u8]) -> Option<Vec<u8>>,
 ) -> Option<FilterOutput> {
     // Configured log formats and objects shown by ID need not be commit logs.
     if !matches_log(stdout)
@@ -166,7 +166,7 @@ fn compact_history(
     let bytes = if has_stat_arg(args) || has_arg(args, b"--shortstat") {
         apply_log_stat_compact(stdout)
     } else {
-        compact(stdout)
+        compact(stdout)?
     };
     // A header without a usable subject can otherwise trigger the CLI's
     // "no output" hint even though Git returned content.
@@ -227,10 +227,8 @@ fn try_dispatch_argv(
             {
                 Ok(None)
             } else {
-                Ok(Some(FilterOutput::new(
-                    apply_diff(stdout),
-                    EvidenceClass::FactComplete,
-                )))
+                Ok(apply_diff(stdout)
+                    .map(|bytes| FilterOutput::new(bytes, EvidenceClass::FactComplete)))
             }
         }
         b"log" => {
@@ -250,7 +248,9 @@ fn try_dispatch_argv(
             if custom {
                 Ok(None)
             } else {
-                Ok(compact_history(args, stdout, apply_log_compact))
+                Ok(compact_history(args, stdout, |input| {
+                    Some(apply_log_compact(input))
+                }))
             }
         }
         b"show" => {
