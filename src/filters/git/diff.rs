@@ -11,6 +11,8 @@ pub(super) fn apply_diff(input: &[u8]) -> Option<Vec<u8>> {
     let content = input.strip_suffix(b"\n").unwrap_or(input);
     let mut output = Vec::with_capacity(input.len());
     let mut first = true;
+    let mut file_header;
+    let mut paths = None;
     let mut remaining: Option<(usize, usize)> = None;
 
     for raw in content.split(is_newline) {
@@ -31,7 +33,8 @@ pub(super) fn apply_diff(input: &[u8]) -> Option<Vec<u8>> {
             }
         }
         let transformed = if line.starts_with(b"diff --git a/") {
-            let rest = &line[b"diff --git a/".len()..];
+            file_header = stripped;
+            let rest = &file_header[b"diff --git a/".len()..];
             let split = rfind_subslice(rest, b" b/")?;
             let old = &rest[..split];
             // Unquoted paths can themselves contain the apparent separator.
@@ -39,6 +42,7 @@ pub(super) fn apply_diff(input: &[u8]) -> Option<Vec<u8>> {
                 return None;
             }
             let new = &rest[split + 3..];
+            paths = Some((old, new));
             let mut value = b"d ".to_vec();
             value.extend_from_slice(old);
             if old != new {
@@ -53,6 +57,18 @@ pub(super) fn apply_diff(input: &[u8]) -> Option<Vec<u8>> {
             let (header, counts) = compact_hunk_header(line)?;
             remaining = Some(counts);
             Some(header)
+        } else if let Some(change) = line
+            .strip_prefix(b"rename ")
+            .or_else(|| line.strip_prefix(b"copy "))
+        {
+            // With --no-prefix, a/f and b/f can be the actual paths.
+            let (old, new) = paths?;
+            if change.strip_prefix(b"from ") != Some(old)
+                && change.strip_prefix(b"to ") != Some(new)
+            {
+                return None;
+            }
+            None
         } else if remaining.is_none() && is_diff_metadata(line) {
             None
         } else if line.starts_with(b"Binary files ") && line.ends_with(b" differ") {
@@ -119,10 +135,6 @@ fn is_diff_metadata(line: &[u8]) -> bool {
         b"--- /dev/null",
         b"+++ b/",
         b"+++ /dev/null",
-        b"rename from ",
-        b"rename to ",
-        b"copy from ",
-        b"copy to ",
     ]
     .iter()
     .any(|prefix| line.starts_with(prefix))
