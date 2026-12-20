@@ -271,10 +271,13 @@ fn try_dispatch_argv(
             ]
             .iter()
             .any(|argument| has_arg(args, argument));
-            let blob = argv[2..]
+            // A second object can be a raw blob, tag or tree with no boundary
+            // the commit parser can recognize. Paths after -- are not objects.
+            let mut objects = crate::invocation_policy::options(args)
                 .iter()
-                .any(|argument| !argument.starts_with(b"-") && argument.contains(&b':'));
-            if summary || has_format_or_pretty_arg(args) || blob {
+                .filter(|arg| !arg.starts_with(b"-"));
+            let blob = objects.next().is_some_and(|arg| arg.contains(&b':'));
+            if summary || has_format_or_pretty_arg(args) || blob || objects.next().is_some() {
                 Ok(None)
             } else {
                 Ok(compact_history(args, stdout, apply_show))
