@@ -870,6 +870,59 @@ fn log_and_show_preserve_unrecognized_or_subjectless_output() {
 }
 
 #[test]
+fn explicit_history_details_take_precedence_over_compaction() {
+    let header = "commit 4192ea445d06762d32376533d479652757b64ad0\n\n    update\n";
+    for (argv, detail) in [
+        (
+            &[b"git".as_slice(), b"log", b"--numstat", b"-z"][..],
+            "1\t2\tfile name\0",
+        ),
+        (&[b"git", b"show", b"--numstat"], "1\t2\tfile name\n"),
+        (
+            &[b"git", b"log", b"-wz"],
+            "\0commit 0123456789abcdef0123456789abcdef01234567\n",
+        ),
+        (
+            &[b"git", b"log", b"-L1,2:file"],
+            "diff --git a/file b/file\n",
+        ),
+        (&[b"git", b"log", b"-wp"], "diff --git a/file b/file\n"),
+        (&[b"git", b"log", b"--dirstat=files,0"], " 100.0% src/\n"),
+        (
+            &[b"git", b"log", b"--raw"],
+            ":100644 100644 abcdef0 1234567 M\tfile\n",
+        ),
+        (
+            &[b"git", b"show", b"--stat", b"-p"],
+            " file | 1 +\n\ndiff --git a/file b/file\n",
+        ),
+        (
+            &[b"git", b"log", b"--patch-with-stat"],
+            " file | 1 +\n\ndiff --git a/file b/file\n",
+        ),
+        (
+            &[b"git", b"log", b"-U1"],
+            "diff --git a/file b/file\n@@ -1 +1 @@\n-old\n+new\n",
+        ),
+    ] {
+        let input = format!("{header}\n{detail}");
+        let output = git::dispatch_argv(argv, input.as_bytes(), b"", 0, false).unwrap();
+        assert_eq!(output.bytes, input.as_bytes(), "{argv:?}");
+        assert_eq!(output.evidence, EvidenceClass::ByteExact);
+    }
+
+    let output = git::dispatch_argv(
+        &[b"git", b"log", b"-Supdate", b"--", b"--numstat"],
+        header.as_bytes(),
+        b"",
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(output.bytes, b"4192ea4 update\n");
+}
+
+#[test]
 fn argv_log_stat_dispatch_matches_the_pinned_oracle() {
     let input = fixture("git_log_stat.txt");
     let expected = concat!(

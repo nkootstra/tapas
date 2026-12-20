@@ -105,13 +105,55 @@ pub fn dispatch_argv(
         .map(|output| output.unwrap_or_else(|| passthrough(stdout)))
 }
 
+// These modes request records or patch details that neither the history
+// summary nor the diffstat parser can reproduce. Check before choosing either.
+fn history_requests_details(args: &[&[u8]]) -> bool {
+    const DETAILS: &[&[u8]] = &[
+        b"--numstat",
+        b"--raw",
+        b"--summary",
+        b"--check",
+        b"--decorate",
+        b"--dirstat",
+        b"--dirstat-by-file",
+        b"--cumulative",
+        b"--patch",
+        b"--patch-with-stat",
+        b"--patch-with-raw",
+        b"--cc",
+        b"--dd",
+        b"--remerge-diff",
+        b"--unified",
+        b"--binary",
+        b"--full-index",
+        b"--word-diff",
+        b"--word-diff-regex",
+        b"--color-words",
+    ];
+    crate::invocation_policy::options(args)
+        .iter()
+        .any(|arg| match arg {
+            [b'-', b'-', ..] => arg
+                .split(|b| *b == b'=')
+                .next()
+                .is_some_and(|name| DETAILS.contains(&name)),
+            // Skip valueless diff flags in bundles like -wp. Stop at other
+            // options so a search string such as -Supdate stays opaque.
+            [b'-', flags @ ..] => flags
+                .iter()
+                .find(|flag| !b"abRwW".contains(flag))
+                .is_some_and(|flag| b"cpuUzXL".contains(flag)),
+            _ => false,
+        })
+}
+
 fn compact_history(
     args: &[&[u8]],
     stdout: &[u8],
     compact: fn(&[u8]) -> Vec<u8>,
 ) -> Option<FilterOutput> {
     // Configured log formats and objects shown by ID need not be commit logs.
-    if !matches_log(stdout) {
+    if !matches_log(stdout) || history_requests_details(args) {
         return None;
     }
     let bytes = if has_stat_arg(args) || has_arg(args, b"--shortstat") {
@@ -194,9 +236,6 @@ fn try_dispatch_argv(
                 b"--no-walk",
                 b"--abbrev-commit",
                 b"--graph",
-                b"-p",
-                b"--patch",
-                b"-u",
             ]
             .iter()
             .any(|argument| has_arg(args, argument))
@@ -214,7 +253,6 @@ fn try_dispatch_argv(
                 b"--name-status",
                 b"--compact-summary",
                 b"--no-patch",
-                b"--raw",
                 b"-s",
             ]
             .iter()
