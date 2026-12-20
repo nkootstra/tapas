@@ -74,7 +74,9 @@ pub(super) fn apply_show(input: &[u8]) -> Option<Vec<u8>> {
 }
 
 pub(super) fn find_diff_start(input: &[u8]) -> Option<usize> {
-    let marker = b"diff --git a/";
+    // Find the first patch even when its prefixes are configured. The diff
+    // filter decides whether it can safely compact the file headers.
+    let marker = b"diff --git ";
     let mut offset = 0;
     while offset < input.len() {
         let found = find_subslice(&input[offset..], marker)?;

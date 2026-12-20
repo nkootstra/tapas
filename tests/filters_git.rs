@@ -131,6 +131,27 @@ fn diff_keeps_changed_lines_across_multiple_hunks_and_files() {
 }
 
 #[test]
+fn show_preserves_patches_without_standard_file_prefixes() {
+    for paths in [
+        "f f",
+        "a/f a/f",
+        "old/f new/f",
+        "a/f new/f",
+        "a/x b/y a/x b/y",
+    ] {
+        let input = format!(
+            "commit 0123456789abcdef0123456789abcdef01234567\n\n    update\n\n\
+             diff --git {paths}\n@@ -1 +1 @@\n-old\n+new\n"
+        );
+        // Prefixes can come from Git configuration, outside argv.
+        let output =
+            git::dispatch_argv(&[b"git", b"show"], input.as_bytes(), b"", 0, false).unwrap();
+        assert_eq!(output.bytes, input.as_bytes(), "{paths}");
+        assert_eq!(output.evidence, EvidenceClass::ByteExact);
+    }
+}
+
+#[test]
 fn argv_show_keeps_hunk_lines_that_resemble_file_headers() {
     let input = concat!(
         "commit 1234567890abcdef1234567890abcdef12345678\n",
