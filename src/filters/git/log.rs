@@ -76,12 +76,14 @@ pub(super) fn apply_show(input: &[u8]) -> Option<Vec<u8>> {
 pub(super) fn find_diff_start(input: &[u8]) -> Option<usize> {
     // Find the first patch even when its prefixes are configured. The diff
     // filter decides whether it can safely compact the file headers.
-    let marker = b"diff --git ";
+    let marker = b"diff --";
     let mut offset = 0;
     while offset < input.len() {
         let found = find_subslice(&input[offset..], marker)?;
         let absolute = offset + found;
-        if absolute == 0 || input[absolute - 1] == b'\n' {
+        if (absolute == 0 || input[absolute - 1] == b'\n')
+            && super::diff::is_patch_header(&input[absolute..])
+        {
             return Some(absolute);
         }
         offset = absolute + marker.len();
