@@ -84,14 +84,15 @@ pub(super) fn apply_rg_files(input: &[u8]) -> Vec<u8> {
     output
 }
 
-// A single file or a config override may suppress filename output, making
-// even a known filename at the start of a line ambiguous.
+// A single file needs an explicit filename flag. Otherwise a matching
+// prefix could be part of the text, even when it names the file.
 pub(super) fn plain_files(argv: &[&[u8]], input: &[u8]) -> Option<super::StreamFilterDecision> {
     if input.len() <= crate::filters::generic::THRESHOLD_BYTES
         || std::env::var_os("RIPGREP_CONFIG_PATH").is_some_and(|p| !p.is_empty())
     {
         return None;
     }
+    let mut with_filename = false;
     let mut args = &argv[1..];
     while let Some((&arg, rest)) = args.split_first() {
         match arg {
@@ -99,16 +100,17 @@ pub(super) fn plain_files(argv: &[&[u8]], input: &[u8]) -> Option<super::StreamF
                 args = rest;
                 break;
             }
-            b"-F" | b"-i" | b"-H" => args = rest,
-            [b'-', b'j', n @ ..] if !n.is_empty() && n.iter().all(u8::is_ascii_digit) => {
-                args = rest
-            }
+            b"-H" | b"--with-filename" => with_filename = true,
+            b"-F" | b"-i" => {}
+            [b'-', b'j', n @ ..] if !n.is_empty() && n.iter().all(u8::is_ascii_digit) => {}
             _ if arg.starts_with(b"-") => return None,
             _ => break,
         }
+        args = rest;
     }
     let files = args.get(1..)?;
-    if files.len() < 2
+    if files.is_empty()
+        || (files.len() == 1 && !with_filename)
         || files
             .iter()
             .any(|file| file.starts_with(b"-") || file.contains(&b':'))

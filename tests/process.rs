@@ -1706,6 +1706,34 @@ fn ripgrep_shortens_only_confirmed_filenames_and_keeps_match_whitespace() {
 }
 
 #[test]
+fn single_file_ripgrep_requires_a_filename_flag_before_the_terminator() {
+    // The same bytes can be filename-prefixed output or literal match text.
+    let mut input = String::new();
+    let mut shortened = String::from("worker.log");
+    for i in 0..200 {
+        let hit = format!(":event -H value {i}\n");
+        input.push_str("worker.log");
+        input.push_str(&hit);
+        shortened.push_str(&hit);
+    }
+    let rg = FakeCommand::new("rg", format!("#!/bin/sh\nprintf '{input}'\n").as_bytes());
+    let command = rg.path().to_str().unwrap();
+    for (flag, pattern, expected) in [
+        ("-H", "event", &shortened),
+        ("--with-filename", "event", &shortened),
+        ("--", "-H", &input),
+    ] {
+        let output = tapas(
+            &[command, flag, pattern, "worker.log"],
+            b"",
+            &[("RIPGREP_CONFIG_PATH", "")],
+        );
+        assert!(output.status.success());
+        assert_eq!(output.stdout, expected.as_bytes(), "{flag}");
+    }
+}
+
+#[test]
 fn explicit_grep_filename_keeps_exact_hits_when_shorter_than_run_counts() {
     let path = "worker  one.log";
     let mut original = String::new();
