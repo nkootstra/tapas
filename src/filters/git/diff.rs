@@ -26,17 +26,18 @@ pub(super) fn apply_diff(input: &[u8]) -> Option<Vec<u8>> {
         }
         let transformed = if line.starts_with(b"diff --git a/") {
             let rest = &line[b"diff --git a/".len()..];
+            let split = rfind_subslice(rest, b" b/")?;
+            let old = &rest[..split];
+            // Unquoted paths can themselves contain the apparent separator.
+            if find_subslice(old, b" b/").is_some() {
+                return None;
+            }
+            let new = &rest[split + 3..];
             let mut value = b"d ".to_vec();
-            if let Some(split) = rfind_subslice(rest, b" b/") {
-                let old = &rest[..split];
-                let new = &rest[split + 3..];
-                value.extend_from_slice(old);
-                if old != new {
-                    value.extend_from_slice(b" -> ");
-                    value.extend_from_slice(new);
-                }
-            } else {
-                value.extend_from_slice(rest);
+            value.extend_from_slice(old);
+            if old != new {
+                value.extend_from_slice(b" -> ");
+                value.extend_from_slice(new);
             }
             Some(value)
         } else if line.starts_with(b"diff --git ") {
