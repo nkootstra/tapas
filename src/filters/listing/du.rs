@@ -2,7 +2,7 @@
 struct DuRow<'a> {
     number: &'a [u8],
     unit: Option<u8>,
-    bytes: u64,
+    size: u64,
     path: &'a [u8],
 }
 
@@ -106,18 +106,20 @@ fn parse_du_line(line: &[u8]) -> Option<DuRow<'_>> {
     if path.is_empty() {
         return None;
     }
-    let bytes = du_bytes(number, unit)?;
+    let size = du_size(number, unit)?;
     Some(DuRow {
         number,
         unit,
-        bytes,
+        size,
         path,
     })
 }
 
-fn du_bytes(number: &[u8], unit: Option<u8>) -> Option<u64> {
+fn du_size(number: &[u8], unit: Option<u8>) -> Option<u64> {
     let multiplier = match unit {
-        None | Some(b'K') => 1024_u64,
+        // Bare values are native counts. The block size depends on du and its environment.
+        None => return parse_u64(number),
+        Some(b'K') => 1024_u64,
         Some(b'M') => 1024_u64.pow(2),
         Some(b'G') => 1024_u64.pow(3),
         Some(b'T') => 1024_u64.pow(4),
@@ -144,11 +146,10 @@ fn parse_u64(input: &[u8]) -> Option<u64> {
         return None;
     }
     input.iter().try_fold(0_u64, |value, byte| {
-        byte.is_ascii_digit().then(|| {
-            value
-                .saturating_mul(10)
-                .saturating_add(u64::from(*byte - b'0'))
-        })
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value.checked_mul(10)?.checked_add(u64::from(*byte - b'0'))
     })
 }
 
@@ -169,13 +170,18 @@ pub(super) fn apply_du(input: &[u8], sort_descending: bool) -> Vec<u8> {
     let mut largest = Vec::with_capacity(LIMIT + 1);
     let mut omitted = 0usize;
     let mut remaining = 0u64;
+    let mut human = false;
     for row in rows {
+        human |= row.unit.is_some();
         // Insert after equal sizes to keep input order at the cutoff.
-        let index = largest.partition_point(|other: &DuRow<'_>| other.bytes >= row.bytes);
+        let index = largest.partition_point(|other: &DuRow<'_>| other.size >= row.size);
         largest.insert(index, row);
         if largest.len() > LIMIT {
             let removed = largest.pop().unwrap();
-            remaining = remaining.saturating_add(removed.bytes);
+            let Some(total) = remaining.checked_add(removed.size) else {
+                return input.to_vec();
+            };
+            remaining = total;
             omitted += 1;
         }
     }
@@ -194,7 +200,11 @@ pub(super) fn apply_du(input: &[u8], sort_descending: bool) -> Vec<u8> {
         );
     }
     if omitted > 0 {
-        write_human_size(&mut output, remaining);
+        if human {
+            write_human_size(&mut output, remaining);
+        } else {
+            output.extend_from_slice(remaining.to_string().as_bytes());
+        }
         output.extend_from_slice(b"\t(+");
         output.extend_from_slice(omitted.to_string().as_bytes());
         output.extend_from_slice(b")\n");
@@ -221,9 +231,11 @@ fn common_path_prefix(rows: &[DuRow<'_>]) -> usize {
 }
 
 fn write_du_row(output: &mut Vec<u8>, row: DuRow<'_>, strip_prefix: usize) {
-    write_rounded_number(output, row.number);
     if let Some(unit) = row.unit {
+        write_rounded_number(output, row.number);
         output.push(unit);
+    } else {
+        output.extend_from_slice(row.number);
     }
     output.push(b'\t');
     output.extend_from_slice(&row.path[strip_prefix..]);
