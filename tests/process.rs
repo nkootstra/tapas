@@ -1130,6 +1130,8 @@ fn expanded_output_shaping_policies_remain_byte_exact() {
         &["golangci-lint", "run", "--out-format", "json"],
         &["dotnet", "test", "--logger", "trx"],
         &["gt", "log", "--format=json"],
+        &["grep", "--files-without-match", "pattern", "a", "b"],
+        &["diff", "--side-by-side", "old", "new"],
         &["diff", "--unified=3", "old", "new"],
         &["head", "--bytes=20", "file"],
         &["tail", "-n20", "file"],
@@ -1145,6 +1147,8 @@ fn expanded_output_shaping_policies_remain_byte_exact() {
     for values in [
         &["playwright", "test", "--reporter=line"] as &[&str],
         &["vitest", "--reporter=dot"],
+        &["grep", "-nH", "pattern", "a", "b"],
+        &["diff", "--", "--side-by-side", "new"],
         &["cargo", "test", "--", "--message-format=json"],
         &["curl", "https://example.test", "--", "--trace", "trace.log"],
     ] {
