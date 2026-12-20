@@ -47,6 +47,38 @@ fn diff_keeps_hunk_lines_that_resemble_file_metadata() {
 }
 
 #[test]
+fn incomplete_hunks_keep_the_entire_piped_patch() {
+    let file = "diff --git a/f b/f\n--- a/f\n+++ b/f\n";
+    let commit = "commit 0123456789abcdef0123456789abcdef01234567\n\n    update\n\n";
+    for body in [
+        "@@ -1 +1 @@\n-old\n",
+        "@@ -1 +1 @@\n-old\n+ne",
+        "@@ -1 +1 @@\n-old\n+new\n+extra\n",
+        "@@ -1,2 +1 @@\n context\n",
+        "@@ -1 +1 @@\n-old\n@@ -4 +4 @@\n same\n",
+        "@@ -1 +1 @@\n-old\ndiff --git a/g b/g\n",
+        "@@ -1 +1 @@\n-old\n\\ No newline at end of file\n",
+    ] {
+        for prefix in ["", commit] {
+            let input = format!("{prefix}{file}{body}");
+            let output = git::apply_matched(input.as_bytes()).unwrap();
+            assert_eq!(output.evidence, EvidenceClass::ByteExact, "{input}");
+            assert_eq!(output.bytes, input.as_bytes());
+        }
+    }
+}
+
+#[test]
+fn diff_preserves_unrecognized_file_boundaries_after_a_hunk() {
+    let patch = b"diff --git f f\n@@ -1 +1 @@\n-old\n+new\n\
+        diff --git g g\nnew file mode 100644\n--- /dev/null\n+++ g\n@@ -0,0 +1 @@\n+added\n";
+    let output =
+        git::dispatch_argv(&[b"git", b"diff", b"--no-prefix"], patch, b"", 0, false).unwrap();
+    assert_eq!(output.bytes, patch);
+    assert_eq!(output.evidence, EvidenceClass::ByteExact);
+}
+
+#[test]
 fn diff_keeps_changed_lines_across_multiple_hunks_and_files() {
     let input = concat!(
         "diff --git a/f b/f\n",
@@ -56,7 +88,7 @@ fn diff_keeps_changed_lines_across_multiple_hunks_and_files() {
         "@@ -1 +1 @@\n",
         "--- a/old\n",
         "+++ b/new\n",
-        "@@ -5 +5 @@\n",
+        "@@ -5 +5,2 @@\n",
         " context\n",
         "++ b/added\n",
         "diff --git a/g b/g\n",
@@ -65,6 +97,9 @@ fn diff_keeps_changed_lines_across_multiple_hunks_and_files() {
         "@@ -1 +1 @@\n",
         "--- a/other\n",
         "+++ b/other\n",
+        "@@ -6,0 +7 @@\n",
+        "+last line\n",
+        "\\ No newline at end of file\n",
     )
     .as_bytes();
 
@@ -77,13 +112,16 @@ fn diff_keeps_changed_lines_across_multiple_hunks_and_files() {
                 "@1|1\n",
                 "--- a/old\n",
                 "+++ b/new\n",
-                "@5|5\n",
+                "@5|5,2\n",
                 " context\n",
                 "++ b/added\n",
                 "d g\n",
                 "@1|1\n",
                 "--- a/other\n",
                 "+++ b/other\n",
+                "@6,0|7\n",
+                "+last line\n",
+                "\\ No newline at end of file\n",
             )
             .as_bytes()
             .to_vec(),

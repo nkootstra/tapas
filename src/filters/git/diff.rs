@@ -1,17 +1,30 @@
 use crate::filters::is_newline;
 
-pub(super) fn apply_diff(input: &[u8]) -> Vec<u8> {
+pub(super) fn apply_diff(input: &[u8]) -> Option<Vec<u8>> {
     let had_trailing_newline = input.ends_with(b"\n");
     let content = input.strip_suffix(b"\n").unwrap_or(input);
     let mut output = Vec::with_capacity(input.len());
     let mut first = true;
-    let mut in_hunk = false;
+    let mut remaining: Option<(usize, usize)> = None;
 
     for raw in content.split(is_newline) {
         let stripped = strip_ansi(raw);
         let line = stripped.as_ref();
+        if let Some((old, new)) = &mut remaining {
+            match line.first() {
+                Some(b' ') => {
+                    *old = old.checked_sub(1)?;
+                    *new = new.checked_sub(1)?;
+                }
+                Some(b'-') => *old = old.checked_sub(1)?,
+                Some(b'+') => *new = new.checked_sub(1)?,
+                // Git's localized missing-newline marker consumes neither side.
+                Some(b'\\') if line.starts_with(b"\\ ") => {}
+                _ if (*old, *new) != (0, 0) => return None,
+                _ => remaining = None,
+            }
+        }
         let transformed = if line.starts_with(b"diff --git a/") {
-            in_hunk = false;
             let rest = &line[b"diff --git a/".len()..];
             let mut value = b"d ".to_vec();
             if let Some(split) = rfind_subslice(rest, b" b/") {
@@ -26,10 +39,14 @@ pub(super) fn apply_diff(input: &[u8]) -> Vec<u8> {
                 value.extend_from_slice(rest);
             }
             Some(value)
+        } else if line.starts_with(b"diff --git ") {
+            // Custom prefixes change which file headers are safe to remove.
+            return None;
         } else if line.starts_with(b"@@ ") {
-            in_hunk = true;
-            Some(compact_hunk_header(line))
-        } else if !in_hunk && is_diff_metadata(line) {
+            let (header, counts) = compact_hunk_header(line)?;
+            remaining = Some(counts);
+            Some(header)
+        } else if remaining.is_none() && is_diff_metadata(line) {
             None
         } else if line.starts_with(b"Binary files ") && line.ends_with(b" differ") {
             Some(b"B".to_vec())
@@ -46,35 +63,44 @@ pub(super) fn apply_diff(input: &[u8]) -> Vec<u8> {
         }
     }
 
+    if remaining.is_some_and(|counts| counts != (0, 0) || !had_trailing_newline) {
+        return None;
+    }
     if had_trailing_newline && !first {
         output.push(b'\n');
     }
-    output
+    Some(output)
 }
 
-fn compact_hunk_header(line: &[u8]) -> Vec<u8> {
-    let after_open = &line[3..];
-    let Some(close) = find_subslice(after_open, b" @@") else {
-        let mut output = b"@ ".to_vec();
-        output.extend_from_slice(after_open);
-        return output;
-    };
-    let coords = &after_open[..close];
-    let context = &after_open[close + 3..];
-    let mut output = b"@".to_vec();
-    if let Some(split) = find_subslice(coords, b" +") {
-        output.extend_from_slice(
-            coords[..split]
-                .strip_prefix(b"-")
-                .unwrap_or(&coords[..split]),
-        );
-        output.push(b'|');
-        output.extend_from_slice(&coords[split + 2..]);
-    } else {
-        output.extend_from_slice(coords);
+fn range_count(range: &[u8]) -> Option<usize> {
+    let mut fields = range.split(|b| *b == b',');
+    let start = fields.next()?;
+    if start.is_empty() || !start.iter().all(u8::is_ascii_digit) {
+        return None;
     }
-    output.extend_from_slice(context);
-    output
+    match fields.next() {
+        None => Some(1),
+        Some(count) if fields.next().is_none() && count.iter().all(u8::is_ascii_digit) => {
+            std::str::from_utf8(count).ok()?.parse().ok()
+        }
+        _ => None,
+    }
+}
+
+fn compact_hunk_header(line: &[u8]) -> Option<(Vec<u8>, (usize, usize))> {
+    let after_open = line.strip_prefix(b"@@ -")?;
+    let close = find_subslice(after_open, b" @@")?;
+    let coords = &after_open[..close];
+    let split = find_subslice(coords, b" +")?;
+    let old = &coords[..split];
+    let new = &coords[split + 2..];
+    let counts = (range_count(old)?, range_count(new)?);
+    let mut output = b"@".to_vec();
+    output.extend_from_slice(old);
+    output.push(b'|');
+    output.extend_from_slice(new);
+    output.extend_from_slice(&after_open[close + 3..]);
+    Some((output, counts))
 }
 
 fn is_diff_metadata(line: &[u8]) -> bool {
