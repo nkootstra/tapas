@@ -1,8 +1,9 @@
 use super::super::{append_line, strip_ansi_csi as strip_ansi};
+use crate::filters::is_newline;
 
 pub(super) fn matches_precommit(input: &[u8]) -> bool {
     input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .any(|raw| hook_status(strip_ansi(raw).trim_ascii_end()).is_some())
 }
 
@@ -21,7 +22,7 @@ pub(super) fn compact_precommit(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
 
 fn scan_precommit(input: &[u8], output: &mut Vec<u8>, passed: &mut usize) {
     let mut in_failure = false;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = clean.trim_ascii_end();
         if let Some(status) = hook_status(line) {

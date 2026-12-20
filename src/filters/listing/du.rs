@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 #[derive(Clone, Copy)]
 struct DuRow<'a> {
     number: &'a [u8],
@@ -28,7 +30,7 @@ pub(super) fn compact_all(input: &[u8]) -> Option<Vec<u8>> {
     std::str::from_utf8(input).ok()?;
     let mut output = Vec::with_capacity(input.len());
     let mut previous = &[][..];
-    for line in input.strip_suffix(b"\n")?.split(|b| *b == b'\n') {
+    for line in input.strip_suffix(b"\n")?.split(is_newline) {
         let tab = line.iter().position(|b| *b == b'\t')?;
         let path = &line[tab + 1..];
         if path.is_empty() || path.iter().any(|b| *b == b':' || b.is_ascii_control()) {
@@ -55,7 +57,7 @@ pub(super) fn compact_all(input: &[u8]) -> Option<Vec<u8>> {
 
 pub(super) fn matches_du(input: &[u8]) -> bool {
     let mut saw_any = false;
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if line.is_empty() {
             continue;
         }
@@ -155,7 +157,7 @@ fn parse_u64(input: &[u8]) -> Option<u64> {
 
 pub(super) fn apply_du(input: &[u8], sort_descending: bool) -> Vec<u8> {
     let rows = input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .filter(|line| !line.is_empty())
         .filter_map(parse_du_line);
     if !sort_descending {

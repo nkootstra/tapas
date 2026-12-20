@@ -1,5 +1,7 @@
+use crate::filters::is_newline;
+
 pub(super) fn compact_docker_ps(input: &[u8]) -> Vec<u8> {
-    let mut lines = input.split(|byte| *byte == b'\n');
+    let mut lines = input.split(is_newline);
     let header = lines.next().unwrap_or_default();
     let status_column = find_subslice(header, b"STATUS").unwrap_or(0);
     let names_column = find_subslice(header, b"NAMES")
@@ -68,7 +70,7 @@ pub(super) fn matches_docker_images(input: &[u8]) -> bool {
 }
 
 pub(super) fn compact_docker_images(input: &[u8]) -> Vec<u8> {
-    let mut lines = input.split(|byte| *byte == b'\n');
+    let mut lines = input.split(is_newline);
     let header = lines.next().unwrap_or_default();
     let tag = find_subslice(header, b"TAG").unwrap_or(0);
     let image_id = find_subslice(header, b"IMAGE ID").unwrap_or(0);
@@ -128,7 +130,7 @@ pub(super) fn matches_kubectl(input: &[u8]) -> bool {
 }
 
 pub(super) fn compact_kubectl(input: &[u8]) -> Vec<u8> {
-    let mut lines = input.split(|byte| *byte == b'\n');
+    let mut lines = input.split(is_newline);
     let header = lines.next().unwrap_or_default();
     let ready_column = find_subslice(header, b"READY").unwrap_or(0);
     let status_column = find_subslice(header, b"STATUS").unwrap_or(0);

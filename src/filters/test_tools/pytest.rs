@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn matches_pytest(input: &[u8]) -> bool {
     if find_subslice(input, b"test session starts").is_some()
         || find_subslice(input, b"passed in ").is_some()
@@ -6,7 +8,7 @@ pub(super) fn matches_pytest(input: &[u8]) -> bool {
         return true;
     }
     if find_subslice(input, b"collected ").is_some() {
-        return input.split(|byte| *byte == b'\n').any(|line| {
+        return input.split(is_newline).any(|line| {
             find_subslice(line, b"collected ").is_some() && find_subslice(line, b" item").is_some()
         });
     }
@@ -80,7 +82,7 @@ fn pytest_text(input: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
 // Warnings may contain "ERROR" or even examples of progress output.
 // Keep the detail sections out of the traceback and progress scanners.
 fn compact_report(stdout: &[u8], original: &[u8], has_stderr: bool) -> Option<Vec<u8>> {
-    let mut lines = stdout.strip_suffix(b"\n")?.split(|b| *b == b'\n');
+    let mut lines = stdout.strip_suffix(b"\n")?.split(is_newline);
     let last = lines.next_back()?;
     let quiet = !last.starts_with(b"=");
     let summary = if quiet {
@@ -176,7 +178,7 @@ fn framed_title<'a>(line: &'a [u8], frame: &[u8]) -> Option<&'a [u8]> {
 fn has_pytest_success(input: &[u8]) -> bool {
     // A passing count can also appear in a mixed summary or earlier test output.
     let Some(last) = input
-        .split(|b| *b == b'\n')
+        .split(is_newline)
         .rfind(|line| !line.trim_ascii().is_empty())
     else {
         return false;
@@ -266,7 +268,7 @@ fn passing_progress(line: &[u8]) -> bool {
 // Quiet reports have no session header. Only discard plain progress before
 // a clean summary: captured output and plugin messages can look like failures.
 fn quiet_has_details(input: &[u8]) -> bool {
-    let mut lines = input.split(|b| *b == b'\n');
+    let mut lines = input.split(is_newline);
     let Some(last) = lines.rfind(|line| !line.trim_ascii().is_empty()) else {
         return false;
     };
@@ -304,7 +306,7 @@ fn scan_pytest(input: &[u8], output: &mut Vec<u8>) -> Option<()> {
     let mut in_error_context = false;
     let mut after_diagnostic = false;
     let mut running = false;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let stripped = strip_ansi(raw);
         let line = stripped.trim_ascii();
         if line.is_empty() {
@@ -382,7 +384,7 @@ fn has_pytest_failure(input: &[u8]) -> bool {
     find_subslice(input, b"FAILED").is_some()
         || find_subslice(input, b"ERROR").is_some()
         || input
-            .split(|byte| *byte == b'\n')
+            .split(is_newline)
             .any(|line| nonzero_count_before(line, b"failed"))
 }
 

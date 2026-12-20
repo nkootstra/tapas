@@ -1,3 +1,4 @@
+use crate::filters::is_newline;
 use std::cell::LazyCell;
 
 use super::{
@@ -215,7 +216,7 @@ fn has_composer_conflict(input: &[u8]) -> bool {
 
 fn matches_uv_output(stdout: &[u8], stderr: &[u8]) -> bool {
     [stdout, stderr].into_iter().any(|input| {
-        input.split(|byte| *byte == b'\n').any(|line| {
+        input.split(is_newline).any(|line| {
             let line = trim_end(line);
             [
                 b"Resolved ".as_slice(),
@@ -238,7 +239,7 @@ fn matches_uv_output(stdout: &[u8], stderr: &[u8]) -> bool {
 fn compact_uv(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
     for input in [stdout, stderr] {
-        for raw in input.split(|byte| *byte == b'\n') {
+        for raw in input.split(is_newline) {
             let line = trim_end(raw);
             if line.is_empty() {
                 continue;

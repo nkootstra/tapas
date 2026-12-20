@@ -1,4 +1,5 @@
 use super::{append_line, contains_ignore_ascii_case, find_subslice, trim_ascii_end};
+use crate::filters::is_newline;
 
 pub(super) fn vite_route(argv: &[&[u8]]) -> bool {
     argv.get(1) == Some(&b"build".as_slice()) && !has_before_terminator(argv, &[b"--watch"])
@@ -23,7 +24,7 @@ pub(super) fn esbuild_route(argv: &[&[u8]]) -> bool {
 
 pub(super) fn matches_esbuild(stdout: &[u8], stderr: &[u8]) -> bool {
     [stdout, stderr].into_iter().any(|input| {
-        input.split(|byte| *byte == b'\n').any(|line| {
+        input.split(is_newline).any(|line| {
             line.starts_with(b"\xe2\x9a\xa1 Done in ")
                 || contains_ignore_ascii_case(line, b"error:")
                 || esbuild_size_line(line)
@@ -34,7 +35,7 @@ pub(super) fn matches_esbuild(stdout: &[u8], stderr: &[u8]) -> bool {
 pub(super) fn compact_esbuild(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
     for input in [stdout, stderr] {
-        for raw in input.split(|byte| *byte == b'\n') {
+        for raw in input.split(is_newline) {
             let line = trim_ascii_end(raw).trim_ascii_start();
             if line.is_empty() {
                 continue;
@@ -76,7 +77,7 @@ pub(super) fn cmake_exact(argv: &[&[u8]]) -> bool {
 
 pub(super) fn matches_cmake(stdout: &[u8], stderr: &[u8]) -> bool {
     [stdout, stderr].into_iter().any(|input| {
-        input.split(|byte| *byte == b'\n').any(|line| {
+        input.split(is_newline).any(|line| {
             line.starts_with(b"-- Configuring done")
                 || line.starts_with(b"-- Generating done")
                 || line.starts_with(b"-- Build files have been written to:")
@@ -89,7 +90,7 @@ pub(super) fn matches_cmake(stdout: &[u8], stderr: &[u8]) -> bool {
 pub(super) fn compact_cmake(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
     for input in [stdout, stderr] {
-        for raw in input.split(|byte| *byte == b'\n') {
+        for raw in input.split(is_newline) {
             let line = trim_ascii_end(raw);
             if line.starts_with(b"-- Configuring done")
                 || line.starts_with(b"-- Generating done")

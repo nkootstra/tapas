@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn matches_go_test(input: &[u8]) -> bool {
     find_subslice(input, b"=== RUN").is_some()
         || find_subslice(input, b"--- FAIL:").is_some()
@@ -49,7 +51,7 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
     let mut pending = Vec::new();
     let mut last_fuzz_progress = Vec::new();
     let mut report = Report::None;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let stripped = strip_ansi(raw);
         let line = stripped.trim_ascii();
         if line.is_empty() {

@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn apply_add(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
     process_add_stream(stdout, &mut output);
@@ -7,7 +9,7 @@ pub(super) fn apply_add(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
 
 fn process_add_stream(input: &[u8], output: &mut Vec<u8>) {
     let mut ignored_block = false;
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if line.is_empty() {
             ignored_block = false;
             continue;
@@ -52,7 +54,7 @@ fn process_add_stream(input: &[u8], output: &mut Vec<u8>) {
 
 pub(super) fn apply_checkout(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    for raw in stderr.split(|byte| *byte == b'\n') {
+    for raw in stderr.split(is_newline) {
         let line = raw.trim_ascii();
         if line.starts_with(b"Switched to") {
             if let Some(open) = line.iter().position(|byte| *byte == b'\'') {
@@ -84,7 +86,7 @@ pub(super) fn apply_checkout(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
             output.push(b'\n');
         }
     }
-    for raw in stdout.split(|byte| *byte == b'\n') {
+    for raw in stdout.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
         if line.len() >= 2 && line[1] == b'\t' {
             output.push(if line[0] == b'D' { b'd' } else { line[0] });
@@ -148,7 +150,7 @@ pub(super) fn apply_stash(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
     if trimmed.starts_with(b"Saved working directory") {
         if let Some(line) = source
-            .split(|byte| *byte == b'\n')
+            .split(is_newline)
             .map(<[u8]>::trim_ascii)
             .find(|line| !line.is_empty())
         {
@@ -156,7 +158,7 @@ pub(super) fn apply_stash(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         }
     } else if trimmed.starts_with(b"stash@{") {
         for line in source
-            .split(|byte| *byte == b'\n')
+            .split(is_newline)
             .map(<[u8]>::trim_ascii)
             .filter(|line| line.starts_with(b"stash@{"))
         {
@@ -228,7 +230,7 @@ pub(super) fn apply_status_short(input: &[u8]) -> Vec<u8> {
     let mut previous_xy = [0, 0];
     let mut previous_dir: &[u8] = b"";
     let mut run_len = 0;
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if line.is_empty() {
             continue;
         }
@@ -262,7 +264,7 @@ pub(super) fn apply_status_short(input: &[u8]) -> Vec<u8> {
 
 pub(super) fn matches_status_short(input: &[u8]) -> bool {
     input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .any(|line| line.starts_with(b"## ") || is_short_status_line(line))
 }
 

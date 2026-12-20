@@ -1,6 +1,8 @@
+use crate::filters::is_newline;
+
 pub(super) fn collapse_table(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if line.is_empty() {
             continue;
         }
@@ -21,9 +23,7 @@ pub(super) fn collapse_table(input: &[u8]) -> Vec<u8> {
 }
 
 pub(super) fn first_nonempty(input: &[u8]) -> Option<&[u8]> {
-    input
-        .split(|byte| *byte == b'\n')
-        .find(|line| !line.is_empty())
+    input.split(is_newline).find(|line| !line.is_empty())
 }
 
 pub(super) fn first_field(line: &[u8]) -> &[u8] {

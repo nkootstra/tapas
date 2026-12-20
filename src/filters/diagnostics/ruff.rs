@@ -1,3 +1,4 @@
+use crate::filters::is_newline;
 use std::borrow::Cow;
 
 use super::{RecognizedStream, split_location};
@@ -9,7 +10,7 @@ pub(super) fn classify_ruff(input: &[u8]) -> Option<RecognizedStream> {
     }
 
     let lines: Vec<Cow<'_, [u8]>> = input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .map(|line| {
             if line.contains(&0x1b) {
                 let mut clean = strip_ansi_csi(line).into_owned();

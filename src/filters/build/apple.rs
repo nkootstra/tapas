@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn compact_apple_build(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
     for input in [stdout, stderr] {
@@ -14,7 +16,7 @@ fn scan_apple_build(input: &[u8], output: &mut Vec<u8>) {
     if input.is_empty() {
         return;
     }
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = trim_ascii_end(&clean);
         let trimmed = trim_ascii_start(line);
@@ -59,7 +61,7 @@ fn scan_package_tool(input: &[u8], output: &mut Vec<u8>) {
     if input.is_empty() {
         return;
     }
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = trim_ascii_end(&clean);
         if should_keep_package_tool(trim_ascii_start(line)) {

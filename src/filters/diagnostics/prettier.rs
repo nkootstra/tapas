@@ -1,4 +1,5 @@
 use super::super::{append_line, find_subslice, strip_ansi_csi as strip_ansi};
+use crate::filters::is_newline;
 
 pub(super) fn compact_prettier(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut formatted = Vec::<Vec<u8>>::new();
@@ -27,7 +28,7 @@ pub(super) fn compact_prettier(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
 }
 
 pub(super) fn matches_prettier(input: &[u8]) -> bool {
-    input.split(|byte| *byte == b'\n').any(|raw| {
+    input.split(is_newline).any(|raw| {
         let clean = strip_ansi(raw);
         let line = clean.trim_ascii_end();
         !line.is_empty() && (parse_prettier_write(line).is_some() || is_prettier_status(line))
@@ -48,7 +49,7 @@ fn scan_prettier(
     formatted: &mut Vec<Vec<u8>>,
     total: &mut usize,
 ) {
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = clean.trim_ascii_end();
         if line.is_empty() {

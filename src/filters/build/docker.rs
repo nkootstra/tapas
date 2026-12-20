@@ -1,3 +1,4 @@
+use crate::filters::is_newline;
 use std::collections::HashSet;
 
 use super::find_subslice;
@@ -15,7 +16,7 @@ pub(super) fn route(command: &[u8], argv: &[&[u8]]) -> bool {
 pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
     let mut completed = HashSet::new();
     let mut image = None;
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if !line.starts_with(b"#") {
             if !line.is_empty() {
                 return None;

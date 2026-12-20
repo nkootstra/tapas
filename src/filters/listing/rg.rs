@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 fn rg_pattern_separator(line: &[u8]) -> Option<usize> {
     if line.is_empty() || matches!(line[0], b'{' | b' ' | b'\t') {
         return None;
@@ -33,10 +35,7 @@ pub(super) fn matches_rg_files(input: &[u8]) -> bool {
     if input.is_empty() {
         return false;
     }
-    let first = input
-        .split(|byte| *byte == b'\n')
-        .next()
-        .unwrap_or_default();
+    let first = input.split(is_newline).next().unwrap_or_default();
     if first.is_empty() || matches!(first[0], b' ' | b'\t' | 0..=0x1f) {
         return false;
     }
@@ -155,7 +154,7 @@ pub(super) fn numbered_matches(argv: &[&[u8]]) -> bool {
 
 pub(super) fn matches_rg_pattern(input: &[u8]) -> bool {
     input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .find(|line| !line.is_empty())
         .and_then(rg_pattern_separator)
         .is_some()

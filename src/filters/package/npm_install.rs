@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn compact_npm_install(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     if (looks_like_pnpm(stdout) || looks_like_pnpm(stderr))
         && let Some(output) = compact_pnpm(stdout, stderr)
@@ -15,7 +17,7 @@ pub(super) fn compact_npm_install(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
     let mut kept_lines = 0usize;
     for input in [stdout, stderr] {
-        for raw in input.split(|byte| *byte == b'\n') {
+        for raw in input.split(is_newline) {
             let clean = strip_ansi(raw);
             let line = trim_ascii(&clean);
             if should_keep_install_line(line) {

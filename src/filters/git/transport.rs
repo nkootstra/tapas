@@ -1,5 +1,6 @@
 use super::commit::write_summary;
 use super::find_subslice;
+use crate::filters::is_newline;
 
 pub(super) fn apply_fetch(stderr: &[u8]) -> Vec<u8> {
     try_process_ref_stderr(stderr, b'<', b"From ", b"-> FETCH_HEAD")
@@ -19,7 +20,7 @@ pub(super) fn compact_push_stdout(stdout: &[u8]) -> Option<Vec<u8>> {
     if std::str::from_utf8(stdout).is_err() {
         return None;
     }
-    for line in stdout.split(|byte| *byte == b'\n') {
+    for line in stdout.split(is_newline) {
         if line.trim_ascii().is_empty() {
             continue;
         }
@@ -36,7 +37,7 @@ pub(super) fn compact_push_stderr(stderr: &[u8]) -> Option<Vec<u8>> {
     }
     if find_subslice(stderr, b"Everything up-to-date").is_some() {
         let mut saw_up_to_date = false;
-        for line in stderr.split(|byte| *byte == b'\n') {
+        for line in stderr.split(is_newline) {
             let line = line.trim_ascii();
             if line.is_empty() || is_git_progress_line(line) || line.starts_with(b"To ") {
                 continue;
@@ -79,7 +80,7 @@ pub(super) fn apply_pull(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut merge_commit = false;
     let mut summary = None;
     let mut rows: Vec<Vec<u8>> = Vec::new();
-    for line in stdout.split(|byte| *byte == b'\n') {
+    for line in stdout.split(is_newline) {
         let trimmed = line.trim_ascii();
         if let Some(range) = trimmed.strip_prefix(b"Updating ") {
             updating_range = Some(range);
@@ -133,7 +134,7 @@ pub(super) fn compact_pull_stdout(stdout: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let mut saw_outcome = false;
-    for raw in stdout.split(|byte| *byte == b'\n') {
+    for raw in stdout.split(is_newline) {
         let line = raw.trim_ascii();
         if line.is_empty() {
             continue;
@@ -208,7 +209,7 @@ fn try_process_ref_stderr_into(
     skip_prefix: &[u8],
     skip_needle: &[u8],
 ) -> bool {
-    for line in stderr.split(|byte| *byte == b'\n') {
+    for line in stderr.split(is_newline) {
         let trimmed = line.trim_ascii();
         if trimmed.is_empty()
             || (!skip_prefix.is_empty() && line.starts_with(skip_prefix))

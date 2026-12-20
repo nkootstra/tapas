@@ -1,4 +1,5 @@
 use super::super::{append_line, contains_any, find_subslice, strip_ansi_csi as strip_ansi};
+use crate::filters::is_newline;
 
 pub(super) fn matches_lint(input: &[u8]) -> bool {
     find_subslice(input, b" problems").is_some()
@@ -34,7 +35,7 @@ struct LintState {
 }
 
 fn scan_lint(input: &[u8], output: &mut Vec<u8>, state: &mut LintState) {
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = clean.trim_ascii();
         if line.is_empty() {

@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn apply_diff(input: &[u8]) -> Vec<u8> {
     let had_trailing_newline = input.ends_with(b"\n");
     let content = input.strip_suffix(b"\n").unwrap_or(input);
@@ -5,7 +7,7 @@ pub(super) fn apply_diff(input: &[u8]) -> Vec<u8> {
     let mut first = true;
     let mut in_hunk = false;
 
-    for raw in content.split(|byte| *byte == b'\n') {
+    for raw in content.split(is_newline) {
         let stripped = strip_ansi(raw);
         let line = stripped.as_ref();
         let transformed = if line.starts_with(b"diff --git a/") {
@@ -94,8 +96,6 @@ fn is_diff_metadata(line: &[u8]) -> bool {
 }
 
 pub(super) fn first_nonempty_line(input: &[u8]) -> Option<&[u8]> {
-    input
-        .split(|byte| *byte == b'\n')
-        .find(|line| !line.is_empty())
+    input.split(is_newline).find(|line| !line.is_empty())
 }
 use super::{find_subslice, rfind_subslice, strip_ansi};

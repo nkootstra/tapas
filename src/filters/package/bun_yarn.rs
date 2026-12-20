@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn compact_bun_yarn(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     let mut head = Vec::new();
     let mut dependencies = Vec::new();
@@ -6,7 +8,7 @@ pub(super) fn compact_bun_yarn(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> 
 
     for input in [stdout, stderr] {
         let mut in_yarn_direct_dependencies = false;
-        for raw in input.split(|byte| *byte == b'\n') {
+        for raw in input.split(is_newline) {
             let clean = strip_ansi(raw);
             let line = trim_ascii(&clean);
             if line.is_empty() {

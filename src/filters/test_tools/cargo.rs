@@ -1,8 +1,10 @@
+use crate::filters::is_newline;
+
 pub(super) fn matches_cargo_test(input: &[u8]) -> bool {
     if find_subslice(input, b"test result:").is_some() {
         return true;
     }
-    input.split(|byte| *byte == b'\n').any(|line| {
+    input.split(is_newline).any(|line| {
         let line = line.trim_ascii_start();
         line.starts_with(b"running ") && find_subslice(line, b" test").is_some()
     })
@@ -25,7 +27,7 @@ fn scan_cargo_test(input: &[u8], output: &mut Vec<u8>) {
     let mut after_remaining = 0;
     let mut dropping_names = false;
 
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let stripped = strip_ansi(raw);
         let line = stripped.trim_ascii();
         if line.is_empty() {
@@ -153,7 +155,7 @@ fn first_token(input: &[u8]) -> &[u8] {
 
 pub(super) fn head_tail(input: Vec<u8>, head: usize, tail: usize) -> Vec<u8> {
     let lines: Vec<&[u8]> = input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .filter(|line| !line.is_empty())
         .collect();
     if lines.len() <= head + tail {

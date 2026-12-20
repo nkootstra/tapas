@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn compact_acli(
     arg1: &[u8],
     arg2: &[u8],
@@ -20,7 +22,7 @@ fn compact_acli_view(stdout: &[u8]) -> Vec<u8> {
     let mut pending_body = false;
     let mut pending_field = false;
     let mut in_fields = false;
-    for raw in stdout.split(|byte| *byte == b'\n') {
+    for raw in stdout.split(is_newline) {
         if raw.is_empty() {
             continue;
         }

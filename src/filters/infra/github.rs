@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn compact_gh(argv: &[&[u8]], stdout: &[u8]) -> Option<Vec<u8>> {
     let arg1 = argv.get(1).copied().unwrap_or_default();
     let arg2 = argv.get(2).copied().unwrap_or_default();
@@ -20,7 +22,7 @@ pub(super) fn compact_gh(argv: &[&[u8]], stdout: &[u8]) -> Option<Vec<u8>> {
     }
     if arg1 == b"pr" && arg2 == b"list" {
         let mut output = Vec::with_capacity(stdout.len());
-        for line in stdout.split(|byte| *byte == b'\n') {
+        for line in stdout.split(is_newline) {
             let trimmed = line.trim_ascii();
             if find_subslice(trimmed, b"pull request").is_some() || trimmed.starts_with(b"#") {
                 append_line(&mut output, line.trim_ascii_end());
@@ -49,7 +51,7 @@ fn has_json_selection(argv: &[&[u8]]) -> bool {
 
 fn compact_gh_table(input: &[u8]) -> Option<Vec<u8>> {
     let mut lines = input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .filter(|line| !line.trim_ascii().is_empty());
     let header = lines.next()?.trim_ascii_end();
     let starts = column_starts(header);
@@ -234,7 +236,7 @@ fn column_starts(header: &[u8]) -> Vec<usize> {
 }
 
 fn compact_gh_detail_view(stdout: &[u8]) -> Option<Vec<u8>> {
-    let lines = stdout.split(|byte| *byte == b'\n').collect::<Vec<_>>();
+    let lines = stdout.split(is_newline).collect::<Vec<_>>();
     if !lines
         .first()
         .is_some_and(|line| metadata_key(line).is_some())
@@ -309,10 +311,7 @@ fn compact_gh_checks(stdout: &[u8]) -> Option<Vec<u8>> {
     let mut states = Vec::<(Vec<u8>, usize)>::new();
     let mut details = Vec::new();
     let mut total = 0usize;
-    for line in stdout
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-    {
+    for line in stdout.split(is_newline).filter(|line| !line.is_empty()) {
         let fields = line.split(|byte| *byte == b'\t').collect::<Vec<_>>();
         if !matches!(fields.as_slice(), [name, state, duration, url] | [name, state, duration, url, b""]
             if !name.is_empty()
@@ -351,9 +350,7 @@ fn compact_gh_checks(stdout: &[u8]) -> Option<Vec<u8>> {
 fn compact_gh_run_list(stdout: &[u8]) -> Option<Vec<u8>> {
     const HEADER: &[u8] = b"STATUS TITLE WORKFLOW BRANCH EVENT ID ELAPSED AGE";
     let table = compact_gh_table(stdout)?;
-    let mut lines = table
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty());
+    let mut lines = table.split(is_newline).filter(|line| !line.is_empty());
     let header = lines.next()?;
     let header = collapse_table(header);
     if header.strip_suffix(b"\n") != Some(HEADER) {
@@ -392,7 +389,7 @@ fn is_run_list_row(line: &[u8]) -> bool {
 }
 
 fn compact_gh_run_view(stdout: &[u8]) -> Vec<u8> {
-    let lines = stdout.split(|byte| *byte == b'\n').collect::<Vec<_>>();
+    let lines = stdout.split(is_newline).collect::<Vec<_>>();
     let Some(mut cursor) = lines.iter().position(|line| *line == b"JOBS") else {
         return stdout.to_vec();
     };

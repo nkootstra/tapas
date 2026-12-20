@@ -1,9 +1,11 @@
+use crate::filters::is_newline;
+
 pub(super) fn compact_npm(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut deprecations = Vec::new();
     let mut deprecation_count = 0usize;
     let mut lines = Vec::new();
     for input in [stdout, stderr] {
-        for raw in input.split(|byte| *byte == b'\n') {
+        for raw in input.split(is_newline) {
             let clean = strip_ansi(raw);
             let line = trim_ascii(&clean);
             if line.is_empty() {

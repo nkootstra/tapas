@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn is_logs_invocation(command: &[u8], argv: &[&[u8]]) -> bool {
     command == b"kubectl" && argv.get(1).copied() == Some(b"logs")
         || command == b"docker" && argv.get(1).copied() == Some(b"logs")
@@ -18,7 +20,7 @@ fn scan_logs(input: &[u8], output: &mut Vec<u8>, compose: bool) {
     let mut pending = Vec::new();
     let mut pending_start = 0;
     let mut repeats = 0usize;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = clean.trim_ascii_end();
         if line.is_empty() {

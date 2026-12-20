@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn compact_build(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
     let mut cargo_count = 0usize;
@@ -11,7 +13,7 @@ pub(super) fn compact_build(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
             continue;
         }
         let input = input.strip_suffix(b"\n").unwrap_or(input);
-        for raw in input.split(|byte| *byte == b'\n') {
+        for raw in input.split(is_newline) {
             let clean = strip_ansi(raw);
             let line = clean.as_ref();
             if is_make_directory_noise(line) {

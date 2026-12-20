@@ -1,5 +1,6 @@
 use super::append_line;
 use crate::filters::contains_ignore_ascii_case;
+use crate::filters::is_newline;
 
 pub(super) fn ctest_route(argv: &[&[u8]]) -> bool {
     argv.first() == Some(&b"ctest".as_slice())
@@ -7,7 +8,7 @@ pub(super) fn ctest_route(argv: &[&[u8]]) -> bool {
 
 pub(super) fn matches_ctest(stdout: &[u8], stderr: &[u8]) -> bool {
     [stdout, stderr].into_iter().any(|input| {
-        input.split(|byte| *byte == b'\n').any(|line| {
+        input.split(is_newline).any(|line| {
             line.starts_with(b"100% tests passed")
                 || line.starts_with(b"Total Test time")
                 || line.contains(&b'%') && line.contains(&b'#')
@@ -19,7 +20,7 @@ pub(super) fn matches_ctest(stdout: &[u8], stderr: &[u8]) -> bool {
 pub(super) fn compact_ctest(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
     for input in [stdout, stderr] {
-        for raw in input.split(|byte| *byte == b'\n') {
+        for raw in input.split(is_newline) {
             let line = raw.trim_ascii_end().trim_ascii_start();
             if line.starts_with(b"100% tests passed")
                 || line.starts_with(b"Total Test time")
@@ -43,9 +44,7 @@ pub(super) fn playwright_route(argv: &[&[u8]]) -> bool {
 
 pub(super) fn matches_playwright(stdout: &[u8], stderr: &[u8]) -> bool {
     [stdout, stderr].into_iter().any(|input| {
-        let mut lines = input
-            .split(|byte| *byte == b'\n')
-            .map(|line| line.trim_ascii());
+        let mut lines = input.split(is_newline).map(|line| line.trim_ascii());
         let has_run = lines.clone().any(playwright_running_line);
         has_run && lines.any(playwright_summary)
     })
@@ -54,7 +53,7 @@ pub(super) fn matches_playwright(stdout: &[u8], stderr: &[u8]) -> bool {
 pub(super) fn compact_playwright(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
     for input in [stdout, stderr] {
-        for raw in input.split(|byte| *byte == b'\n') {
+        for raw in input.split(is_newline) {
             let line = raw.trim_ascii_end().trim_ascii_start();
             if line.starts_with(b"Running ")
                 || playwright_summary(line)

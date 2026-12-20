@@ -1,3 +1,4 @@
+use crate::filters::is_newline;
 use std::collections::BTreeMap;
 
 use super::{EvidenceClass, StreamFilterDecision, StreamFilterOutput};
@@ -81,10 +82,7 @@ fn ungrouped(input: &[u8], format: Format) -> Option<StreamFilterDecision> {
     if matches!(format, Format::Plain) {
         return None;
     }
-    for line in input
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-    {
+    for line in input.split(is_newline).filter(|line| !line.is_empty()) {
         let Some(colon) = line.iter().position(|byte| *byte == b':') else {
             return Some(StreamFilterDecision::Passthrough);
         };
@@ -123,9 +121,7 @@ pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecisi
         }
         return ungrouped(input, format);
     }
-    let lines = input
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty());
+    let lines = input.split(is_newline).filter(|line| !line.is_empty());
     // Own moderate searches before generic filtering can merge distinct hits.
     if lines.clone().nth(super::MIN_SEARCH_LINES - 1).is_none() {
         return Some(StreamFilterDecision::Passthrough);

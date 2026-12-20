@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn aws_requests_table(argv: &[&[u8]]) -> bool {
     let mut table_outputs = 0usize;
     let mut index = 1usize;
@@ -44,7 +46,7 @@ pub(super) fn matches_aws_table(input: &[u8]) -> bool {
     let mut rows = 0usize;
     let mut columns = None;
     let mut border_widths = Vec::new();
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw).trim_ascii();
         if line.is_empty() {
             continue;
@@ -72,7 +74,7 @@ pub(super) fn matches_aws_table(input: &[u8]) -> bool {
 
 pub(super) fn compact_aws_table(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw).trim_ascii();
         if line.is_empty() || is_aws_border(line) {
             continue;
@@ -124,7 +126,7 @@ pub(super) fn compact_psql_table(input: &[u8]) -> Vec<u8> {
         return input.to_vec();
     };
     let lines = input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
         .collect::<Vec<_>>();
     let mut output = Vec::with_capacity(input.len());
@@ -158,7 +160,7 @@ fn psql_table_parts(input: &[u8]) -> Option<(usize, usize)> {
         return None;
     }
     let lines = input
-        .split(|byte| *byte == b'\n')
+        .split(is_newline)
         .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
         .collect::<Vec<_>>();
     let separator = lines
@@ -234,7 +236,7 @@ fn write_fields(output: &mut Vec<u8>, fields: Vec<&[u8]>) {
 pub(super) fn matches_pup_table(input: &[u8]) -> bool {
     let mut saw_border = false;
     let mut saw_row = false;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
         if is_pup_border(line) {
             saw_border = true;
@@ -247,7 +249,7 @@ pub(super) fn matches_pup_table(input: &[u8]) -> bool {
 
 pub(super) fn compact_pup_table(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = clean.strip_suffix(b"\r").unwrap_or(&clean);
         if line.is_empty() || is_pup_border(line) || is_pup_separator(line) {
@@ -308,7 +310,7 @@ pub(super) fn matches_sqlite_table(input: &[u8]) -> bool {
         header.len() > 1
             && rows.len() > 1
             && input
-                .split(|byte| *byte == b'\n')
+                .split(is_newline)
                 .enumerate()
                 .skip(separator + 1)
                 .any(|(_, line)| !line.trim_ascii().is_empty())
@@ -320,7 +322,7 @@ pub(super) fn compact_sqlite_table(input: &[u8]) -> Vec<u8> {
         return input.to_vec();
     };
     let mut output = Vec::with_capacity(input.len());
-    for (line_index, raw) in input.split(|byte| *byte == b'\n').enumerate() {
+    for (line_index, raw) in input.split(is_newline).enumerate() {
         if raw.trim_ascii().is_empty() || line_index == separator {
             continue;
         }
@@ -350,7 +352,7 @@ pub(super) fn compact_sqlite_table(input: &[u8]) -> Vec<u8> {
 fn sqlite_columns(input: &[u8]) -> Option<(usize, Vec<usize>, Vec<usize>)> {
     let mut nonempty_lines = 0;
     let mut header = None;
-    for (index, raw) in input.split(|byte| *byte == b'\n').enumerate() {
+    for (index, raw) in input.split(is_newline).enumerate() {
         let line = raw.trim_ascii();
         if line.is_empty() {
             continue;

@@ -1,10 +1,12 @@
+use crate::filters::is_newline;
+
 pub(super) fn compact_curl_trace(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let mut in_certificate = false;
     let mut in_server_certificate = false;
     let mut requests = 0usize;
 
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
         if line.is_empty() {
             continue;
@@ -136,7 +138,7 @@ pub(super) fn compact_curl(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut status_count = 0usize;
     let mut same_status = true;
     let mut location_count = 0usize;
-    for raw in stderr.split(|byte| *byte == b'\n') {
+    for raw in stderr.split(is_newline) {
         let line = raw.trim_ascii();
         if let Some(request) = line.strip_prefix(b"> ") {
             let fields = request
@@ -253,7 +255,7 @@ pub(super) fn matches_classic_verbose_trace(input: &[u8]) -> bool {
     }
     let mut requests = 0usize;
     let mut statuses = 0usize;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
         if line.is_empty() {
             continue;

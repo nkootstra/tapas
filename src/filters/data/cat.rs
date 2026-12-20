@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn compact_cat(input: &[u8], argv: &[&[u8]]) -> Option<Vec<u8>> {
     let language = detect_language(argv);
     if language == Language::Data || language == Language::Unknown && !looks_like_code(input) {
@@ -81,7 +83,7 @@ fn looks_like_code(input: &[u8]) -> bool {
 }
 
 fn compact_code(input: &[u8], language: Language) -> Vec<u8> {
-    let lines = input.split(|byte| *byte == b'\n').collect::<Vec<_>>();
+    let lines = input.split(is_newline).collect::<Vec<_>>();
     let mut output = Vec::with_capacity(input.len());
     let mut index = 0usize;
     let mut brace_depth = 0isize;

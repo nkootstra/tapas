@@ -1,4 +1,5 @@
 use super::{EvidenceClass, FilterError, FilterOutput, strip_ansi};
+use crate::filters::is_newline;
 
 pub const THRESHOLD_BYTES: usize = 4 * 1024;
 
@@ -31,7 +32,7 @@ pub(crate) fn apply_matched(input: &[u8]) -> Result<FilterOutput, FilterError> {
     let mut lines = Vec::with_capacity(input.len());
     let mut offsets = Vec::new();
     let mut start = 0;
-    for raw in input.split(|byte| *byte == b'\n') {
+    for raw in input.split(is_newline) {
         push_collapsed_whitespace(&mut lines, trim_end(&strip_ansi(raw)));
         offsets.push(start);
         start = lines.len();

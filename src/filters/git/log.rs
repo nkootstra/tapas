@@ -1,3 +1,5 @@
+use crate::filters::is_newline;
+
 pub(super) fn matches_log(input: &[u8]) -> bool {
     first_nonempty_line(input).is_some_and(is_commit_line)
 }
@@ -63,7 +65,7 @@ fn apply_log_with_body(input: &[u8]) -> Vec<u8> {
     let mut in_body = false;
     let mut merge_parents = None;
 
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if is_commit_line(line) {
             sha7 = line
                 .get(b"commit ".len()..b"commit ".len() + 7)
@@ -140,7 +142,7 @@ pub(super) fn apply_log_compact(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let mut current = CompactCommit::default();
 
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if is_commit_line(line) {
             flush_compact_commit(&mut output, &current);
             current = CompactCommit::default();
@@ -230,7 +232,7 @@ struct StatCommit<'a> {
 pub(super) fn apply_log_stat_compact(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let mut current = StatCommit::default();
-    for line in input.split(|byte| *byte == b'\n') {
+    for line in input.split(is_newline) {
         if is_commit_line(line) {
             flush_stat_commit(&mut output, &current);
             current = StatCommit::default();

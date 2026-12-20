@@ -1,4 +1,5 @@
 use super::append_line;
+use crate::filters::is_newline;
 
 pub(super) fn route(argv: &[&[u8]]) -> bool {
     matches!(
@@ -8,7 +9,7 @@ pub(super) fn route(argv: &[&[u8]]) -> bool {
 }
 
 pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
-    let lines: Vec<&[u8]> = input.split(|byte| *byte == b'\n').collect();
+    let lines: Vec<&[u8]> = input.split(is_newline).collect();
     let has_start = lines.iter().any(|line| {
         let line = line.trim_ascii();
         line.starts_with(b"Starting ")
