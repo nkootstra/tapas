@@ -2,6 +2,36 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.26.1](https://github.com/nkootstra/tapas/compare/v0.26.0...v0.26.1) - 2026-12-20
+
+### Patch changes
+
+- preserve native du block counts in listings and omitted totals ([#333](https://github.com/nkootstra/tapas/pull/333))
+- preserve configured Git signature reports in log and show ([#331](https://github.com/nkootstra/tapas/pull/331))
+- preserve Git notes, explicit signature checks and history relationships ([#330](https://github.com/nkootstra/tapas/pull/330))
+- preserve exact sizes and shorten repeated directories in du -a ([#328](https://github.com/nkootstra/tapas/pull/328))
+- preserve requested git log and show details ([#327](https://github.com/nkootstra/tapas/pull/327))
+- preserve git log and show output when commit parsing fails ([#326](https://github.com/nkootstra/tapas/pull/326))
+- shorten explicit filenames in single-file ripgrep matches ([#325](https://github.com/nkootstra/tapas/pull/325))
+- preserve whitespace in large multi-file ripgrep matches ([#323](https://github.com/nkootstra/tapas/pull/323))
+- shorten repeated filenames in grouped plain grep results ([#322](https://github.com/nkootstra/tapas/pull/322))
+- shorten repeated filenames in large single-file grep output ([#321](https://github.com/nkootstra/tapas/pull/321))
+- preserve whitespace in moderate and numbered single-file grep ([#320](https://github.com/nkootstra/tapas/pull/320))
+- preserve numbered grep hits when grouping is unavailable ([#318](https://github.com/nkootstra/tapas/pull/318))
+- preserve moderate grep matches above the generic filter threshold ([#317](https://github.com/nkootstra/tapas/pull/317))
+- shorten repeated paths in grouped numbered grep results ([#316](https://github.com/nkootstra/tapas/pull/316))
+- preserve grep output when grouping saves no bytes ([#315](https://github.com/nkootstra/tapas/pull/315))
+- preserve ripgrep machine output for combined short flags ([#314](https://github.com/nkootstra/tapas/pull/314))
+- preserve ripgrep match text that resembles numbered paths ([#313](https://github.com/nkootstra/tapas/pull/313))
+- trim passing progress in mixed quiet pytest reports ([#311](https://github.com/nkootstra/tapas/pull/311))
+- preserve requested details in quiet pytest reports ([#310](https://github.com/nkootstra/tapas/pull/310))
+- trim passing continuations in wrapped pytest reports ([#309](https://github.com/nkootstra/tapas/pull/309))
+- trim passing file rows in pytest reports ([#308](https://github.com/nkootstra/tapas/pull/308))
+- preserve pytest plugin output after verbose progress ([#307](https://github.com/nkootstra/tapas/pull/307))
+- preserve pytest duration reports on success and failure ([#306](https://github.com/nkootstra/tapas/pull/306))
+- preserve stderr while compacting mixed pytest reports ([#305](https://github.com/nkootstra/tapas/pull/305))
+- trim verbose pytest passes from reports with skips and warnings ([#304](https://github.com/nkootstra/tapas/pull/304))
+
 ## [0.26.0](https://github.com/nkootstra/tapas/compare/v0.25.0...v0.26.0) - 2026-12-19
 
 ### Minor changes
