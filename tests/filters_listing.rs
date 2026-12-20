@@ -158,6 +158,54 @@ fn grep_compacts_only_large_path_prefixed_multi_file_human_matches() {
 }
 
 #[test]
+fn numbered_grep_preserves_every_hit_for_one_matching_file_or_paths_with_spaces() {
+    for paths in [["a.log", "empty"], ["a  file.log", "b.log"]] {
+        let argv = [
+            b"grep".as_slice(),
+            b"-n",
+            b"event",
+            paths[0].as_bytes(),
+            paths[1].as_bytes(),
+        ];
+        let mut input = String::new();
+        let mut expected = String::new();
+        for path in paths {
+            if path == "empty" {
+                continue;
+            }
+            expected.push_str(path);
+            for line in 1..=200 {
+                let hit = format!(":{line}:event  first\tvalue\n");
+                input.push_str(path);
+                input.push_str(&hit);
+                expected.push_str(&hit);
+            }
+        }
+        let output =
+            listing::dispatch_streams_argv(&argv, input.as_bytes(), b"", 0, false).unwrap();
+        assert_eq!(output.evidence, EvidenceClass::FactComplete);
+        assert_eq!(output.stdout, expected.as_bytes());
+    }
+}
+
+#[test]
+fn grep_does_not_read_line_numbers_from_match_text_in_ungrouped_results() {
+    for (argv, input) in [
+        (
+            &[b"grep".as_slice(), b"event", b"a file", b"empty"][..],
+            b"a file:1:event\na file:2:event\n".repeat(100),
+        ),
+        (
+            &[b"grep", b"-n", b"event", b"a file", b"empty"],
+            b"a file:ERROR:1:event\na file:ERROR:2:event\n".repeat(100),
+        ),
+    ] {
+        let output = listing::dispatch_streams_argv(argv, &input, b"", 0, false).unwrap();
+        assert_eq!(output.stdout, input);
+    }
+}
+
+#[test]
 fn numbered_grep_keeps_all_hits_when_only_shortening_paths_would_save_bytes() {
     // At eleven short hits per file, the notice costs more than the last hit.
     let files: Vec<_> = (0..20).map(|i| format!("file{i:02}")).collect();
