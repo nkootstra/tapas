@@ -848,6 +848,8 @@ fn argv_log_dispatch_matches_oracle_and_honors_custom_format_bypasses() {
 #[test]
 fn log_and_show_preserve_unrecognized_or_subjectless_output() {
     let header = "commit 4192ea445d06762d32376533d479652757b64ad0\n";
+    let named = "commit 0123456789abcdef0123456789abcdef01234567\n\n    named\n";
+    let empty = format!("{header}Author: A\nDate:   yesterday\n\n");
     for (argv, input) in [
         (
             &[b"git".as_slice(), b"log"][..],
@@ -860,6 +862,15 @@ fn log_and_show_preserve_unrecognized_or_subjectless_output() {
         (
             &[b"git", b"log", b"--stat"],
             format!("{header}Author: A <a@example.com>\n\n"),
+        ),
+        (&[b"git", b"log"], format!("{empty}{named}")),
+        (
+            &[b"git", b"log", b"--stat"],
+            format!("{named}\n{empty} file | 1 +\n"),
+        ),
+        (
+            &[b"git", b"show"],
+            format!("{empty}diff --git a/f b/f\n+added\n"),
         ),
         (&[b"git", b"show"], header.to_owned()),
     ] {

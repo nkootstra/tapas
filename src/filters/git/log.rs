@@ -4,18 +4,21 @@ pub(super) fn matches_log(input: &[u8]) -> bool {
     first_nonempty_line(input).is_some_and(is_commit_line)
 }
 
-// log.showSignature inserts verifier output before Merge or Author.
-// Its wording varies by signing tool and locale. Check each commit, since
-// signed and unsigned commits can occur in the same history.
+// Check every record before compacting. A later subject can hide an empty
+// commit, and log.showSignature can insert arbitrary verifier diagnostics.
 pub(super) fn has_unexpected_header(mut input: &[u8]) -> bool {
-    while let Some(end) = input.iter().position(|byte| *byte == b'\n') {
+    loop {
+        let Some(end) = input.iter().position(|byte| *byte == b'\n') else {
+            return true;
+        };
         let rest = &input[end + 1..];
-        if !rest.is_empty()
-            && !rest.starts_with(b"\n")
-            && !rest.starts_with(b"    ")
-            && !rest.starts_with(b"Author:")
-            && !rest.starts_with(b"Merge:")
-        {
+        let mut lines = rest.split(is_newline).peekable();
+        lines.next_if(|line| line.starts_with(b"Merge:"));
+        if lines.next_if(|line| line.starts_with(b"Author:")).is_some() {
+            lines.next_if(|line| line.starts_with(b"Date:"));
+        }
+        let subject = lines.find(|line| !line.trim_ascii().is_empty());
+        if !subject.is_some_and(|line| line.starts_with(b"    ")) {
             return true;
         }
         let Some(next) = find_subslice(rest, b"\ncommit ") else {
