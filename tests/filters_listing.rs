@@ -603,6 +603,34 @@ fn ls_block_modes_match_the_pinned_fixture_outputs() {
 }
 
 #[test]
+fn du_all_keeps_exact_sizes_and_shortens_only_consecutive_directories() {
+    let input =
+        b"12345\troot/a\n  0B\troot/b  c\n234K\troot/sub/d\n5.1M\troot/sub/e\n456K\troot/f\n";
+    let output = listing::dispatch_streams_argv(&[b"du", b"-ah"], input, b"", 0, false).unwrap();
+    assert_eq!(
+        output.stdout,
+        b"12345\troot/a\n  0B\t:b  c\n234K\troot/sub/d\n5.1M\t:e\n456K\troot/f\n"
+    );
+    assert_eq!(output.evidence, EvidenceClass::FactComplete);
+
+    let input = b"12345\troot/a\n12346\troot/b\n";
+    for args in [
+        &[b"du".as_slice(), b"-a"][..],
+        &[b"du", b"--all"],
+        &[b"du", b"-ka", b"--", b"-s"],
+    ] {
+        let output = listing::dispatch_streams_argv(args, input, b"", 0, false).unwrap();
+        assert_eq!(output.stdout, b"12345\troot/a\n12346\t:b\n");
+    }
+
+    // A literal continuation marker makes the entire listing ambiguous.
+    let ambiguous = b"12345\troot/a\n12346\troot/b\n12347\t:actual\n";
+    let output = listing::dispatch_streams_argv(&[b"du", b"-a"], ambiguous, b"", 0, false).unwrap();
+    assert_eq!(output.stdout, ambiguous);
+    assert_eq!(output.evidence, EvidenceClass::ByteExact);
+}
+
+#[test]
 fn du_summary_keeps_earlier_ties_and_counts_displaced_rows_once() {
     let input = b"2K\ta\n2K\tb\n2K\tc\n2K\td\n2K\te\n2K\tf\n2K\tg\n2K\th\n2K\ti\n2K\tj\n1K\tk\n9K\tl\n2K\tm\n";
     let output = listing::dispatch_streams_argv(&[b"du", b"-sh"], input, b"", 0, false).unwrap();

@@ -6,6 +6,53 @@ struct DuRow<'a> {
     path: &'a [u8],
 }
 
+pub(super) fn lists_all_files(argv: &[&[u8]]) -> bool {
+    let mut all = false;
+    for &arg in crate::invocation_policy::options(argv) {
+        match arg {
+            b"--all" => all = true,
+            b"--human-readable" => {}
+            [b'-', flags @ ..] if flags.iter().all(|b| b"ahk".contains(b)) => {
+                all |= flags.contains(&b'a');
+            }
+            _ if arg.starts_with(b"-") => return false,
+            _ => {}
+        }
+    }
+    all
+}
+
+// A leading colon repeats the preceding row's directory. Keep the original
+// size and tab so the display expands back to the exact input.
+pub(super) fn compact_all(input: &[u8]) -> Option<Vec<u8>> {
+    std::str::from_utf8(input).ok()?;
+    let mut output = Vec::with_capacity(input.len());
+    let mut previous = &[][..];
+    for line in input.strip_suffix(b"\n")?.split(|b| *b == b'\n') {
+        let tab = line.iter().position(|b| *b == b'\t')?;
+        let path = &line[tab + 1..];
+        if path.is_empty() || path.iter().any(|b| *b == b':' || b.is_ascii_control()) {
+            return None;
+        }
+        // BSD du -h reports empty files in bytes.
+        if line[..tab].trim_ascii_start() != b"0B" && parse_du_line(line).is_none() {
+            return None;
+        }
+        let end = path.iter().rposition(|b| *b == b'/').map_or(0, |i| i + 1);
+        let dir = &path[..end];
+        if end > 1 && end < path.len() && dir == previous {
+            output.extend_from_slice(&line[..=tab]);
+            output.push(b':');
+            output.extend_from_slice(&path[end..]);
+        } else {
+            output.extend_from_slice(line);
+        }
+        output.push(b'\n');
+        previous = dir;
+    }
+    (output.len() < input.len()).then_some(output)
+}
+
 pub(super) fn matches_du(input: &[u8]) -> bool {
     let mut saw_any = false;
     for line in input.split(|byte| *byte == b'\n') {
