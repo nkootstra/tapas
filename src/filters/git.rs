@@ -158,7 +158,10 @@ fn compact_history(
     compact: fn(&[u8]) -> Vec<u8>,
 ) -> Option<FilterOutput> {
     // Configured log formats and objects shown by ID need not be commit logs.
-    if !matches_log(stdout) || history_requests_details(args) {
+    if !matches_log(stdout)
+        || history_requests_details(args)
+        || log::has_unexpected_header(stdout.trim_ascii_start())
+    {
         return None;
     }
     // Git can display notes by default. Commit messages are indented,
