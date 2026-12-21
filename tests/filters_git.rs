@@ -1112,13 +1112,25 @@ fn explicit_history_details_take_precedence_over_compaction() {
 }
 
 #[test]
-fn argv_log_stat_dispatch_matches_the_pinned_oracle() {
+fn log_stat_groups_paths_without_dropping_files_or_counts() {
     let input = fixture("git_log_stat.txt");
     let expected = concat!(
         "abcdef0 round 8 updates [Refs: SMLL-42; Fixes: #123]\n",
         "  docs/guides/release_08.md      |  2 ++\n",
-        "  src/core/ (6 files)\n",
-        "  src/ui/ (6 files)\n",
+        "  src/core/\n",
+        "    file_025.txt          |  5 +++++\n",
+        "    file_027.txt          |  5 +++++\n",
+        "    file_029.txt          |  5 +++++\n",
+        "    file_031.txt          |  5 +++++\n",
+        "    file_033.txt          |  5 +++++\n",
+        "    file_035.txt          |  5 +++++\n",
+        "  src/ui/\n",
+        "    file_024.txt            |  5 +++++\n",
+        "    file_026.txt            |  5 +++++\n",
+        "    file_028.txt            |  5 +++++\n",
+        "    file_030.txt            |  5 +++++\n",
+        "    file_032.txt            |  5 +++++\n",
+        "    file_034.txt            |  5 +++++\n",
         "  src/{old_name.zig => name.zig} | 10 +++++-----\n",
         "  14 files changed, 67 insertions(+), 5 deletions(-)\n",
         "b2c3d4e fix: keep count summaries [BREAKING CHANGE: count lines stay visible]\n",
@@ -1137,68 +1149,37 @@ fn argv_log_stat_dispatch_matches_the_pinned_oracle() {
 }
 
 #[test]
-fn argv_log_stat_dispatch_does_not_invent_counts_from_scaled_graphs() {
-    for (input, expected) in [
-        (
-            concat!(
-                "commit abcdef0123456789abcdef0123456789abcdef01\n",
-                "Author: Test User <test@example.com>\n",
-                "Date:   Sat Sep 20 00:00:00 2026 +0000\n",
-                "\n",
-                "    scale large diffstats\n",
-                "\n",
-                " src/a | 1000 +++++\n",
-                " src/b | 1000 +++++\n",
-                " src/c | 1000 +++++\n",
-                " src/d | 1000 +++++\n",
-                " src/e | 1000 +++++\n",
-                " src/f | 1000 +++++\n",
-                " 6 files changed, 6000 insertions(+)\n",
-            ),
-            concat!(
-                "abcdef0 scale large diffstats\n",
-                "  src/ (6 files)\n",
-                "  6 files changed, 6000 insertions(+)\n",
-            ),
-        ),
-        (
-            concat!(
-                "commit abcdef0123456789abcdef0123456789abcdef01\n",
-                "Author: Test User <test@example.com>\n",
-                "Date:   Sat Sep 20 00:00:00 2026 +0000\n",
-                "\n",
-                "    scale mixed diffstats\n",
-                "\n",
-                " src/a | 1000 +++--\n",
-                " src/b | 1000 +++--\n",
-                " src/c | 1000 +++--\n",
-                " src/d | 1000 +++--\n",
-                " src/e | 1000 +++--\n",
-                " src/f | 1000 +++--\n",
-                " 6 files changed, 3000 insertions(+), 3000 deletions(-)\n",
-            ),
-            concat!(
-                "abcdef0 scale mixed diffstats\n",
-                "  src/ (6 files)\n",
-                "  6 files changed, 3000 insertions(+), 3000 deletions(-)\n",
-            ),
-        ),
-    ] {
-        assert_eq!(
-            git::dispatch_argv(
-                &[b"git", b"log", b"--stat"],
-                input.as_bytes(),
-                b"",
-                0,
-                false,
-            )
-            .unwrap(),
-            tapas::filters::FilterOutput::new(
-                expected.as_bytes().to_vec(),
-                EvidenceClass::PotentiallyLossy,
-            )
-        );
+fn log_stat_preserves_paths_that_look_like_message_lines() {
+    let input = b"commit abcdef0123456789abcdef0123456789abcdef01\n\n    update\n\n    spaced | 1 +\n 1 file changed, 1 insertion(+)\n";
+    let output = git::dispatch_argv(&[b"git", b"log", b"--stat"], input, b"", 0, false).unwrap();
+    assert_eq!(output.bytes, input);
+    assert_eq!(output.evidence, EvidenceClass::ByteExact);
+}
+
+#[test]
+fn log_stat_preserves_scaled_graphs_and_literal_path_separators() {
+    let rows = "a | 1000 +++++\nb | 1000 +++--\nfile|c | 1000 -----\n";
+    let summary = "3 files changed, 1500 insertions(+), 1500 deletions(-)";
+    let mut input =
+        String::from("commit abcdef0123456789abcdef0123456789abcdef01\n\n    scale\n\n");
+    for row in rows.lines() {
+        input.push_str(&format!(" src/core/{row}\n"));
     }
+    input.push_str(&format!(" {summary}\n"));
+    let output = git::dispatch_argv(
+        &[b"git", b"show", b"--stat"],
+        input.as_bytes(),
+        b"",
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.bytes).unwrap(),
+        format!(
+            "abcdef0 scale\n  src/core/\n    a | 1000 +++++\n    b | 1000 +++--\n    file|c | 1000 -----\n  {summary}\n"
+        )
+    );
 }
 
 #[test]
