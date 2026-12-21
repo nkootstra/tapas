@@ -252,17 +252,15 @@ fn is_important_log_body_line(line: &[u8]) -> bool {
 struct StatLine<'a> {
     raw: &'a [u8],
     parent: &'a [u8],
-    keep_raw: bool,
 }
 
 #[derive(Default)]
 struct StatCommit<'a> {
     header: CompactCommit,
     lines: Vec<StatLine<'a>>,
-    summary: Option<&'a [u8]>,
 }
 
-pub(super) fn apply_log_stat_compact(input: &[u8]) -> Vec<u8> {
+pub(super) fn apply_log_stat_compact(input: &[u8]) -> Option<Vec<u8>> {
     let mut output = Vec::with_capacity(input.len());
     let mut current = StatCommit::default();
     for line in input.split(is_newline) {
@@ -277,15 +275,15 @@ pub(super) fn apply_log_stat_compact(input: &[u8]) -> Vec<u8> {
         if current.header.sha7.is_none() {
             continue;
         }
-        let trimmed = line.trim_ascii();
-        if trimmed.is_empty() {
+        if line.trim_ascii().is_empty() {
             continue;
         }
         if let Some(body) = line.strip_prefix(b"    ") {
-            let body = body.trim_ascii();
-            if body.is_empty() {
-                continue;
+            // A filename beginning with spaces can look like commit prose.
+            if body.contains(&b'|') {
+                return None;
             }
+            let body = body.trim_ascii();
             if current.header.subject.is_empty() {
                 current
                     .header
@@ -304,17 +302,17 @@ pub(super) fn apply_log_stat_compact(input: &[u8]) -> Vec<u8> {
             }
             continue;
         }
-        if is_stat_summary_line(trimmed) {
-            current.summary = Some(trimmed);
-        } else if let Some(stat) = parse_stat_line(trimmed) {
-            current.lines.push(stat);
+        if !current.header.subject.is_empty() {
+            current
+                .lines
+                .push(stat_line(line.strip_prefix(b" ").unwrap_or(line)));
         }
     }
     flush_stat_commit(&mut output, &current);
     if !output.is_empty() {
         output.push(b'\n');
     }
-    output
+    Some(output)
 }
 
 fn flush_stat_commit(output: &mut Vec<u8>, commit: &StatCommit<'_>) {
@@ -322,49 +320,22 @@ fn flush_stat_commit(output: &mut Vec<u8>, commit: &StatCommit<'_>) {
         return;
     }
     flush_compact_commit(output, &commit.header);
-    if commit.lines.len() <= 5 {
-        for line in &commit.lines {
-            write_indented_line(output, line.raw);
-        }
-    } else {
-        let mut index = 0;
-        while index < commit.lines.len() {
-            let line = &commit.lines[index];
-            if line.keep_raw {
+    for group in commit.lines.chunk_by(|a, b| a.parent == b.parent) {
+        let parent = group[0].parent;
+        // Each child replaces the prefix with two extra spaces. Pay for the
+        // directory heading only when the group gets shorter.
+        if group.len() < 3 || parent.len().saturating_sub(2) * group.len() <= parent.len() + 3 {
+            for line in group {
                 write_indented_line(output, line.raw);
-                index += 1;
-                continue;
             }
-            let mut end = index + 1;
-            while end < commit.lines.len()
-                && !commit.lines[end].keep_raw
-                && commit.lines[end].parent == line.parent
-            {
-                end += 1;
-            }
-            if end - index >= 3 {
-                output.extend_from_slice(b"\n  ");
-                if line.parent == b"." {
-                    output.extend_from_slice(b"./");
-                } else {
-                    output.extend_from_slice(line.parent);
-                    if !line.parent.ends_with(b"/") {
-                        output.push(b'/');
-                    }
-                }
-                output.extend_from_slice(b" (");
-                output.extend_from_slice((end - index).to_string().as_bytes());
-                output.extend_from_slice(b" files)");
-            } else {
-                for item in &commit.lines[index..end] {
-                    write_indented_line(output, item.raw);
-                }
-            }
-            index = end;
+            continue;
         }
-    }
-    if let Some(summary) = commit.summary {
-        write_indented_line(output, summary);
+        write_indented_line(output, parent);
+        for line in group {
+            output.extend_from_slice(b"\n    ");
+            // Keep path whitespace and Git's count and scaled graph verbatim.
+            output.extend_from_slice(&line.raw[parent.len()..]);
+        }
     }
 }
 
@@ -373,41 +344,23 @@ fn write_indented_line(output: &mut Vec<u8>, line: &[u8]) {
     output.extend_from_slice(line);
 }
 
-fn parse_stat_line(line: &[u8]) -> Option<StatLine<'_>> {
-    let pipe = line.iter().position(|byte| *byte == b'|')?;
-    let path = line[..pipe].trim_ascii();
-    let after = line[pipe + 1..].trim_ascii();
-    if path.is_empty() || after.is_empty() {
-        return None;
+// Keep summary, omission, binary and rename rows in their original order.
+// A filename can contain a literal pipe, so split at the last one.
+fn stat_line(raw: &[u8]) -> StatLine<'_> {
+    let mut line = StatLine { raw, parent: b"" };
+    if let Some(pipe) = raw.iter().rposition(|b| *b == b'|') {
+        let path = &raw[..pipe];
+        let changes = raw[pipe + 1..].trim_ascii_start();
+        if changes.first().is_some_and(u8::is_ascii_digit)
+            && !path.starts_with(b"\"")
+            && find_subslice(path, b"=>").is_none()
+            && let Some(slash) = path.iter().rposition(|b| *b == b'/')
+        {
+            line.parent = &path[..=slash];
+        }
     }
-    if after.starts_with(b"Bin ") {
-        return Some(StatLine {
-            raw: line,
-            parent: stat_parent_dir(path),
-            keep_raw: true,
-        });
-    }
-    if !after[0].is_ascii_digit() || first_number(after).is_none() {
-        return None;
-    }
-    Some(StatLine {
-        raw: line,
-        parent: stat_parent_dir(path),
-        keep_raw: find_subslice(path, b"=>").is_some()
-            || (path.contains(&b'{') && path.contains(&b'}')),
-    })
+    line
 }
 
-fn stat_parent_dir(path: &[u8]) -> &[u8] {
-    path.iter()
-        .rposition(|byte| *byte == b'/')
-        .map_or(b".", |slash| if slash == 0 { b"." } else { &path[..slash] })
-}
-
-fn is_stat_summary_line(line: &[u8]) -> bool {
-    find_subslice(line, b" file changed").is_some()
-        || find_subslice(line, b" files changed").is_some()
-}
-use super::commit::first_number;
 use super::diff::first_nonempty_line;
 use super::{apply_diff, find_subslice};

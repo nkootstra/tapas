@@ -165,7 +165,7 @@ fn compact_history(
         return None;
     }
     let bytes = if has_stat_arg(args) || has_arg(args, b"--shortstat") {
-        apply_log_stat_compact(stdout)
+        apply_log_stat_compact(stdout)?
     } else {
         compact(stdout)?
     };
