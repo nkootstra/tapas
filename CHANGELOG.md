@@ -2,6 +2,17 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.27.0](https://github.com/nkootstra/tapas/compare/v0.26.3...v0.27.0) - 2026-12-21
+
+### Minor changes
+
+- group text paths around binary files in git diff --stat ([#348](https://github.com/nkootstra/tapas/pull/348))
+- group repeated directory paths in git diff --stat ([#347](https://github.com/nkootstra/tapas/pull/347))
+
+### Patch changes
+
+- keep filenames and change counts in grouped Git stat reports ([#346](https://github.com/nkootstra/tapas/pull/346))
+
 ## [0.26.3](https://github.com/nkootstra/tapas/compare/v0.26.2...v0.26.3) - 2026-12-20
 
 ### Patch changes
