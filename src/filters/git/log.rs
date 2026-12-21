@@ -320,28 +320,76 @@ fn flush_stat_commit(output: &mut Vec<u8>, commit: &StatCommit<'_>) {
         return;
     }
     flush_compact_commit(output, &commit.header);
-    for group in commit.lines.chunk_by(|a, b| a.parent == b.parent) {
+    write_stat_rows(output, &commit.lines, b"  ");
+}
+
+// Only standalone, complete numeric reports have an unambiguous row count.
+pub(super) fn compact_diff_stat(input: &[u8]) -> Option<Vec<u8>> {
+    let mut rows = input.strip_suffix(b"\n")?.split(|b| *b == b'\n');
+    let summary = rows.next_back()?.strip_prefix(b" ")?;
+    let (count, rest) = summary.split_at(summary.iter().position(|b| *b == b' ')?);
+    if !rest.starts_with(b" files changed") {
+        return None;
+    }
+    let count = str::from_utf8(count).ok()?.parse::<usize>().ok()?;
+    if count < 3 {
+        return None;
+    }
+    let mut lines = Vec::new();
+    for row in rows {
+        let raw = row.strip_prefix(b" ")?;
+        let changes = &raw[raw.iter().rposition(|b| *b == b'|')? + 1..];
+        if raw.starts_with(b" ")
+            || !changes.trim_ascii_start().first()?.is_ascii_digit()
+            || !changes
+                .iter()
+                .all(|b| matches!(b, b'0'..=b'9' | b' ' | b'+' | b'-'))
+        {
+            return None;
+        }
+        let mut line = stat_line(raw);
+        // Shallow prefixes can save bytes while adding tokens.
+        if line.parent.iter().filter(|&&b| b == b'/').count() < 3 {
+            line.parent = b"";
+        }
+        lines.push(line);
+    }
+    if lines.len() != count {
+        return None;
+    }
+    let mut output = Vec::with_capacity(input.len());
+    write_stat_rows(&mut output, &lines, b" ");
+    output.extend_from_slice(b"\n ");
+    output.extend_from_slice(summary);
+    output.push(b'\n');
+    (output.len() < input.len()).then_some(output)
+}
+
+fn write_stat_rows(output: &mut Vec<u8>, lines: &[StatLine<'_>], prefix: &[u8]) {
+    let mut write_line = |indent: &[u8], row: &[u8]| {
+        if !output.is_empty() {
+            output.push(b'\n');
+        }
+        output.extend_from_slice(prefix);
+        output.extend_from_slice(indent);
+        output.extend_from_slice(row);
+    };
+    for group in lines.chunk_by(|a, b| a.parent == b.parent) {
         let parent = group[0].parent;
         // Each child replaces the prefix with two extra spaces. Pay for the
         // directory heading only when the group gets shorter.
         if group.len() < 3 || parent.len().saturating_sub(2) * group.len() <= parent.len() + 3 {
             for line in group {
-                write_indented_line(output, line.raw);
+                write_line(b"", line.raw);
             }
             continue;
         }
-        write_indented_line(output, parent);
+        write_line(b"", parent);
         for line in group {
-            output.extend_from_slice(b"\n    ");
             // Keep path whitespace and Git's count and scaled graph verbatim.
-            output.extend_from_slice(&line.raw[parent.len()..]);
+            write_line(b"  ", &line.raw[parent.len()..]);
         }
     }
-}
-
-fn write_indented_line(output: &mut Vec<u8>, line: &[u8]) {
-    output.extend_from_slice(b"\n  ");
-    output.extend_from_slice(line);
 }
 
 // Keep summary, omission, binary and rename rows in their original order.

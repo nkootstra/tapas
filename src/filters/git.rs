@@ -214,19 +214,21 @@ fn try_dispatch_argv(
         }
         b"diff" => {
             let args = &argv[1..];
-            if has_stat_arg(args)
-                || [
-                    b"--shortstat".as_slice(),
-                    b"--name-only",
-                    b"--name-status",
-                    b"--compact-summary",
-                    b"--summary",
-                    b"--patch-with-stat",
-                ]
-                .iter()
-                .any(|argument| has_arg(args, argument))
+            if [
+                b"--shortstat".as_slice(),
+                b"--name-only",
+                b"--name-status",
+                b"--compact-summary",
+                b"--summary",
+                b"--patch-with-stat",
+            ]
+            .iter()
+            .any(|argument| has_arg(args, argument))
             {
                 Ok(None)
+            } else if has_stat_arg(args) {
+                Ok(log::compact_diff_stat(stdout)
+                    .map(|bytes| FilterOutput::new(bytes, EvidenceClass::FactComplete)))
             } else {
                 Ok(apply_diff(stdout)
                     .map(|bytes| FilterOutput::new(bytes, EvidenceClass::FactComplete)))
