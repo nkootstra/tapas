@@ -1898,3 +1898,35 @@ fn pull_keeps_rename_deletion_and_mode_rows() {
         );
     }
 }
+
+#[test]
+fn diff_stat_groups_deep_paths_only_in_complete_reports() {
+    let rows = concat!(
+        " packages/app/src/a.rs | 10 +++++-----\n",
+        " packages/app/src/b.rs |  1 +\n",
+        " packages/app/src/c|d  |  2 --\n",
+    );
+    let total = " 3 files changed, 6 insertions(+), 7 deletions(-)\n";
+    let input = format!("{rows}{total}");
+    let argv: &[&[u8]] = &[b"git", b"diff", b"--cached", b"--stat=160"];
+    let output = git::dispatch_argv(argv, input.as_bytes(), b"", 0, false).unwrap();
+    assert_eq!(output.evidence, EvidenceClass::FactComplete);
+    assert_eq!(
+        output.bytes,
+        format!(
+            " packages/app/src/\n   a.rs | 10 +++++-----\n   b.rs |  1 +\n   c|d  |  2 --\n{total}"
+        )
+        .as_bytes()
+    );
+
+    for raw in [
+        input.replace("packages/app/src/", "tests/"),
+        input.replace("3 files", "4 files"),
+        format!("{input}\ndiff --git a/a b/a\n"),
+        format!("unexpected\n{input}"),
+    ] {
+        let output = git::dispatch_argv(argv, raw.as_bytes(), b"", 0, false).unwrap();
+        assert_eq!(output.bytes, raw.as_bytes());
+        assert_eq!(output.evidence, EvidenceClass::ByteExact);
+    }
+}
