@@ -1930,3 +1930,44 @@ fn diff_stat_groups_deep_paths_only_in_complete_reports() {
         assert_eq!(output.evidence, EvidenceClass::ByteExact);
     }
 }
+
+#[test]
+fn diff_stat_keeps_binary_sizes_between_text_groups() {
+    let binary = " packages/app/src/icon.png | Bin 128 -> 256 bytes\n";
+    let total = " 7 files changed, 6 insertions(+)\n";
+    let rows = |names: &str, prefix: &str| {
+        names
+            .chars()
+            .map(|name| format!("{prefix}{name}.rs     | 1 +\n"))
+            .collect::<String>()
+    };
+    let full = " packages/app/src/";
+    let input = format!("{}{binary}{}{total}", rows("abc", full), rows("xyz", full));
+    let expected = format!(
+        "{full}\n{}{binary}{full}\n{}{total}",
+        rows("abc", "   "),
+        rows("xyz", "   ")
+    );
+    let run = |data: &str| {
+        git::dispatch_argv(
+            &[b"git", b"diff", b"--stat"],
+            data.as_bytes(),
+            b"",
+            0,
+            false,
+        )
+        .unwrap()
+    };
+    let output = run(&input);
+    assert_eq!(output.bytes, expected.as_bytes());
+    assert_eq!(output.evidence, EvidenceClass::FactComplete);
+
+    for invalid in [
+        "Bin ? -> 256 bytes",
+        "Bin 128 ->  bytes",
+        "Bin 128 -> 256 bytes extra",
+    ] {
+        let raw = input.replace("Bin 128 -> 256 bytes", invalid);
+        assert_eq!(run(&raw).bytes, raw.as_bytes());
+    }
+}

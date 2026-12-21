@@ -323,7 +323,23 @@ fn flush_stat_commit(output: &mut Vec<u8>, commit: &StatCommit<'_>) {
     write_stat_rows(output, &commit.lines, b"  ");
 }
 
-// Only standalone, complete numeric reports have an unambiguous row count.
+fn is_stat_change(changes: &[u8]) -> bool {
+    if let Some(sizes) = changes.strip_prefix(b"Bin ") {
+        let mut fields = sizes.split(|b| *b == b' ');
+        let decimal = |n: &[u8]| !n.is_empty() && n.iter().all(u8::is_ascii_digit);
+        return fields.next().is_some_and(decimal)
+            && fields.next() == Some(b"->")
+            && fields.next().is_some_and(decimal)
+            && fields.next() == Some(b"bytes")
+            && fields.next().is_none();
+    }
+    changes.first().is_some_and(u8::is_ascii_digit)
+        && changes
+            .iter()
+            .all(|b| matches!(b, b'0'..=b'9' | b' ' | b'+' | b'-'))
+}
+
+// Only group complete standalone reports with a matching row count.
 pub(super) fn compact_diff_stat(input: &[u8]) -> Option<Vec<u8>> {
     let mut rows = input.strip_suffix(b"\n")?.split(|b| *b == b'\n');
     let summary = rows.next_back()?.strip_prefix(b" ")?;
@@ -339,12 +355,7 @@ pub(super) fn compact_diff_stat(input: &[u8]) -> Option<Vec<u8>> {
     for row in rows {
         let raw = row.strip_prefix(b" ")?;
         let changes = &raw[raw.iter().rposition(|b| *b == b'|')? + 1..];
-        if raw.starts_with(b" ")
-            || !changes.trim_ascii_start().first()?.is_ascii_digit()
-            || !changes
-                .iter()
-                .all(|b| matches!(b, b'0'..=b'9' | b' ' | b'+' | b'-'))
-        {
+        if raw.starts_with(b" ") || !is_stat_change(changes.trim_ascii_start()) {
             return None;
         }
         let mut line = stat_line(raw);
