@@ -99,6 +99,7 @@ fn configure_at(
     }
 }
 
+mod command_list;
 mod context;
 mod evaluator;
 mod hook_installation;
