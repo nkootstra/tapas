@@ -809,6 +809,7 @@ fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
             "cat x |\n grep y; @git status",
             "git log > out 2>&1; @git status",
             "FOO=1 git log; cat a.rs; @git status",
+            "@docker compose exec web ls || @git status",
         ] {
             let stdout = hook(&marked.replace('@', ""));
             let expected = marked.replace('@', &format!("'{executable}' "));
@@ -827,17 +828,24 @@ fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
             "cd web && cargo test | head",
             "git status && echo $(git diff; ls)",
             "git status && echo `git diff`",
-            "git status; echo ${x:-';'}",
+            "echo \"$(printf %s \"; git status; \")\"",
+            "echo \"${x:-\"; git status; \"}\"",
             "git status; echo $'a\\'; ls'",
             "(git status; git diff) > out",
             "git status; { git diff; } > out",
             "git status; cat <<EOF\ngit diff\nEOF",
             "git status # don't\ngit diff",
-            "exec > out; git status",
+            "eval 'exec > out'; git status",
             "sleep 1 & git status",
             "for x in a b; do echo $x; git status; done",
             "if true; then\ngit status\nfi",
-            "[[ a == b || ls ]]",
+            "[[ a || git status || b ]]",
+            "for x in a b; git status",
+            "repeat 3 echo x; git status",
+            "command exec > out; git status",
+            "LC_ALL=C 'exec' > out; git status",
+            "> out exec; git status",
+            "echo \\>& git diff; git status",
             "git status; echo 'open",
         ] {
             assert!(hook(command).is_empty(), "{target}: {command}");

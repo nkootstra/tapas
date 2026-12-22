@@ -256,7 +256,7 @@ Claude and OpenCode also wrap each supported command in a list joined with
 `cargo test` and `git status` and leaves the rest byte-for-byte as written, so
 the operators still decide what runs. Pipelines inside a list stay unwrapped.
 Tapas leaves the whole call alone when it contains command substitution,
-`${...}`, heredocs, groups, comments, loops, conditionals, `exec` or a
+`${...}`, heredocs, groups, comments, loops, conditionals, `exec`, `eval` or a
 background `&`. In auto mode, every command in the list must be a read-only form
 or plain `cd`, `echo`, `pwd` or `true`. Codex does not rewrite lists.
 

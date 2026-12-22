@@ -49,7 +49,11 @@ pub(super) fn split(call: &[u8]) -> Option<Vec<Range<usize>>> {
                 _ if rest.starts_with(b"<<") || rest.starts_with(b"[[") => return None,
                 _ if rest.starts_with(b"&&") || rest.starts_with(b"||") => 2,
                 // `2>&1` and `&>file` are redirects; any other `&` backgrounds.
-                b'&' if previous != Some(b'>') && rest.get(1) != Some(&b'>') => return None,
+                b'&' if rest.get(1) != Some(&b'>')
+                    && (previous != Some(b'>') || call[..index].ends_with(b"\\>")) =>
+                {
+                    return None;
+                }
                 b';' => 1,
                 // A pipeline continues after a trailing `|`.
                 b'\n' if !call[start..index].trim_ascii_end().ends_with(b"|") => 1,
@@ -72,17 +76,33 @@ pub(super) fn split(call: &[u8]) -> Option<Vec<Range<usize>>> {
 
 fn push_command(commands: &mut Vec<Range<usize>>, call: &[u8], span: Range<usize>) -> Option<()> {
     let command = call[span.clone()].trim_ascii_start();
-    let word = command
-        .split(u8::is_ascii_whitespace)
-        .next()
-        .unwrap_or_default();
-    // Every loop and conditional has a `do` or `then` in command position, and
-    // `exec` can redirect everything that follows it.
-    if matches!(word, b"do" | b"then" | b"exec") {
+    if runs_later_text_differently(command) {
         return None;
     }
     if !command.is_empty() {
         commands.push(span.end - command.len()..span.end);
     }
     Some(())
+}
+
+/// Whether a command opens a loop or conditional, or can redirect or background
+/// what follows it. Zsh allows `for x in a; cmd`, so `do` is no reliable marker.
+fn runs_later_text_differently(command: &[u8]) -> bool {
+    for word in command.split(u8::is_ascii_whitespace) {
+        let word: Vec<u8> = word
+            .iter()
+            .copied()
+            .filter(|byte| !b"\\'\"".contains(byte))
+            .collect();
+        match word.as_slice() {
+            b"" | b"!" | b"time" | b"command" | b"builtin" | b"noglob" | b"nocorrect" | b"-" => {}
+            b"exec" | b"eval" | b"coproc" | b"for" | b"foreach" | b"select" | b"repeat"
+            | b"while" | b"until" | b"if" | b"case" | b"function" => return true,
+            // `LC_ALL=C exec` and `>file exec` still run `exec`.
+            word if word.contains(&b'<') || word.contains(&b'>') => return true,
+            word if word.contains(&b'=') => {}
+            _ => return false,
+        }
+    }
+    false
 }
