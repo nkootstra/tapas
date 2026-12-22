@@ -254,7 +254,10 @@ The Claude integration writes `~/.claude/settings.json` and provides rewrite gui
 Claude and OpenCode also wrap each supported command in a list joined with
 `&&`, `||`, `;` or newlines. In `cd web && cargo test; git status`, Tapas wraps
 `cargo test` and `git status` and leaves the rest byte-for-byte as written, so
-the operators still decide what runs. Pipelines inside a list stay unwrapped.
+the operators still decide what runs. A supported command may end in `2>&1` or
+`2>/dev/null`. With `2>&1`, stderr text follows stdout instead of interleaving
+with it. `2>/dev/null` also hides Tapas's own diagnostics. Commands with other
+redirects and pipelines stay unwrapped.
 Tapas leaves the whole call alone when it contains command substitution,
 `${...}`, heredocs, groups, comments, loops, conditionals, `exec`, `eval` or a
 background `&`. In auto mode, every command in the list must be a read-only form
