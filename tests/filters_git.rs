@@ -1971,3 +1971,38 @@ fn diff_stat_keeps_binary_sizes_between_text_groups() {
         assert_eq!(run(&raw).bytes, raw.as_bytes());
     }
 }
+
+#[test]
+fn log_stat_limits_ambiguous_rows_to_their_own_commit() {
+    let first = concat!(
+        "commit 1111111111111111111111111111111111111111\n\n",
+        "    first\n\n",
+        " a | 1 +\n 1 file changed, 1 insertion(+)\n",
+    );
+    let ambiguous = concat!(
+        "commit 2222222222222222222222222222222222222222\nAuthor: Dev\n\n",
+        "    update\n\n",
+        "    spaced | 1 +\n 1 file changed, 1 insertion(+)\n",
+    );
+    let last = concat!(
+        "commit 3333333333333333333333333333333333333333\n\n",
+        "    last\n\n",
+        " b | 1 -\n 1 file changed, 1 deletion(-)\n",
+    );
+    let input = format!("{first}\n{ambiguous}\n{last}");
+    let output = git::dispatch_argv(
+        &[b"git", b"log", b"--stat"],
+        input.as_bytes(),
+        b"",
+        0,
+        false,
+    )
+    .unwrap();
+    let expected = format!(
+        "1111111 first\n  a | 1 +\n  1 file changed, 1 insertion(+)\n\
+         {ambiguous}\n\
+         3333333 last\n  b | 1 -\n  1 file changed, 1 deletion(-)\n"
+    );
+    assert_eq!(output.bytes, expected.as_bytes());
+    assert_eq!(output.evidence, EvidenceClass::PotentiallyLossy);
+}
