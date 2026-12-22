@@ -2,6 +2,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
 use super::Target;
+use super::command_list;
 use super::hooks::{
     claude_auto_read_only, codex_command, codex_read_only, eligible, event_command, shell_escape,
     shell_words,
@@ -46,55 +47,7 @@ pub fn hook_eval_for_target(
     let Some(command) = event_command(&value) else {
         return Ok(0);
     };
-    // Agents routinely write `cd <dir> && <command>`. Codex keeps its narrower
-    // allowlist; Claude and OpenCode wrap the command after the `cd`.
-    let (lead, command) = match target {
-        Target::Codex => (&b""[..], command),
-        Target::Claude | Target::OpenCode => {
-            split_cd_prefix(command).unwrap_or((&b""[..], command))
-        }
-    };
-    if target == Target::Claude && runs_git_in_claude_worktree(command, &value) {
-        return Ok(0);
-    }
-    if target == Target::Claude && in_auto_mode(&value) && !claude_auto_read_only(command) {
-        return Ok(0);
-    }
-    let dynamic = target != Target::Codex
-        && !accepts_command(target, command)
-        && value
-            .get(b"cwd")
-            .and_then(|cwd| match cwd {
-                Value::String(cwd) => Some(cwd),
-                _ => None,
-            })
-            .is_some_and(|cwd| {
-                let Some(words) = shell_words(command) else {
-                    return false;
-                };
-                let argv = words
-                    .into_iter()
-                    .map(std::ffi::OsString::from_vec)
-                    .collect::<Vec<_>>();
-                crate::plugins::hook_should_wrap(
-                    &argv,
-                    std::path::Path::new(std::ffi::OsStr::from_bytes(cwd)),
-                )
-            });
-    let (environment, command) = match target {
-        Target::OpenCode if accepts_command(target, command) || dynamic => {
-            let executable = std::env::current_exe()?;
-            let mut updated = lead.to_vec();
-            updated.extend_from_slice(&shell_escape(executable.as_os_str()));
-            updated.push(b' ');
-            updated.extend_from_slice(command);
-            stdout.write_all(&updated)?;
-            stdout.write_all(b"\n")?;
-            return Ok(0);
-        }
-        Target::Claude if accepts_command(target, command) || dynamic => {
-            (b"".as_slice(), command.to_vec())
-        }
+    let updated_command = match target {
         Target::Codex => {
             let Some(Value::String(cwd)) = value.get(b"cwd") else {
                 return Ok(0);
@@ -102,21 +55,28 @@ pub fn hook_eval_for_target(
             let Some(command) = codex_command(command, cwd) else {
                 return Ok(0);
             };
-            (command.environment, command.command)
+            let mut updated = command.environment.to_vec();
+            updated.extend_from_slice(&launcher()?);
+            updated.extend_from_slice(&command.command);
+            updated
         }
-        Target::Claude | Target::OpenCode => return Ok(0),
+        Target::Claude | Target::OpenCode => {
+            let Some(updated) = wrap_commands(target, command, &value)? else {
+                return Ok(0);
+            };
+            if target == Target::OpenCode {
+                stdout.write_all(&updated)?;
+                stdout.write_all(b"\n")?;
+                return Ok(0);
+            }
+            updated
+        }
     };
 
     let mut updated_input = value
         .get(b"tool_input")
         .cloned()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "tool_input disappeared"))?;
-    let executable = std::env::current_exe()?;
-    let mut updated_command = lead.to_vec();
-    updated_command.extend_from_slice(environment);
-    updated_command.extend_from_slice(&shell_escape(executable.as_os_str()));
-    updated_command.push(b' ');
-    updated_command.extend_from_slice(&command);
     updated_input
         .insert(b"command", Value::String(updated_command))
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "tool_input is not an object"))?;
@@ -142,22 +102,70 @@ pub fn hook_eval_for_target(
     Ok(0)
 }
 
-// Splits `cd <dir> && <rest>` into the verbatim `cd <dir> && ` prefix and the
-// remainder, so only the real command is wrapped. The prefix must be exactly a
-// `cd` with one plain, non-option directory word and a single `&&`; anything
-// the shell parser rejects (expansions, further operators) is left alone.
-fn split_cd_prefix(command: &[u8]) -> Option<(&[u8], &[u8])> {
-    let operator = command.windows(2).position(|pair| pair == b"&&")?;
-    let words = shell_words(&command[..operator])?;
-    let [program, directory] = words.as_slice() else {
-        return None;
+fn launcher() -> io::Result<Vec<u8>> {
+    let mut launcher = shell_escape(std::env::current_exe()?.as_os_str());
+    launcher.push(b' ');
+    Ok(launcher)
+}
+
+// Puts the launcher in front of each supported command in a shell list and
+// keeps every other byte, so the operators still decide what runs.
+fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Option<Vec<u8>>> {
+    let Some(commands) = command_list::split(call) else {
+        return Ok(None);
     };
-    if program != b"cd" || directory.first() == Some(&b'-') {
-        return None;
+    // The classifier reviews the whole call, so one command it would refuse
+    // behind a launcher keeps the others unwrapped too.
+    if target == Target::Claude
+        && in_auto_mode(event)
+        && !commands.iter().all(|span| {
+            let command = &call[span.clone()];
+            claude_auto_read_only(command) || is_inert_builtin(command)
+        })
+    {
+        return Ok(None);
     }
-    let rest = &command[operator + 2..];
-    let start = rest.iter().position(|byte| !byte.is_ascii_whitespace())?;
-    Some((&command[..operator + 2 + start], &rest[start..]))
+    let launcher = launcher()?;
+    let mut updated = Vec::with_capacity(call.len() + launcher.len());
+    let mut copied = 0;
+    for span in commands {
+        let command = &call[span.clone()];
+        if target == Target::Claude && runs_git_in_claude_worktree(command, event)
+            || !accepts_command(target, command) && !plugin_accepts(command, event)
+        {
+            continue;
+        }
+        updated.extend_from_slice(&call[copied..span.start]);
+        updated.extend_from_slice(&launcher);
+        copied = span.start;
+    }
+    if updated.is_empty() {
+        return Ok(None);
+    }
+    updated.extend_from_slice(&call[copied..]);
+    Ok(Some(updated))
+}
+
+fn is_inert_builtin(command: &[u8]) -> bool {
+    shell_words(command)
+        .is_some_and(|words| matches!(words[0].as_slice(), b"cd" | b"echo" | b"pwd" | b"true"))
+}
+
+fn plugin_accepts(command: &[u8], event: &Value) -> bool {
+    let Some(Value::String(cwd)) = event.get(b"cwd") else {
+        return false;
+    };
+    let Some(words) = shell_words(command) else {
+        return false;
+    };
+    let argv = words
+        .into_iter()
+        .map(std::ffi::OsString::from_vec)
+        .collect::<Vec<_>>();
+    crate::plugins::hook_should_wrap(
+        &argv,
+        std::path::Path::new(std::ffi::OsStr::from_bytes(cwd)),
+    )
 }
 
 fn accepts_command(target: Target, command: &[u8]) -> bool {

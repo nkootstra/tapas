@@ -786,7 +786,7 @@ fn claude_hook_updates_only_simple_supported_commands_without_granting_authority
 }
 
 #[test]
-fn claude_and_opencode_hooks_wrap_the_command_after_a_leading_cd() {
+fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
     let executable = env!("CARGO_BIN_EXE_tapas");
     for target in ["claude", "opencode"] {
         let hook = |command: &str| {
@@ -796,40 +796,49 @@ fn claude_and_opencode_hooks_wrap_the_command_after_a_leading_cd() {
             String::from_utf8(output.stdout).expect("UTF-8 hook output")
         };
 
-        for (command, wrapped) in [
-            ("cd web && cargo test", "cd web && '{exe}' cargo test"),
-            (
-                "cd 'my dir' &&  git status",
-                "cd 'my dir' &&  '{exe}' git status",
-            ),
-            (
-                "cd /tmp/x && npx vitest run",
-                "cd /tmp/x && '{exe}' npx vitest run",
-            ),
+        // `@` marks where the launcher belongs; every other byte is unchanged.
+        for marked in [
+            "cd web && @cargo test",
+            "cd 'my dir' &&  @git status",
+            "cd $HOME/x && @npx vitest run",
+            "@git status && @git diff; @ls -la || @cargo test",
+            "@git status;\n\n  @git diff\n",
+            "echo \"a && b; $HOME\"; @git status",
+            "echo a\\;git status; @git diff",
+            "git log | head -5; @git status",
+            "cat x |\n grep y; @git status",
+            "git log > out 2>&1; @git status",
+            "FOO=1 git log; cat a.rs; @git status",
         ] {
-            let stdout = hook(command);
-            let expected = wrapped.replace("{exe}", executable);
-            assert!(
-                stdout.contains(&expected),
-                "{target}: {command}: {stdout:?}"
-            );
-            assert_eq!(stdout.matches(executable).count(), 1);
+            let stdout = hook(&marked.replace('@', ""));
+            let expected = marked.replace('@', &format!("'{executable}' "));
+            let expected = if target == "claude" {
+                format!("\"command\":{expected:?}")
+            } else {
+                format!("{expected}\n")
+            };
+            assert!(stdout.contains(&expected), "{target}: {marked}: {stdout:?}");
         }
 
-        // Anything beyond one plain `cd <dir> &&` in front of one supported
-        // command is left exactly as written.
+        // Shell syntax that can hide a list boundary, redirect later output or
+        // repeat a command leaves the whole call as written.
         for command in [
-            "cd web && cargo test && git status",
-            "cd web && cargo test | head",
-            "cd web; cargo test",
-            "cd -P web && cargo test",
-            "cd && cargo test",
-            "cd a b && cargo test",
-            "cd $HOME && cargo test",
-            "cd ~/web && cargo test",
             "cd web && unknown-tool --flag",
-            "cd web && cat src/lib.rs",
-            "ls && cargo test",
+            "cd web && cargo test | head",
+            "git status && echo $(git diff; ls)",
+            "git status && echo `git diff`",
+            "git status; echo ${x:-';'}",
+            "git status; echo $'a\\'; ls'",
+            "(git status; git diff) > out",
+            "git status; { git diff; } > out",
+            "git status; cat <<EOF\ngit diff\nEOF",
+            "git status # don't\ngit diff",
+            "exec > out; git status",
+            "sleep 1 & git status",
+            "for x in a b; do echo $x; git status; done",
+            "if true; then\ngit status\nfi",
+            "[[ a == b || ls ]]",
+            "git status; echo 'open",
         ] {
             assert!(hook(command).is_empty(), "{target}: {command}");
         }
@@ -845,33 +854,37 @@ fn claude_and_opencode_hooks_wrap_the_command_after_a_leading_cd() {
 }
 
 #[test]
-fn claude_hook_applies_worktree_and_auto_mode_rules_to_the_command_after_cd() {
+fn claude_hook_applies_worktree_and_auto_mode_rules_to_command_lists() {
+    let executable = env!("CARGO_BIN_EXE_tapas");
     let hook = |cwd: &str, mode: &str, command: &str| {
         let input = format!(
             r#"{{"cwd":"{cwd}","permission_mode":"{mode}","tool_input":{{"command":"{command}"}}}}"#
         );
         let output = tapas_with_stdin(&["--hook-eval", "claude"], input.as_bytes(), &[]);
         assert!(output.status.success());
-        output.stdout
+        String::from_utf8(output.stdout).expect("UTF-8 hook output")
     };
-    assert!(
-        hook(
-            "/repo/.claude/worktrees/f",
-            "default",
-            "cd web && git status"
-        )
-        .is_empty()
+    let worktree = hook(
+        "/repo/.claude/worktrees/f",
+        "default",
+        "cd web && git status && cargo test",
     );
-    assert!(
-        !hook(
-            "/repo/.claude/worktrees/f",
-            "default",
-            "cd web && cargo test"
-        )
-        .is_empty()
-    );
-    assert!(!hook("/repo", "auto", "cd web && git status").is_empty());
-    assert!(hook("/repo", "auto", "cd web && git push").is_empty());
+    assert!(worktree.contains(&format!(
+        "\"cd web && git status && '{executable}' cargo test\""
+    )));
+
+    // One command the classifier would refuse behind a launcher leaves the
+    // whole list alone.
+    for (command, launchers) in [
+        ("cd web && git status; echo --; git diff", 2),
+        ("cd web && git push", 0),
+        ("git status && git push", 0),
+        ("git status; rm -r out", 0),
+        ("git status; echo x > out", 0),
+    ] {
+        let output = hook("/repo", "auto", command);
+        assert_eq!(output.matches(executable).count(), launchers, "{command}");
+    }
 }
 
 #[test]
