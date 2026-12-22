@@ -1150,10 +1150,15 @@ fn log_stat_groups_paths_without_dropping_files_or_counts() {
 
 #[test]
 fn log_stat_preserves_paths_that_look_like_message_lines() {
-    let input = b"commit abcdef0123456789abcdef0123456789abcdef01\n\n    update\n\n    spaced | 1 +\n 1 file changed, 1 insertion(+)\n";
-    let output = git::dispatch_argv(&[b"git", b"log", b"--stat"], input, b"", 0, false).unwrap();
-    assert_eq!(output.bytes, input);
-    assert_eq!(output.evidence, EvidenceClass::ByteExact);
+    let spaced = "commit abcdef0123456789abcdef0123456789abcdef01\n\n    update\n\n    spaced | 1 +\n 1 file changed, 1 insertion(+)\n";
+    let prose = "commit 2222222222222222222222222222222222222222\n\n    build | test\n\n b | 1 -\n 1 file changed, 1 deletion(-)";
+    let history = format!("{spaced}\n{prose}");
+    for input in [spaced.as_bytes(), history.as_bytes()] {
+        let output =
+            git::dispatch_argv(&[b"git", b"log", b"--stat"], input, b"", 0, false).unwrap();
+        assert_eq!(output.bytes, input);
+        assert_eq!(output.evidence, EvidenceClass::ByteExact);
+    }
 }
 
 #[test]
