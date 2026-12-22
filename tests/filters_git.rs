@@ -1118,19 +1118,19 @@ fn log_stat_groups_paths_without_dropping_files_or_counts() {
         "abcdef0 round 8 updates [Refs: SMLL-42; Fixes: #123]\n",
         "  docs/guides/release_08.md      |  2 ++\n",
         "  src/core/\n",
-        "    file_025.txt          |  5 +++++\n",
-        "    file_027.txt          |  5 +++++\n",
-        "    file_029.txt          |  5 +++++\n",
-        "    file_031.txt          |  5 +++++\n",
-        "    file_033.txt          |  5 +++++\n",
-        "    file_035.txt          |  5 +++++\n",
+        "    file_025.txt          | 5 +++++\n",
+        "    file_027.txt          | 5 +++++\n",
+        "    file_029.txt          | 5 +++++\n",
+        "    file_031.txt          | 5 +++++\n",
+        "    file_033.txt          | 5 +++++\n",
+        "    file_035.txt          | 5 +++++\n",
         "  src/ui/\n",
-        "    file_024.txt            |  5 +++++\n",
-        "    file_026.txt            |  5 +++++\n",
-        "    file_028.txt            |  5 +++++\n",
-        "    file_030.txt            |  5 +++++\n",
-        "    file_032.txt            |  5 +++++\n",
-        "    file_034.txt            |  5 +++++\n",
+        "    file_024.txt            | 5 +++++\n",
+        "    file_026.txt            | 5 +++++\n",
+        "    file_028.txt            | 5 +++++\n",
+        "    file_030.txt            | 5 +++++\n",
+        "    file_032.txt            | 5 +++++\n",
+        "    file_034.txt            | 5 +++++\n",
         "  src/{old_name.zig => name.zig} | 10 +++++-----\n",
         "  14 files changed, 67 insertions(+), 5 deletions(-)\n",
         "b2c3d4e fix: keep count summaries [BREAKING CHANGE: count lines stay visible]\n",
@@ -1914,7 +1914,7 @@ fn diff_stat_groups_deep_paths_only_in_complete_reports() {
     assert_eq!(
         output.bytes,
         format!(
-            " packages/app/src/\n   a.rs | 10 +++++-----\n   b.rs |  1 +\n   c|d  |  2 --\n{total}"
+            " packages/app/src/\n   a.rs | 10 +++++-----\n   b.rs | 1 +\n   c|d  | 2 --\n{total}"
         )
         .as_bytes()
     );

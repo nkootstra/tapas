@@ -383,7 +383,18 @@ fn write_stat_rows(output: &mut Vec<u8>, lines: &[StatLine<'_>], prefix: &[u8]) 
         }
         output.extend_from_slice(prefix);
         output.extend_from_slice(indent);
-        output.extend_from_slice(row);
+        // Only grouped children have a known numeric field. Spaces before
+        // the last pipe may belong to the filename, including literal pipes.
+        if !indent.is_empty()
+            && let Some(pipe) = row.iter().rposition(|b| *b == b'|')
+            && let Some(count) = row[pipe + 1..].strip_prefix(b"  ")
+        {
+            output.extend_from_slice(&row[..=pipe]);
+            output.push(b' ');
+            output.extend_from_slice(count.trim_ascii_start());
+        } else {
+            output.extend_from_slice(row);
+        }
     };
     for group in lines.chunk_by(|a, b| a.parent == b.parent) {
         let parent = group[0].parent;
@@ -397,7 +408,6 @@ fn write_stat_rows(output: &mut Vec<u8>, lines: &[StatLine<'_>], prefix: &[u8]) 
         }
         write_line(b"", parent);
         for line in group {
-            // Keep path whitespace and Git's count and scaled graph verbatim.
             write_line(b"  ", &line.raw[parent.len()..]);
         }
     }
