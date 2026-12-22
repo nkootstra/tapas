@@ -810,6 +810,10 @@ fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
             "git log > out 2>&1; @git status",
             "FOO=1 git log; cat a.rs; @git status",
             "@docker compose exec web ls || @git status",
+            "@cargo test 2>&1",
+            "cd web 2>/dev/null && @ls -la 2> /dev/null; @git log 2>/dev/null 2>&1\n",
+            "git log 2>&1 | head; ls >out 2>&1; ls 2>err; ls 2>&1 >out; @git status",
+            "ls a\\ 2>&1; ls a2>&1; @git status",
         ] {
             let stdout = hook(&marked.replace('@', ""));
             let expected = marked.replace('@', &format!("'{executable}' "));
@@ -891,6 +895,8 @@ fn claude_hook_applies_worktree_and_auto_mode_rules_to_command_lists() {
         ("git status && git push", 0),
         ("git status; rm -r out", 0),
         ("git status; echo x > out", 0),
+        ("cd web 2>/dev/null; git status 2>&1", 1),
+        ("git status 2>&1; git push 2>&1", 0),
     ] {
         let output = hook("/repo", "auto", command);
         assert_eq!(output.matches(executable).count(), launchers, "{command}");
@@ -906,7 +912,11 @@ fn claude_hook_leaves_git_unwrapped_inside_claude_worktrees() {
         "/repo/.claude/worktrees/feature",
         "/repo/.claude/worktrees/feature/src",
     ] {
-        for command in ["git status", "/usr/bin/git status --short"] {
+        for command in [
+            "git status",
+            "/usr/bin/git status --short",
+            "git status 2>&1",
+        ] {
             let output = tapas_with_stdin(
                 &["--hook-eval", "claude"],
                 event(cwd, command).as_bytes(),

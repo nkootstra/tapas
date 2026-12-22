@@ -119,7 +119,7 @@ fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Optio
     if target == Target::Claude
         && in_auto_mode(event)
         && !commands.iter().all(|span| {
-            let command = &call[span.clone()];
+            let command = without_stderr_redirects(&call[span.clone()]);
             claude_auto_read_only(command) || is_inert_builtin(command)
         })
     {
@@ -129,7 +129,7 @@ fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Optio
     let mut updated = Vec::with_capacity(call.len() + launcher.len());
     let mut copied = 0;
     for span in commands {
-        let command = &call[span.clone()];
+        let command = without_stderr_redirects(&call[span.clone()]);
         if target == Target::Claude && runs_git_in_claude_worktree(command, event)
             || !accepts_command(target, command) && !plugin_accepts(command, event)
         {
@@ -144,6 +144,23 @@ fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Optio
     }
     updated.extend_from_slice(&call[copied..]);
     Ok(Some(updated))
+}
+
+// Drops trailing `2>&1` and `2>/dev/null` before a command is recognized. Both
+// act on the launcher as they would on the command, because Tapas writes each
+// stream's output back to that stream.
+fn without_stderr_redirects(mut command: &[u8]) -> &[u8] {
+    loop {
+        command = command.trim_ascii_end();
+        let Some(rest) = [&b"2>&1"[..], b"2>/dev/null", b"2> /dev/null"]
+            .iter()
+            .find_map(|redirect| command.strip_suffix(*redirect))
+            .filter(|rest| rest.last().is_some_and(u8::is_ascii_whitespace))
+        else {
+            return command;
+        };
+        command = rest;
+    }
 }
 
 fn is_inert_builtin(command: &[u8]) -> bool {
