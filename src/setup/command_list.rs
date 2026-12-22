@@ -95,9 +95,11 @@ fn runs_later_text_differently(command: &[u8]) -> bool {
             .filter(|byte| !b"\\'\"".contains(byte))
             .collect();
         match word.as_slice() {
-            b"" | b"!" | b"time" | b"command" | b"builtin" | b"noglob" | b"nocorrect" | b"-" => {}
+            b"" | b"!" | b"time" | b"command" | b"builtin" | b"noglob" | b"nocorrect" => {}
             b"exec" | b"eval" | b"coproc" | b"for" | b"foreach" | b"select" | b"repeat"
             | b"while" | b"until" | b"if" | b"case" | b"function" => return true,
+            // Options of a prefix, as in `time -p while` and `command -p exec`.
+            word if word.starts_with(b"-") => {}
             // `LC_ALL=C exec` and `>file exec` still run `exec`.
             word if word.contains(&b'<') || word.contains(&b'>') => return true,
             word if word.contains(&b'=') => {}
