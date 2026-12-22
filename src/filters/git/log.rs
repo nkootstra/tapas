@@ -260,21 +260,46 @@ struct StatCommit<'a> {
     lines: Vec<StatLine<'a>>,
 }
 
-pub(super) fn apply_log_stat_compact(input: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn apply_log_stat_compact(mut input: &[u8]) -> Option<Vec<u8>> {
     let mut output = Vec::with_capacity(input.len());
+    let mut compacted = false;
+    loop {
+        // Leave the separating newline to flush_compact_commit or the raw
+        // branch below. Preserve any other whitespace in ambiguous records.
+        let end = find_subslice(input, b"\ncommit ").unwrap_or(input.len());
+        let record = &input[..end];
+        if let Some(commit) = parse_stat_commit(record) {
+            flush_compact_commit(&mut output, &commit.header);
+            write_stat_rows(&mut output, &commit.lines, b"  ");
+            compacted = true;
+            if end == input.len() {
+                output.push(b'\n');
+            }
+        } else {
+            if !output.is_empty() {
+                output.push(b'\n');
+            }
+            output.extend_from_slice(record);
+        }
+        if end == input.len() {
+            return compacted.then_some(output);
+        }
+        input = &input[end + 1..];
+    }
+}
+
+fn parse_stat_commit(record: &[u8]) -> Option<StatCommit<'_>> {
+    let mut lines = record.split(is_newline);
+    let header = lines.next()?;
+    if !is_commit_line(header) {
+        return None;
+    }
     let mut current = StatCommit::default();
-    for line in input.split(is_newline) {
-        if is_commit_line(line) {
-            flush_stat_commit(&mut output, &current);
-            current = StatCommit::default();
-            current.header.sha7 = line
-                .get(b"commit ".len()..b"commit ".len() + 7)
-                .and_then(|sha| sha.try_into().ok());
-            continue;
-        }
-        if current.header.sha7.is_none() {
-            continue;
-        }
+    current.header.sha7 = header
+        .get(b"commit ".len()..b"commit ".len() + 7)?
+        .try_into()
+        .ok();
+    for line in lines {
         if line.trim_ascii().is_empty() {
             continue;
         }
@@ -308,19 +333,7 @@ pub(super) fn apply_log_stat_compact(input: &[u8]) -> Option<Vec<u8>> {
                 .push(stat_line(line.strip_prefix(b" ").unwrap_or(line)));
         }
     }
-    flush_stat_commit(&mut output, &current);
-    if !output.is_empty() {
-        output.push(b'\n');
-    }
-    Some(output)
-}
-
-fn flush_stat_commit(output: &mut Vec<u8>, commit: &StatCommit<'_>) {
-    if commit.header.sha7.is_none() || commit.header.subject.is_empty() {
-        return;
-    }
-    flush_compact_commit(output, &commit.header);
-    write_stat_rows(output, &commit.lines, b"  ");
+    (!current.header.subject.is_empty()).then_some(current)
 }
 
 fn is_stat_change(changes: &[u8]) -> bool {
