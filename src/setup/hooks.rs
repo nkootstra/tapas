@@ -191,6 +191,14 @@ pub(super) fn claude_auto_read_only(command: &[u8]) -> bool {
         return false;
     };
     let program = crate::catalog::command_basename_bytes(&words[0]);
+    // A variable can hold any option, so the program may not have one that
+    // writes or runs something.
+    if words.iter().any(|word| word.contains(&b'$'))
+        && literal_words(command).is_none()
+        && !matches!(program, b"diff" | b"du" | b"grep" | b"jq" | b"ls")
+    {
+        return false;
+    }
     let form = |form: &str| {
         form.split(' ').enumerate().all(|(index, word)| {
             word.as_bytes()
@@ -417,9 +425,10 @@ fn literal_words(command: &[u8]) -> Option<Vec<Vec<u8>>> {
     split_words(command, false)
 }
 
-/// Splits a command, keeping arguments such as `src/*.rs` and `~/src` as
-/// written. The shell expands those the same way behind the launcher. A
-/// wildcard may not start an argument, so a file name cannot add an option.
+/// Splits a command, keeping arguments such as `src/*.rs`, `~/src` and
+/// `$DIR/a.rs` as written. The shell expands those the same way behind the
+/// launcher. A wildcard may not start an argument, so a file name cannot add an
+/// option. `variable_width` has the rules for variables.
 pub(super) fn shell_words(command: &[u8]) -> Option<Vec<Vec<u8>>> {
     split_words(command, true)
 }
@@ -453,6 +462,15 @@ fn split_words(command: &[u8], expansions: bool) -> Option<Vec<Vec<u8>>> {
             Quote::Double => {
                 if byte == b'"' {
                     quote = Quote::Unquoted;
+                } else if byte == b'$' && expansions && !words.is_empty() {
+                    let rest = &command[index + 1..];
+                    // A regular expression such as `"^a$|b$"` has a plain `$`.
+                    let width = match rest.first()? {
+                        b'"' | b'|' | b')' | b' ' => 0,
+                        _ => variable_width(rest, &word)?,
+                    };
+                    word.extend_from_slice(&command[index..=index + width]);
+                    index += width;
                 } else if matches!(byte, b'`' | b'$') {
                     return None;
                 } else if byte == b'\\' {
@@ -477,6 +495,11 @@ fn split_words(command: &[u8], expansions: bool) -> Option<Vec<Vec<u8>>> {
                         words.push(std::mem::take(&mut word));
                         started = false;
                     }
+                } else if byte == b'$' && expansions && !words.is_empty() {
+                    let width = variable_width(&command[index + 1..], &word)?;
+                    started = true;
+                    word.extend_from_slice(&command[index..=index + width]);
+                    index += width;
                 } else if b";|&<>`(){}$#".contains(&byte)
                     || b"*?[]~".contains(&byte)
                         && !(expansions && !words.is_empty() && (!word.is_empty() || byte == b'~'))
@@ -511,6 +534,23 @@ fn split_words(command: &[u8], expansions: bool) -> Option<Vec<Vec<u8>>> {
         words.push(word);
     }
     (!words.is_empty()).then_some(words)
+}
+
+/// Returns the length of the variable name at the start of `rest`, the text
+/// after a `$`. The value is unknown, so only uses that look like part of a path
+/// are accepted: a variable that starts an argument needs a `/` after it, and an
+/// option may not contain one. The value can still turn out to be an option.
+fn variable_width(rest: &[u8], word: &[u8]) -> Option<usize> {
+    let width = rest
+        .iter()
+        .position(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_')
+        .unwrap_or(rest.len());
+    let named = width > 0 && !rest[0].is_ascii_digit();
+    let inside_path = match word.first() {
+        None => rest.get(width) == Some(&b'/'),
+        Some(first) => *first != b'-',
+    };
+    (named && inside_path).then_some(width)
 }
 
 fn push_word_byte(words: &[Vec<u8>], word: &mut Vec<u8>, byte: u8) -> Option<()> {

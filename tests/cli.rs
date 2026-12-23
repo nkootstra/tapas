@@ -885,6 +885,7 @@ fn claude_and_opencode_hooks_group_numbered_searches_after_head() {
             "grep -rn -A 3 x src | head -5@",
             "grep -n -A3 x a.rs b.rs | head -5@",
             "grep -rn --include=*.rs x ~/web | head -5@",
+            "D=/srv/web; grep -n 'x' $D/a.rs $D/b.rs | head -5@",
         ] {
             let stdout = hook(&marked.replace('@', ""));
             let expected = marked.replace('@', &format!(" | '{executable}' --group-hits"));
@@ -920,6 +921,10 @@ fn claude_and_opencode_hooks_group_numbered_searches_after_head() {
             "grep -rn x src > out | head -5",
             "grep -rn x src |& head -5",
             "grep -rn x \\| head -5",
+            // The variable could hold `-h`, which drops the paths.
+            "grep -n $OPTIONS x a.rs b.rs | head -5",
+            "grep -n \"$OPTIONS\" x a.rs b.rs | head -5",
+            "grep -n -$OPTIONS x a.rs b.rs | head -5",
             "grep -rn 'x | head -5'",
         ] {
             assert_eq!(
@@ -936,7 +941,7 @@ fn claude_and_opencode_hooks_wrap_arguments_the_shell_expands() {
     let launcher = format!("'{}' ", env!("CARGO_BIN_EXE_tapas"));
     let eval = |target: &str, cwd: &str, command: &str| {
         let input = format!(
-            r#"{{"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"{cwd}","tool_input":{{"command":"{command}"}}}}"#
+            r#"{{"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"{cwd}","tool_input":{{"command":{command:?}}}}}"#
         );
         let output = tapas_with_stdin(&["--hook-eval", target], input.as_bytes(), &[]);
         String::from_utf8(output.stdout).expect("UTF-8 hook output")
@@ -946,12 +951,18 @@ fn claude_and_opencode_hooks_wrap_arguments_the_shell_expands() {
         "grep -rn --include=*.rs x src",
         "ls ~/web app/[id]/page.ts?",
         "git diff HEAD~1",
+        "grep -n x $D/a.rs src/$NAME.rs",
+        "grep -n '^x$' \"$D/a b.rs\"",
+        "grep -n \"^x$\" a.rs",
+        "grep -nE \"x$|y$\" a.rs",
     ] {
         for target in ["claude", "opencode"] {
             let output = eval(target, "/repo", command);
             // Quoting an argument would stop the shell from expanding it.
             assert!(
-                output.contains(&format!("{launcher}{command}")),
+                output
+                    .replace("\\\"", "\"")
+                    .contains(&format!("{launcher}{command}")),
                 "{target}: {output}"
             );
         }
@@ -966,6 +977,11 @@ fn claude_and_opencode_hooks_wrap_arguments_the_shell_expands() {
         "ls ?.rs",
         "ls [ab].rs",
         "ls ''*",
+        "$TOOL/git status",
+        "ls $D",
+        "ls \"$D\"",
+        "ls ''$D",
+        "ls $1/web",
     ] {
         assert_eq!(eval("claude", "/repo", command), "", "{command}");
     }
@@ -1020,6 +1036,12 @@ fn claude_hook_applies_worktree_and_auto_mode_rules_to_command_lists() {
         ("git status 2>&1; git push 2>&1", 0),
         ("git status; grep -rn x src | head -5", 2),
         ("git push; grep -rn x src | head -5", 0),
+        ("D=~/web; grep -n x $D/a.rs", 1),
+        ("D=web git push; grep -n x $D/a.rs", 0),
+        // Nothing shows which option the variable adds.
+        ("D=--output=; git diff $D/out", 0),
+        ("F=' -delete'; find . -name a$F", 0),
+        ("git log -S '$D' -- src", 1),
     ] {
         let output = hook("/repo", "auto", command);
         assert_eq!(output.matches(executable).count(), launchers, "{command}");
