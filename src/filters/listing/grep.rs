@@ -66,6 +66,41 @@ fn route<'a>(argv: &[&'a [u8]]) -> Option<Search<'a>> {
     })
 }
 
+// With a line number on every hit, two adjacent lines only share the text before
+// it when that text is their path. Paths come from the directory walk, so every
+// hit is kept. An option missing here could change the output's shape.
+fn numbered_recursive(argv: &[&[u8]]) -> bool {
+    let (mut numbered, mut recursive) = (false, false);
+    let mut arguments = argv[1..].iter();
+    while let Some(&argument) = arguments.next() {
+        match argument {
+            b"--" => break,
+            b"-e" | b"-m" | b"--include" | b"--exclude" | b"--exclude-dir" => {
+                arguments.next();
+            }
+            b"--line-number" => numbered = true,
+            b"--recursive" => recursive = true,
+            [b'-', b'-', long @ ..] => {
+                if ![b"include=".as_slice(), b"exclude=", b"exclude-dir="]
+                    .iter()
+                    .any(|name| long.starts_with(name))
+                {
+                    return false;
+                }
+            }
+            [b'-', flags @ ..] => {
+                if !flags.iter().all(|flag| b"EFGHIPRinrsvwx".contains(flag)) {
+                    return false;
+                }
+                numbered |= flags.contains(&b'n');
+                recursive |= flags.contains(&b'r') || flags.contains(&b'R');
+            }
+            _ => {}
+        }
+    }
+    numbered && recursive
+}
+
 /// Matches kept per file once the search is large enough to compact.
 const KEEP_PER_FILE: usize = 10;
 
@@ -98,6 +133,13 @@ fn ungrouped(input: &[u8], format: Format) -> Option<StreamFilterDecision> {
 }
 
 pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecision> {
+    if numbered_recursive(argv) {
+        return Some(StreamFilterDecision::Applied(StreamFilterOutput::new(
+            super::apply_rg_pattern(input),
+            Vec::new(),
+            EvidenceClass::FactComplete,
+        )));
+    }
     let Search {
         format,
         single_target,
@@ -124,7 +166,7 @@ pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecisi
     let lines = input.split(is_newline).filter(|line| !line.is_empty());
     // Own moderate searches before generic filtering can merge distinct hits.
     if lines.clone().nth(super::MIN_SEARCH_LINES - 1).is_none() {
-        return Some(StreamFilterDecision::Passthrough);
+        return ungrouped(input, format).or(Some(StreamFilterDecision::Passthrough));
     }
     let mut groups: BTreeMap<&[u8], (usize, Vec<&[u8]>)> = BTreeMap::new();
     for line in lines {
@@ -169,7 +211,7 @@ pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecisi
     }
     // Only omit hits if grouping with full paths already saves bytes.
     if output.len() + elided_bytes >= input.len() {
-        return Some(StreamFilterDecision::Passthrough);
+        return ungrouped(input, format).or(Some(StreamFilterDecision::Passthrough));
     }
     Some(StreamFilterDecision::Applied(StreamFilterOutput::new(
         output,
