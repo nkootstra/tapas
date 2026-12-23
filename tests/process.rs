@@ -1801,23 +1801,27 @@ fn single_file_grep_preserves_match_text_and_only_shortens_explicit_paths() {
 }
 
 #[test]
-fn numbered_grep_keeps_indentation_after_errors_and_with_invalid_utf8() {
+fn grep_keeps_indentation_when_hits_cannot_be_grouped() {
     let hits = "m.py:1:def foo():\nm.py-2-    if x:\nm.py-3-        return    0\n".repeat(100);
-    for (ending, exit_code) in [
+    let unnumbered = ["-r", "-E", "-e"];
+    let all = ["-nA2", "-rnA2", "-n", "-r", "-E", "-e"];
+    for (ending, exit_code, flags) in [
         (
             "echo 'grep: nope: No such file or directory' >&2; exit 2",
             2,
+            &all[..],
         ),
-        ("printf 'm.py:9:foo  caf\\351\\n'", 0),
+        ("printf 'm.py:9:foo  caf\\351\\n'", 0, &all),
+        ("", 0, &unnumbered),
     ] {
         let script = format!("#!/bin/sh\nprintf '{hits}'\n{ending}\n");
         let grep = FakeCommand::new("grep", script.as_bytes());
         let command = grep.path().to_str().unwrap();
         let exact = std::process::Command::new(command).output().unwrap();
-        for flags in ["-nA2", "-rnA2", "-n"] {
-            let output = tapas(&[command, flags, "foo", "m.py", "nope"], b"", &[]);
+        for flag in flags {
+            let output = tapas(&[command, flag, "foo", "m.py", "nope"], b"", &[]);
             assert_eq!(output.status.code(), Some(exit_code));
-            assert!(output.stdout == exact.stdout, "{flags} exit {exit_code}");
+            assert!(output.stdout == exact.stdout, "{flag} exit {exit_code}");
         }
     }
 }
