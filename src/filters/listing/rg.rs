@@ -38,8 +38,11 @@ fn leading_context_path(input: &[u8]) -> Option<usize> {
         let Some((b'-', mut number)) = numbered_at(first, end) else {
             return false;
         };
-        // Rule out most candidates before reading whole lines.
-        if numbered_at(second, end).is_none_or(|(_, next)| next != number.wrapping_add(1)) {
+        // Rule out all but one candidate before reading whole lines.
+        // The number goes first, since comparing long prefixes adds up.
+        if numbered_at(second, end).is_none_or(|(_, next)| next != number.wrapping_add(1))
+            || !second.starts_with(&first[..end])
+        {
             return false;
         }
         for line in lines.clone() {
