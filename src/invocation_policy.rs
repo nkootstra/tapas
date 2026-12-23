@@ -520,7 +520,7 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
                 || has_option(arguments, b"--stderr", b"", false)
         }
         b"cat" | b"bat" | b"batcat" => arguments.iter().any(|argument| argument.starts_with(b"-")),
-        b"grep" => grep_requests_exact(arguments),
+        b"grep" => grep_requests_exact(argv, arguments),
         b"find" => has_any(
             arguments,
             &[
@@ -627,7 +627,7 @@ fn short_option_joined(argument: &[u8], option: &[u8]) -> bool {
     argument.starts_with(option) && argument.len() > option.len()
 }
 
-fn grep_requests_exact(arguments: &[&[u8]]) -> bool {
+fn grep_requests_exact(argv: &[&[u8]], arguments: &[&[u8]]) -> bool {
     const GREP_FLAGS: &[&[u8]] = &[
         b"-c",
         b"--count",
@@ -656,12 +656,17 @@ fn grep_requests_exact(arguments: &[&[u8]]) -> bool {
             return false;
         }
         GREP_FLAGS.contains(argument)
-            || argument.starts_with(b"-A")
-            || argument.starts_with(b"-B")
-            || argument.starts_with(b"-C")
-            || argument.starts_with(b"--after-context")
-            || argument.starts_with(b"--before-context")
-            || argument.starts_with(b"--context")
+            || crate::filters::starts_with_any(
+                argument,
+                &[
+                    b"-A".as_slice(),
+                    b"-B",
+                    b"-C",
+                    b"--after-context",
+                    b"--before-context",
+                    b"--context",
+                ],
+            ) && !crate::filters::listing::is_numbered_recursive_grep(argv)
     })
 }
 

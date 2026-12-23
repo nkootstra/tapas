@@ -882,6 +882,7 @@ fn claude_and_opencode_hooks_group_numbered_searches_after_head() {
             "cd web && grep -rnE \"x|y\" src 2>/dev/null | head -50@ && ls >out",
             "rg -n x src 2>&1|head -n 5@\nrg -n y | head -n20 2>/dev/null@  ; echo done",
             "grep -n x a.rs b.rs |\n  head -5@",
+            "grep -rn -A 3 x src | head -5@",
         ] {
             let stdout = hook(&marked.replace('@', ""));
             let expected = marked.replace('@', &format!(" | '{executable}' --group-hits"));
@@ -896,7 +897,7 @@ fn claude_and_opencode_hooks_group_numbered_searches_after_head() {
             // The hits may not carry both a path and a line number.
             "grep -r x src | head -5",
             "grep -rhn x src | head -5",
-            "grep -rn -C2 x src | head -5",
+            "grep -r -C2 x src | head -5",
             "grep -rnc x src | head -5",
             "rg x src | head -5",
             "rg -n --json x src | head -5",

@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, starts_with_any};
 use std::collections::BTreeMap;
 
 use super::{EvidenceClass, StreamFilterDecision, StreamFilterOutput};
@@ -83,16 +83,39 @@ pub(super) fn numbered(argv: &[&[u8]]) -> Option<bool> {
             }
             b"--line-number" => numbered = true,
             b"--recursive" => recursive = true,
+            b"--context" | b"--after-context" | b"--before-context" => {
+                arguments.next();
+            }
             [b'-', b'-', long @ ..] => {
-                if ![b"include=".as_slice(), b"exclude=", b"exclude-dir="]
-                    .iter()
-                    .any(|name| long.starts_with(name))
-                {
+                if !starts_with_any(
+                    long,
+                    &[
+                        b"include=".as_slice(),
+                        b"exclude=",
+                        b"exclude-dir=",
+                        b"context=",
+                        b"after-context=",
+                        b"before-context=",
+                    ],
+                ) {
                     return None;
                 }
             }
             [b'-', flags @ ..] => {
-                if !flags.iter().all(|flag| b"EFGHIPRinrsvwx".contains(flag)) {
+                // The rest of a bundle is the line count, as in `-rnA3`.
+                let context = flags.iter().position(|flag| b"ABC".contains(flag));
+                let (flags, count) = flags.split_at(context.unwrap_or(flags.len()));
+                if count.len() == 1 {
+                    arguments.next();
+                }
+                let digits = count.get(1..).unwrap_or_default();
+                if !digits.iter().all(u8::is_ascii_digit) {
+                    return None;
+                }
+                if !flags
+                    .iter()
+                    .all(|flag| b"0123456789EFGHIPRinrsvwx".contains(flag))
+                {
                     return None;
                 }
                 numbered |= flags.contains(&b'n');
