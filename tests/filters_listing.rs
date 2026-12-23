@@ -194,6 +194,68 @@ fn numbered_grep_preserves_every_hit_for_one_matching_file_or_paths_with_spaces(
 }
 
 #[test]
+fn numbered_grep_drops_only_repeated_paths_at_any_size() {
+    let grep = |arguments: &[&str], stdout: &str| {
+        let argv: Vec<_> = std::iter::once(b"grep".as_slice())
+            .chain(arguments.iter().map(|argument| argument.as_bytes()))
+            .collect();
+        let output = listing::dispatch_streams_argv(&argv, stdout.as_bytes(), b"", 0, false);
+        String::from_utf8(output.unwrap().stdout).unwrap()
+    };
+    let input = "src/b.rs:3:let  a\t= x;\nsrc/b.rs:9:x\nBinary file src/c matches\nsrc/b.rs:12:x\nsrc/a b.rs:1:x\nsrc/a b.rs:2:y\n";
+    let grouped = "src/b.rs:3:let  a\t= x;\n:9:x\nBinary file src/c matches\nsrc/b.rs:12:x\nsrc/a b.rs:1:x\n:2:y\n";
+    for arguments in [
+        &["-rn", "x", "src"][..],
+        &["-Rn", "x"],
+        &[
+            "-r",
+            "-inE",
+            "--include=*.rs",
+            "--exclude-dir",
+            "target",
+            "x",
+            "src",
+        ],
+        &["--recursive", "--line-number", "-e", "x", "-m", "5", "src"],
+        &["x", "src", "-rn"],
+    ] {
+        assert_eq!(grep(arguments, input), grouped, "{arguments:?}");
+    }
+    assert_eq!(
+        grep(
+            &["-n", "x", "a.rs", "b.rs"],
+            "a.rs:1:x\na.rs:2:x\nb.rs:1:x\n"
+        ),
+        "a.rs:1:x\n:2:x\nb.rs:1:x\n"
+    );
+    for arguments in [
+        // Without both a filename and a line number, the text could hold either.
+        &["-r", "x", "src"][..],
+        &["-rhn", "x", "src"],
+        &["-rn", "--no-filename", "x", "src"],
+        &["-r", "-e", "-n", "src"],
+        &["-r", "x", "--", "-n"],
+        // Other output shapes stay exact.
+        &["-rno", "x", "src"],
+        &["-rnZ", "x", "src"],
+        &["-rn", "-C2", "x", "src"],
+        &["-rn", "--color=always", "x", "src"],
+    ] {
+        assert_eq!(grep(arguments, input), input, "{arguments:?}");
+    }
+}
+
+#[test]
+fn numbered_searches_keep_paths_that_could_hold_a_line_number() {
+    let input = "logs/app-10:30:15.log:1:x\nlogs/app-10:30:15.log:2:x\nlogs/app-10:30:00.log:1:x\nc/t:5:1:x\nc/t:5:2:x\nc/t:7:1:x\n";
+    for argv in [[b"grep".as_slice(), b"-rn", b"x"], [b"rg", b"-n", b"x"]] {
+        let output =
+            listing::dispatch_streams_argv(&argv, input.as_bytes(), b"", 0, false).unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), input);
+    }
+}
+
+#[test]
 fn grep_does_not_read_line_numbers_from_match_text_in_ungrouped_results() {
     for (argv, input) in [
         (
@@ -211,7 +273,7 @@ fn grep_does_not_read_line_numbers_from_match_text_in_ungrouped_results() {
 }
 
 #[test]
-fn numbered_grep_keeps_all_hits_when_only_shortening_paths_would_save_bytes() {
+fn numbered_grep_keeps_all_hits_when_omitting_some_would_save_nothing() {
     // At eleven short hits per file, the notice costs more than the last hit.
     let files: Vec<_> = (0..20).map(|i| format!("file{i:02}")).collect();
     let mut argv = vec![b"grep".as_slice(), b"--line-number", b"x"];
@@ -221,8 +283,15 @@ fn numbered_grep_keeps_all_hits_when_only_shortening_paths_would_save_bytes() {
         .flat_map(|path| (1..=11).map(move |line| format!("{path}:{line}:x\n")))
         .collect();
     let output = listing::dispatch_streams_argv(&argv, input.as_bytes(), b"", 0, false).unwrap();
-    assert_eq!(output.evidence, EvidenceClass::ByteExact);
-    assert_eq!(output.stdout, input.as_bytes());
+    let expected: String = files
+        .iter()
+        .map(|path| {
+            let hits: String = (1..=11).map(|line| format!(":{line}:x\n")).collect();
+            format!("{path}{hits}")
+        })
+        .collect();
+    assert_eq!(output.evidence, EvidenceClass::FactComplete);
+    assert_eq!(output.stdout, expected.as_bytes());
 }
 
 #[test]

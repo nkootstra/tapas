@@ -4,7 +4,11 @@ fn rg_pattern_separator(line: &[u8]) -> Option<usize> {
     if line.is_empty() || matches!(line[0], b'{' | b' ' | b'\t') {
         return None;
     }
-    let mut index = 1;
+    line_number_after(line, 1)
+}
+
+/// The first `:digits:` at or after `index`.
+fn line_number_after(line: &[u8], mut index: usize) -> Option<usize> {
     while index < line.len() {
         if line[index] != b':' {
             index += 1;
@@ -170,7 +174,11 @@ pub(super) fn apply_rg_pattern(input: &[u8]) -> Vec<u8> {
             .position(|byte| *byte == b'\n')
             .map_or(input.len(), |relative| index + relative);
         let line = &input[index..end];
-        if let Some(separator) = rg_pattern_separator(line) {
+        // A second `:digits:` leaves two places where the path could end, as in
+        // `app-10:30:15.log:2:text`, so keep that line whole.
+        if let Some(separator) = rg_pattern_separator(line)
+            .filter(|separator| line_number_after(line, separator + 1).is_none())
+        {
             let path = &line[..separator];
             if previous_path == Some(path) {
                 output.extend_from_slice(&line[separator..]);
