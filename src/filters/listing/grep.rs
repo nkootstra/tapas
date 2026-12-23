@@ -69,7 +69,10 @@ fn route<'a>(argv: &[&'a [u8]]) -> Option<Search<'a>> {
 // With a line number on every hit, two adjacent lines only share the text before
 // it when that text is their path. Paths come from the directory walk, so every
 // hit is kept. An option missing here could change the output's shape.
-fn numbered_recursive(argv: &[&[u8]]) -> bool {
+//
+// Returns whether a numbered search is also recursive, or `None` when the
+// output may have another shape.
+pub(super) fn numbered(argv: &[&[u8]]) -> Option<bool> {
     let (mut numbered, mut recursive) = (false, false);
     let mut arguments = argv[1..].iter();
     while let Some(&argument) = arguments.next() {
@@ -85,12 +88,12 @@ fn numbered_recursive(argv: &[&[u8]]) -> bool {
                     .iter()
                     .any(|name| long.starts_with(name))
                 {
-                    return false;
+                    return None;
                 }
             }
             [b'-', flags @ ..] => {
                 if !flags.iter().all(|flag| b"EFGHIPRinrsvwx".contains(flag)) {
-                    return false;
+                    return None;
                 }
                 numbered |= flags.contains(&b'n');
                 recursive |= flags.contains(&b'r') || flags.contains(&b'R');
@@ -98,7 +101,7 @@ fn numbered_recursive(argv: &[&[u8]]) -> bool {
             _ => {}
         }
     }
-    numbered && recursive
+    numbered.then_some(recursive)
 }
 
 /// Matches kept per file once the search is large enough to compact.
@@ -133,7 +136,7 @@ fn ungrouped(input: &[u8], format: Format) -> Option<StreamFilterDecision> {
 }
 
 pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecision> {
-    if numbered_recursive(argv) {
+    if numbered(argv) == Some(true) {
         return Some(StreamFilterDecision::Applied(StreamFilterOutput::new(
             super::apply_rg_pattern(input),
             Vec::new(),

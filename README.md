@@ -257,7 +257,11 @@ Claude and OpenCode also wrap each supported command in a list joined with
 the operators still decide what runs. A supported command may end in `2>&1` or
 `2>/dev/null`. With `2>&1`, stderr text follows stdout instead of interleaving
 with it. `2>/dev/null` also hides Tapas's own diagnostics. Commands with other
-redirects and pipelines stay unwrapped.
+redirects stay unwrapped, and so do pipelines, with one exception. When `grep -n`
+or `rg -n` feeds `head`, as in `grep -rn foo src | head -50`, Tapas adds
+`| tapas --group-hits` after `head`. `head` still picks the same lines and the
+search can still stop early; only paths that repeat the previous line's path are
+dropped. `--stats` does not count these calls.
 Tapas leaves the whole call alone when it contains command substitution,
 `${...}`, heredocs, groups, comments, loops, conditionals, `exec`, `eval` or a
 background `&`. In auto mode, every command in the list must be a read-only form
