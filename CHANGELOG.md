@@ -2,6 +2,16 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.32.0](https://github.com/nkootstra/tapas/compare/v0.31.0...v0.32.0) - 2026-12-23
+
+### Minor changes
+
+- wrap commands with wildcards and home paths in hooks ([#363](https://github.com/nkootstra/tapas/pull/363))
+
+### Patch changes
+
+- keep spacing in grep hits that cannot be grouped ([#364](https://github.com/nkootstra/tapas/pull/364))
+
 ## [0.31.0](https://github.com/nkootstra/tapas/compare/v0.30.0...v0.31.0) - 2026-12-23
 
 ### Minor changes
