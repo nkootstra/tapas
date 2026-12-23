@@ -2,6 +2,13 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.29.0](https://github.com/nkootstra/tapas/compare/v0.28.0...v0.29.0) - 2026-12-23
+
+### Minor changes
+
+- drop repeated paths when a numbered search is piped into head ([#356](https://github.com/nkootstra/tapas/pull/356))
+- drop repeated paths from numbered recursive grep output ([#355](https://github.com/nkootstra/tapas/pull/355))
+
 ## [0.28.0](https://github.com/nkootstra/tapas/compare/v0.27.0...v0.28.0) - 2026-12-23
 
 ### Minor changes
