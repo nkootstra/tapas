@@ -262,6 +262,11 @@ or `rg -n` feeds `head`, as in `grep -rn foo src | head -50`, Tapas adds
 `| tapas --group-hits` after `head`. `head` still picks the same lines and the
 search can still stop early; only paths that repeat the previous line's path are
 dropped. `--stats` does not count these calls.
+Arguments the shell expands, such as `src/*.rs`, `--include=*.rs` and `~/src`,
+are kept as written and expand as usual. A command is left unwrapped when an
+argument starts with a wildcard, as in `grep -n foo *.rs`, because a file name
+could then act as an option. Codex does not rewrite commands with unquoted
+wildcards or `~`.
 Tapas leaves the whole call alone when it contains command substitution,
 `${...}`, heredocs, groups, comments, loops, conditionals, `exec`, `eval` or a
 background `&`. In auto mode, every command in the list must be a read-only form

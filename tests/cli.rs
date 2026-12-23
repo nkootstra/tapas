@@ -884,6 +884,7 @@ fn claude_and_opencode_hooks_group_numbered_searches_after_head() {
             "grep -n x a.rs b.rs |\n  head -5@",
             "grep -rn -A 3 x src | head -5@",
             "grep -n -A3 x a.rs b.rs | head -5@",
+            "grep -rn --include=*.rs x ~/web | head -5@",
         ] {
             let stdout = hook(&marked.replace('@', ""));
             let expected = marked.replace('@', &format!(" | '{executable}' --group-hits"));
@@ -928,6 +929,50 @@ fn claude_and_opencode_hooks_group_numbered_searches_after_head() {
             );
         }
     }
+}
+
+#[test]
+fn claude_and_opencode_hooks_wrap_arguments_the_shell_expands() {
+    let launcher = format!("'{}' ", env!("CARGO_BIN_EXE_tapas"));
+    let eval = |target: &str, cwd: &str, command: &str| {
+        let input = format!(
+            r#"{{"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"{cwd}","tool_input":{{"command":"{command}"}}}}"#
+        );
+        let output = tapas_with_stdin(&["--hook-eval", target], input.as_bytes(), &[]);
+        String::from_utf8(output.stdout).expect("UTF-8 hook output")
+    };
+    for command in [
+        "grep -n x src/*.rs",
+        "grep -rn --include=*.rs x src",
+        "ls ~/web app/[id]/page.ts?",
+        "git diff HEAD~1",
+    ] {
+        for target in ["claude", "opencode"] {
+            let output = eval(target, "/repo", command);
+            // Quoting an argument would stop the shell from expanding it.
+            assert!(
+                output.contains(&format!("{launcher}{command}")),
+                "{target}: {output}"
+            );
+        }
+        // This hook also approves the command, so it must know every argument.
+        assert_eq!(eval("codex", "/repo", command), "", "{command}");
+    }
+    for command in [
+        // A file name could become the command or one of its options.
+        "gi* status",
+        "~/bin/git status",
+        "grep -n x *.rs",
+        "ls ?.rs",
+        "ls [ab].rs",
+        "ls ''*",
+    ] {
+        assert_eq!(eval("claude", "/repo", command), "", "{command}");
+    }
+    assert_eq!(
+        eval("claude", "/repo/.claude/worktrees/f", "git diff HEAD~1"),
+        ""
+    );
 }
 
 #[test]
