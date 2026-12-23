@@ -262,15 +262,18 @@ or `rg -n` feeds `head`, as in `grep -rn foo src | head -50`, Tapas adds
 `| tapas --group-hits` after `head`. `head` still picks the same lines and the
 search can still stop early; only paths that repeat the previous line's path are
 dropped. `--stats` does not count these calls.
-Arguments the shell expands, such as `src/*.rs`, `--include=*.rs` and `~/src`,
-are kept as written and expand as usual. A command is left unwrapped when an
-argument starts with a wildcard, as in `grep -n foo *.rs`, because a file name
-could then act as an option. Codex does not rewrite commands with unquoted
-wildcards or `~`.
+Arguments the shell expands, such as `src/*.rs`, `--include=*.rs`, `~/src` and
+`$DIR/a.rs`, are kept as written and expand as usual. A command is left unwrapped
+when an argument starts with a wildcard, as in `grep -n foo *.rs`, because a file
+name could then act as an option. A variable that starts an argument needs a `/`
+after it, and a command that starts with a variable or has one inside an option is
+left unwrapped. Codex does not rewrite commands with variables, unquoted wildcards
+or `~`.
 Tapas leaves the whole call alone when it contains command substitution,
 `${...}`, heredocs, groups, comments, loops, conditionals, `exec`, `eval` or a
 background `&`. In auto mode, every command in the list must be a read-only form
-or plain `cd`, `echo`, `pwd` or `true`. Codex does not rewrite lists.
+or plain `cd`, `echo`, `pwd`, `true` or `NAME=value`. Of the read-only forms,
+only `diff`, `du`, `grep`, `jq` and `ls` may use variables there. Codex does not rewrite lists.
 
 Claude and OpenCode can recognize supported commands through as many as four
 declared transparent runner layers (for example `npx`, `pnpm exec`, `uv run`,

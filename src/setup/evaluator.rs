@@ -122,6 +122,7 @@ fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Optio
             let command = without_stderr_redirects(&call[span.clone()]);
             claude_auto_read_only(command)
                 || is_inert_builtin(command)
+                || is_assignment(command)
                 || numbered_search_into_head(command).is_some_and(claude_auto_read_only)
         })
     {
@@ -207,6 +208,21 @@ fn without_stderr_redirects(mut command: &[u8]) -> &[u8] {
 fn is_inert_builtin(command: &[u8]) -> bool {
     shell_words(command)
         .is_some_and(|words| matches!(words[0].as_slice(), b"cd" | b"echo" | b"pwd" | b"true"))
+}
+
+// Accepts only `NAME=value`, not `NAME=value command`.
+fn is_assignment(command: &[u8]) -> bool {
+    let Some(equals) = command.iter().position(|byte| *byte == b'=') else {
+        return false;
+    };
+    let (name, value) = (&command[..equals], &command[equals + 1..]);
+    !name.is_empty()
+        && !name[0].is_ascii_digit()
+        && name
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+        && !value.first().is_some_and(u8::is_ascii_whitespace)
+        && shell_words(&[b"echo ", value].concat()).is_some_and(|words| words.len() <= 2)
 }
 
 fn plugin_accepts(command: &[u8], event: &Value) -> bool {
