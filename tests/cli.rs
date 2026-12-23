@@ -868,6 +868,80 @@ fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
 }
 
 #[test]
+fn claude_and_opencode_hooks_group_numbered_searches_after_head() {
+    let executable = env!("CARGO_BIN_EXE_tapas");
+    for target in ["claude", "opencode"] {
+        let hook = |command: &str| {
+            let input = format!(r#"{{"tool_input":{{"command":{command:?}}}}}"#);
+            let output = tapas_with_stdin(&["--hook-eval", target], input.as_bytes(), &[]);
+            String::from_utf8(output.stdout).expect("UTF-8 hook output")
+        };
+        // `@` marks where the grouping stage belongs.
+        for marked in [
+            "grep -rn 'a | b' src | head@",
+            "cd web && grep -rnE \"x|y\" src 2>/dev/null | head -50@ && ls >out",
+            "rg -n x src 2>&1|head -n 5@\nrg -n y | head -n20 2>/dev/null@  ; echo done",
+            "grep -n x a.rs b.rs |\n  head -5@",
+        ] {
+            let stdout = hook(&marked.replace('@', ""));
+            let expected = marked.replace('@', &format!(" | '{executable}' --group-hits"));
+            let expected = if target == "claude" {
+                format!("\"command\":{expected:?}")
+            } else {
+                format!("{expected}\n")
+            };
+            assert!(stdout.contains(&expected), "{target}: {marked}: {stdout:?}");
+        }
+        for command in [
+            // The hits may not carry both a path and a line number.
+            "grep -r x src | head -5",
+            "grep -rhn x src | head -5",
+            "grep -rn -C2 x src | head -5",
+            "grep -rnc x src | head -5",
+            "rg x src | head -5",
+            "rg -n --json x src | head -5",
+            "rg -n -l x src | head -5",
+            // Other pipelines stay as written.
+            "git log | head -5",
+            "cat x | grep -n y | head -5",
+            "grep -rn x src | sort | head -5",
+            "grep -rn x src | head -5 | wc -l",
+            "grep -rn x src | tail -5",
+            "grep -rn x src | head -c 50",
+            "grep -rn x src | head -n -5",
+            // These counts can make `head` fail.
+            "grep -rn x src | head -n 0",
+            "grep -rn x src | head -99999999999999999999",
+            "grep -rn x src | head -5 out",
+            "grep -rn x src | head -5 > out",
+            "grep -rn x src > out | head -5",
+            "grep -rn x src |& head -5",
+            "grep -rn x \\| head -5",
+            "grep -rn 'x | head -5'",
+        ] {
+            assert_eq!(
+                hook(command).matches("--group-hits").count(),
+                0,
+                "{target}: {command}"
+            );
+        }
+    }
+}
+
+#[test]
+fn group_hits_drops_repeated_paths_unless_lossless() {
+    let input = b"src/a.rs:3:x\nsrc/a.rs:9:x\nsrc/b.rs:1:x\ngrep: c: Permission denied\n";
+    let grouped = tapas_with_stdin(&["--group-hits"], input, &[]);
+    assert_eq!(grouped.status.code(), Some(0));
+    assert_eq!(
+        grouped.stdout,
+        b"src/a.rs:3:x\n:9:x\nsrc/b.rs:1:x\ngrep: c: Permission denied\n"
+    );
+    let lossless = tapas_with_stdin(&["--group-hits"], input, &[("TAPAS_LOSSLESS", "1")]);
+    assert_eq!(lossless.stdout, input);
+}
+
+#[test]
 fn claude_hook_applies_worktree_and_auto_mode_rules_to_command_lists() {
     let executable = env!("CARGO_BIN_EXE_tapas");
     let hook = |cwd: &str, mode: &str, command: &str| {
@@ -897,6 +971,8 @@ fn claude_hook_applies_worktree_and_auto_mode_rules_to_command_lists() {
         ("git status; echo x > out", 0),
         ("cd web 2>/dev/null; git status 2>&1", 1),
         ("git status 2>&1; git push 2>&1", 0),
+        ("git status; grep -rn x src | head -5", 2),
+        ("git push; grep -rn x src | head -5", 0),
     ] {
         let output = hook("/repo", "auto", command);
         assert_eq!(output.matches(executable).count(), launchers, "{command}");

@@ -191,6 +191,21 @@ pub(crate) fn dispatch_streams_decision(
     Ok(StreamFilterDecision::Unchanged)
 }
 
+/// Whether every hit of a search has its line number after its path, so that
+/// `group_hits` can shorten part of its output without seeing the command.
+pub(crate) fn has_numbered_hits(argv: &[&[u8]]) -> bool {
+    !crate::invocation_policy::requests_passthrough(argv)
+        && match command_basename(argv[0]) {
+            b"grep" => grep::numbered(argv).is_some(),
+            b"rg" => rg::numbered_matches(argv) && !rg_is_file_mode(argv),
+            _ => false,
+        }
+}
+
+pub(crate) fn group_hits(input: &[u8]) -> Vec<u8> {
+    apply_rg_pattern(input)
+}
+
 /// Below this many matching lines a search is returned unchanged:
 /// it is cheap to read, and agents often want every hit.
 const MIN_SEARCH_LINES: usize = 200;

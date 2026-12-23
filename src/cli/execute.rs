@@ -33,6 +33,16 @@ pub(super) fn run(
             io::copy(stdin, stdout)?;
             Ok(0)
         }
+        Invocation::GroupHits => {
+            if crate::environment::flag_on("TAPAS_LOSSLESS") {
+                io::copy(stdin, stdout)?;
+            } else {
+                let mut hits = Vec::new();
+                stdin.read_to_end(&mut hits)?;
+                stdout.write_all(&crate::filters::listing::group_hits(&hits))?;
+            }
+            Ok(0)
+        }
         Invocation::Process { command, mode } => run_process(command, mode, stdout, stderr),
         Invocation::Rewrite(command) => rewrite(command, stdout),
         Invocation::HookEval { target, self_check } => {

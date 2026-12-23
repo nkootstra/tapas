@@ -15,6 +15,7 @@ pub enum Mode {
     Rewrite,
     Completions,
     HookEval,
+    GroupHits,
     Setup,
     Unsetup,
 }
@@ -145,6 +146,14 @@ pub const COMMANDS: &[Command] = &[
         description: "Evaluate an agent hook",
         show_in_options: false,
         completion: Completion::Values(ValueSet::Targets),
+    },
+    Command {
+        mode: Mode::GroupHits,
+        names: &["--group-hits"],
+        usage: &["grep -rn <pattern> | head | tapas --group-hits"],
+        description: "Drop repeated paths from numbered search hits",
+        show_in_options: false,
+        completion: Completion::None,
     },
     Command {
         mode: Mode::Setup,

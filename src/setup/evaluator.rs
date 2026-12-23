@@ -120,7 +120,9 @@ fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Optio
         && in_auto_mode(event)
         && !commands.iter().all(|span| {
             let command = without_stderr_redirects(&call[span.clone()]);
-            claude_auto_read_only(command) || is_inert_builtin(command)
+            claude_auto_read_only(command)
+                || is_inert_builtin(command)
+                || numbered_search_into_head(command).is_some_and(claude_auto_read_only)
         })
     {
         return Ok(None);
@@ -130,6 +132,15 @@ fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Optio
     let mut copied = 0;
     for span in commands {
         let command = without_stderr_redirects(&call[span.clone()]);
+        if numbered_search_into_head(command).is_some() {
+            let end = span.start + call[span].trim_ascii_end().len();
+            updated.extend_from_slice(&call[copied..end]);
+            updated.extend_from_slice(b" | ");
+            updated.extend_from_slice(&launcher);
+            updated.extend_from_slice(b"--group-hits");
+            copied = end;
+            continue;
+        }
         if target == Target::Claude && runs_git_in_claude_worktree(command, event)
             || !accepts_command(target, command) && !plugin_accepts(command, event)
         {
@@ -144,6 +155,36 @@ fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Optio
     }
     updated.extend_from_slice(&call[copied..]);
     Ok(Some(updated))
+}
+
+// Returns the search in `grep … | head`. Shortening paths after `head` keeps
+// the lines it picks and lets the search stop early. Only plain line counts
+// qualify, because those forms of `head` exit 0, as the added stage does.
+fn numbered_search_into_head(command: &[u8]) -> Option<&[u8]> {
+    let pipe = command.iter().rposition(|byte| *byte == b'|')?;
+    let mut head = command[pipe + 1..]
+        .split(u8::is_ascii_whitespace)
+        .filter(|word| !word.is_empty());
+    if head.next() != Some(b"head") {
+        return None;
+    }
+    let lines = match (head.next(), head.next(), head.next()) {
+        (None, ..) => &b"10"[..],
+        (Some(b"-n"), Some(lines), None) => lines,
+        (Some(option), None, _) => option
+            .strip_prefix(b"-n")
+            .or_else(|| option.strip_prefix(b"-"))?,
+        _ => return None,
+    };
+    // Some versions of `head` fail on a zero or very large count.
+    if !matches!(lines, [b'1'..=b'9', rest @ ..] if rest.len() < 9 && rest.iter().all(u8::is_ascii_digit))
+    {
+        return None;
+    }
+    let search = without_stderr_redirects(&command[..pipe]);
+    let words = shell_words(search)?;
+    let argv: Vec<_> = words.iter().map(Vec::as_slice).collect();
+    crate::filters::listing::has_numbered_hits(&argv).then_some(search)
 }
 
 // Drops trailing `2>&1` and `2>/dev/null` before a command is recognized. Both
