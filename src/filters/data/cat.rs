@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, is_space};
 
 pub(super) fn compact_cat(input: &[u8], argv: &[&[u8]]) -> Option<Vec<u8>> {
     let language = detect_language(argv);
@@ -283,10 +283,7 @@ fn is_ts_method_shorthand(line: &[u8]) -> bool {
     }
     let head = trim_code_line(&line[..open]);
     let mut saw_token = false;
-    for token in head
-        .split(|byte| *byte == b' ')
-        .filter(|token| !token.is_empty())
-    {
+    for token in head.split(is_space).filter(|token| !token.is_empty()) {
         saw_token = true;
         if is_non_method_keyword(token) || !is_ident_like_token(token) {
             return false;

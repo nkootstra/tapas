@@ -88,7 +88,7 @@ fn reporter<'a>(argv: &'a [&'a [u8]]) -> Option<&'a [u8]> {
 
 fn playwright_running_line(line: &[u8]) -> bool {
     let mut words = line
-        .split(|byte| byte.is_ascii_whitespace())
+        .split(u8::is_ascii_whitespace)
         .filter(|word| !word.is_empty());
     words.next() == Some(b"Running".as_slice())
         && words
@@ -109,7 +109,7 @@ fn playwright_running_line(line: &[u8]) -> bool {
 
 fn playwright_summary(line: &[u8]) -> bool {
     let mut words = line
-        .split(|byte| byte.is_ascii_whitespace())
+        .split(u8::is_ascii_whitespace)
         .filter(|word| !word.is_empty());
     let count = words
         .next()

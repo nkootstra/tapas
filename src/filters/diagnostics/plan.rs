@@ -1,5 +1,5 @@
 use super::super::{append_line, find_subslice, strip_ansi_csi as strip_ansi};
-use crate::filters::is_newline;
+use crate::filters::{is_newline, starts_with_any};
 
 pub(super) fn matches_plan(input: &[u8]) -> bool {
     [
@@ -71,19 +71,18 @@ fn keep_plan_line(line: &[u8], in_actions: bool) -> bool {
         || line.starts_with(b"# ")
             && (find_subslice(line, b" will be ").is_some()
                 || find_subslice(line, b" must be ").is_some())
-        || [
-            b"+ resource ".as_slice(),
-            b"- resource ",
-            b"~ resource ",
-            b"-/+ resource ",
-        ]
-        .iter()
-        .any(|prefix| line.starts_with(prefix))
+        || starts_with_any(
+            line,
+            &[
+                b"+ resource ".as_slice(),
+                b"- resource ",
+                b"~ resource ",
+                b"-/+ resource ",
+            ],
+        )
         || in_actions
             && (find_subslice(line, b"# forces replacement").is_some()
-                || [b"-/+ ".as_slice(), b"~ ", b"+ ", b"- "]
-                    .iter()
-                    .any(|prefix| line.starts_with(prefix))
+                || starts_with_any(line, &[b"-/+ ".as_slice(), b"~ ", b"+ ", b"- "])
                 || is_plan_block_delimiter(line))
 }
 

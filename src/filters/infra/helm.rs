@@ -1,5 +1,5 @@
 use super::append_line;
-use crate::filters::is_newline;
+use crate::filters::{is_newline, starts_with_any};
 
 pub(super) fn compact(argv: &[&[u8]], stdout: &[u8]) -> Option<Vec<u8>> {
     match argv.get(1).copied()? {
@@ -83,9 +83,10 @@ fn compact_status(input: &[u8]) -> Vec<u8> {
             notes = true;
         }
         if notes
-            || [b"NAME:".as_slice(), b"NAMESPACE:", b"STATUS:", b"REVISION:"]
-                .iter()
-                .any(|prefix| line.starts_with(prefix))
+            || starts_with_any(
+                line,
+                &[b"NAME:".as_slice(), b"NAMESPACE:", b"STATUS:", b"REVISION:"],
+            )
         {
             append_line(&mut output, line);
         }
@@ -94,7 +95,7 @@ fn compact_status(input: &[u8]) -> Vec<u8> {
 }
 
 fn fields(line: &[u8]) -> Vec<&[u8]> {
-    line.split(|byte| byte.is_ascii_whitespace())
+    line.split(u8::is_ascii_whitespace)
         .filter(|field| !field.is_empty())
         .collect()
 }

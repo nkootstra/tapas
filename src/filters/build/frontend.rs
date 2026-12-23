@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_blank, is_newline, starts_with_any};
 
 #[derive(Debug)]
 struct AssetEntry {
@@ -96,25 +96,25 @@ fn should_drop_build_output(line: &[u8]) -> bool {
     if line.ends_with(b" packages in scope") || is_script_header(line) {
         return true;
     }
-    [
-        b"cache hit, replaying logs ".as_slice(),
-        b"cache miss, executing ",
-        b"(node:",
-        b"(Use ",
-        b"transforming...",
-        b"rendering chunks (",
-        b"computing gzip size (",
-        b"Creating an optimized production build",
-        b"info  - Linting",
-        b"\xe2\x84\xb9 vite v",
-        b"\xe2\x84\xb9 rendering chunks",
-        b"\xe2\x84\xb9 computing gzip size",
-        b"Tasks:",
-        b"Duration:",
-    ]
-    .iter()
-    .any(|prefix| line.starts_with(prefix))
-        || find_subslice(line, b"DeprecationWarning").is_some()
+    starts_with_any(
+        line,
+        &[
+            b"cache hit, replaying logs ".as_slice(),
+            b"cache miss, executing ",
+            b"(node:",
+            b"(Use ",
+            b"transforming...",
+            b"rendering chunks (",
+            b"computing gzip size (",
+            b"Creating an optimized production build",
+            b"info  - Linting",
+            b"\xe2\x84\xb9 vite v",
+            b"\xe2\x84\xb9 rendering chunks",
+            b"\xe2\x84\xb9 computing gzip size",
+            b"Tasks:",
+            b"Duration:",
+        ],
+    ) || find_subslice(line, b"DeprecationWarning").is_some()
 }
 
 fn is_script_header(line: &[u8]) -> bool {
@@ -143,9 +143,7 @@ fn asset_size_bytes(line: &[u8]) -> Option<usize> {
 fn vite_asset_size_bytes(line: &[u8]) -> Option<usize> {
     let marker = find_subslice(line, b"\xe2\x94\x82 gzip:")?;
     let before = strip_build_prefix(trim_ascii(&line[..marker]));
-    let mut tokens = before
-        .split(|byte| matches!(byte, b' ' | b'\t'))
-        .filter(|token| !token.is_empty());
+    let mut tokens = before.split(is_blank).filter(|token| !token.is_empty());
     let mut previous = None;
     let mut current = None;
     for token in &mut tokens {
@@ -156,9 +154,7 @@ fn vite_asset_size_bytes(line: &[u8]) -> Option<usize> {
 }
 
 fn webpack_asset_size_bytes(line: &[u8]) -> Option<usize> {
-    let mut tokens = line
-        .split(|byte| matches!(byte, b' ' | b'\t'))
-        .filter(|token| !token.is_empty());
+    let mut tokens = line.split(is_blank).filter(|token| !token.is_empty());
     if tokens.next()? != b"asset" {
         return None;
     }
@@ -303,21 +299,21 @@ pub(super) fn classify_build_line(line: &[u8]) -> BuildLine {
     if let Some(completed) = ninja_completed(line) {
         return BuildLine::NinjaProgress(completed);
     }
-    if [
-        b"gcc ".as_slice(),
-        b"g++ ",
-        b"cc ",
-        b"clang ",
-        b"clang++ ",
-        b"CC ",
-        b"CXX ",
-        b"LD ",
-        b"LINK ",
-        b"AR ",
-    ]
-    .iter()
-    .any(|prefix| line.starts_with(prefix))
-    {
+    if starts_with_any(
+        line,
+        &[
+            b"gcc ".as_slice(),
+            b"g++ ",
+            b"cc ",
+            b"clang ",
+            b"clang++ ",
+            b"CC ",
+            b"CXX ",
+            b"LD ",
+            b"LINK ",
+            b"AR ",
+        ],
+    ) {
         return BuildLine::MakeProgress;
     }
     if contains_any(line, &[b"error:".as_slice(), b"error[", b"ERROR", b"FAIL"])

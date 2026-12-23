@@ -75,7 +75,7 @@ pub(super) fn compact_remote(argv: &[&[u8]], input: &[u8]) -> Option<Vec<u8>> {
             continue;
         }
         let fields = line
-            .split(|byte| byte.is_ascii_whitespace())
+            .split(u8::is_ascii_whitespace)
             .filter(|field| !field.is_empty())
             .collect::<Vec<_>>();
         if fields.len() < 3 {
@@ -127,7 +127,7 @@ pub(super) fn compact_worktree(input: &[u8]) -> Vec<u8> {
         }
         let mut sha = None;
         let mut cursor = 0;
-        for token in line.split(|byte| byte.is_ascii_whitespace()) {
+        for token in line.split(u8::is_ascii_whitespace) {
             let start = line[cursor..]
                 .iter()
                 .position(|byte| !byte.is_ascii_whitespace())

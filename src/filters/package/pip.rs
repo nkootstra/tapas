@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_blank, is_newline, is_space};
 
 pub(super) fn uv_list_options(args: &[&[u8]]) -> bool {
     let mut args = args.iter().copied();
@@ -24,7 +24,7 @@ pub(super) fn uv_list_options(args: &[&[u8]]) -> bool {
 // itself be named "package", and editable paths can contain repeated spaces.
 pub(super) fn compact_list(stdout: &[u8], allow_outdated: bool) -> Option<Vec<u8>> {
     fn fields(line: &[u8]) -> impl Iterator<Item = &[u8]> {
-        line.split(|b| *b == b' ').filter(|s| !s.is_empty())
+        line.split(is_space).filter(|s| !s.is_empty())
     }
 
     let mut lines = stdout.strip_suffix(b"\n")?.split(is_newline);
@@ -114,7 +114,7 @@ fn starts_with_ignore_ascii_case(input: &[u8], prefix: &[u8]) -> bool {
 
 fn write_collapsed(line: &[u8], output: &mut Vec<u8>) {
     let mut first = true;
-    for token in line.split(|byte| matches!(byte, b' ' | b'\t')) {
+    for token in line.split(is_blank) {
         if token.is_empty() {
             continue;
         }

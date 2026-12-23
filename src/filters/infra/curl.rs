@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, is_space, starts_with_any};
 
 pub(super) fn compact_curl_trace(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
@@ -85,45 +85,47 @@ fn is_curl_request_line(line: &[u8]) -> bool {
 }
 
 fn keep_curl_meta(line: &[u8]) -> bool {
-    [
-        b"* Connected to".as_slice(),
-        b"* Trying",
-        b"* Closing",
-        b"* Host:",
-        b"* Request completely sent",
-        b"* HTTP/",
-        b"* Mark bundle",
-        b"* schannel:",
-        b"* Rebuilt URL to:",
-        b"* Re-using existing connection",
-    ]
-    .iter()
-    .any(|prefix| line.starts_with(prefix))
+    starts_with_any(
+        line,
+        &[
+            b"* Connected to".as_slice(),
+            b"* Trying",
+            b"* Closing",
+            b"* Host:",
+            b"* Request completely sent",
+            b"* HTTP/",
+            b"* Mark bundle",
+            b"* schannel:",
+            b"* Rebuilt URL to:",
+            b"* Re-using existing connection",
+        ],
+    )
 }
 
 fn drop_curl_meta(line: &[u8]) -> bool {
-    [
-        b"* TLSv".as_slice(),
-        b"* SSL connection",
-        b"* ALPN",
-        b"* Server certificate:",
-        b"*   subject:",
-        b"*   issuer:",
-        b"*   SSL certificate verify",
-        b"*   start date:",
-        b"*   expire date:",
-        b"*   common name:",
-        b"*   subjectAltName:",
-        b"*   using ",
-        b"* Server auth using",
-        b"* Using HTTP",
-        b"* schannel: encrypted data",
-        b"* schannel: decrypted data",
-        b"*  CAfile:",
-        b"*  CApath:",
-    ]
-    .iter()
-    .any(|prefix| line.starts_with(prefix))
+    starts_with_any(
+        line,
+        &[
+            b"* TLSv".as_slice(),
+            b"* SSL connection",
+            b"* ALPN",
+            b"* Server certificate:",
+            b"*   subject:",
+            b"*   issuer:",
+            b"*   SSL certificate verify",
+            b"*   start date:",
+            b"*   expire date:",
+            b"*   common name:",
+            b"*   subjectAltName:",
+            b"*   using ",
+            b"* Server auth using",
+            b"* Using HTTP",
+            b"* schannel: encrypted data",
+            b"* schannel: decrypted data",
+            b"*  CAfile:",
+            b"*  CApath:",
+        ],
+    )
 }
 
 pub(super) fn compact_curl(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
@@ -141,10 +143,7 @@ pub(super) fn compact_curl(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     for raw in stderr.split(is_newline) {
         let line = raw.trim_ascii();
         if let Some(request) = line.strip_prefix(b"> ") {
-            let fields = request
-                .trim_ascii()
-                .split(|byte| *byte == b' ')
-                .collect::<Vec<_>>();
+            let fields = request.trim_ascii().split(is_space).collect::<Vec<_>>();
             if fields.len() >= 3
                 && fields[0].iter().all(u8::is_ascii_uppercase)
                 && fields[2].starts_with(b"HTTP/")

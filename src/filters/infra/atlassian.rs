@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, starts_with_any};
 
 pub(super) fn compact_acli(
     arg1: &[u8],
@@ -71,37 +71,36 @@ fn compact_acli_view(stdout: &[u8]) -> Vec<u8> {
 }
 
 fn is_acli_metadata(line: &[u8]) -> bool {
-    [
-        b"Key:".as_slice(),
-        b"Work item:",
-        b"Issue:",
-        b"Type:",
-        b"Summary:",
-        b"Status:",
-        b"Assignee:",
-        b"Priority:",
-        b"Reporter:",
-        b"Created:",
-        b"Updated:",
-        b"URL:",
-        b"Web URL:",
-        b"ID:",
-        b"Title:",
-        b"Space:",
-        b"Author:",
-        b"Created by:",
-        b"Last updated:",
-        b"Version:",
-        b"Labels:",
-    ]
-    .iter()
-    .any(|prefix| line.starts_with(prefix))
+    starts_with_any(
+        line,
+        &[
+            b"Key:".as_slice(),
+            b"Work item:",
+            b"Issue:",
+            b"Type:",
+            b"Summary:",
+            b"Status:",
+            b"Assignee:",
+            b"Priority:",
+            b"Reporter:",
+            b"Created:",
+            b"Updated:",
+            b"URL:",
+            b"Web URL:",
+            b"ID:",
+            b"Title:",
+            b"Space:",
+            b"Author:",
+            b"Created by:",
+            b"Last updated:",
+            b"Version:",
+            b"Labels:",
+        ],
+    )
 }
 
 fn is_body_label(line: &[u8]) -> bool {
-    [b"Description:".as_slice(), b"Body:", b"Comments:"]
-        .iter()
-        .any(|prefix| line.starts_with(prefix))
+    starts_with_any(line, &[b"Description:".as_slice(), b"Body:", b"Comments:"])
 }
 
 fn is_body_boundary(line: &[u8]) -> bool {

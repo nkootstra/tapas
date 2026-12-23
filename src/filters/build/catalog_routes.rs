@@ -131,7 +131,7 @@ fn has_before_terminator(argv: &[&[u8]], options: &[&[u8]]) -> bool {
 fn esbuild_size_line(line: &[u8]) -> bool {
     let line = line.trim_ascii();
     let mut tokens = line
-        .split(|byte| byte.is_ascii_whitespace())
+        .split(u8::is_ascii_whitespace)
         .filter(|token| !token.is_empty());
     tokens.next().is_some()
         && tokens
@@ -142,7 +142,7 @@ fn esbuild_size_line(line: &[u8]) -> bool {
 fn append_collapsed(output: &mut Vec<u8>, line: &[u8]) {
     let mut first = true;
     for token in line
-        .split(|byte| byte.is_ascii_whitespace())
+        .split(u8::is_ascii_whitespace)
         .filter(|token| !token.is_empty())
     {
         if !first {

@@ -1,6 +1,6 @@
 use super::{RecognizedStream, split_location};
-use crate::filters::is_newline;
 use crate::filters::{append_line, strip_ansi_csi};
+use crate::filters::{is_newline, starts_with_any};
 
 pub(super) fn classify_golangci_lint(input: &[u8]) -> Option<RecognizedStream> {
     if input.is_empty() {
@@ -63,20 +63,22 @@ fn is_diagnostic(line: &[u8]) -> bool {
 }
 
 fn is_warning_or_error(line: &[u8]) -> bool {
-    [
-        b"level=warning".as_slice(),
-        b"level=error",
-        b"WARN ",
-        b"ERRO ",
-    ]
-    .iter()
-    .any(|prefix| line.starts_with(prefix))
+    starts_with_any(
+        line,
+        &[
+            b"level=warning".as_slice(),
+            b"level=error",
+            b"WARN ",
+            b"ERRO ",
+        ],
+    )
 }
 
 fn is_info(line: &[u8]) -> bool {
-    [b"level=info".as_slice(), b"level=debug", b"INFO ", b"DEBU "]
-        .iter()
-        .any(|prefix| line.starts_with(prefix))
+    starts_with_any(
+        line,
+        &[b"level=info".as_slice(), b"level=debug", b"INFO ", b"DEBU "],
+    )
 }
 
 fn is_summary(line: &[u8]) -> bool {

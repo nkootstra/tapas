@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, is_pipe};
 
 pub(super) fn aws_requests_table(argv: &[&[u8]]) -> bool {
     let mut table_outputs = 0usize;
@@ -99,7 +99,7 @@ fn aws_fields(line: &[u8]) -> Option<Vec<&[u8]>> {
         return None;
     }
     let fields = line[1..line.len() - 1]
-        .split(|byte| *byte == b'|')
+        .split(is_pipe)
         .map(|field| field.trim_ascii())
         .collect::<Vec<_>>();
     (!fields.is_empty() && fields.iter().any(|field| !field.is_empty())).then_some(fields)
@@ -218,7 +218,7 @@ fn is_psql_footer(line: &[u8]) -> bool {
 }
 
 fn pipe_fields(line: &[u8]) -> Vec<&[u8]> {
-    line.split(|byte| *byte == b'|')
+    line.split(is_pipe)
         .map(|field| field.trim_ascii())
         .collect()
 }
@@ -268,7 +268,7 @@ pub(super) fn compact_pup_table(input: &[u8]) -> Vec<u8> {
             line.len()
         };
         let mut fields = line[start..end]
-            .split(|byte| *byte == b'|')
+            .split(is_pipe)
             .map(|field| field.trim_ascii())
             .collect::<Vec<_>>();
         while fields.last().is_some_and(|field| field.is_empty()) {

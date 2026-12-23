@@ -1,4 +1,5 @@
 //! Opt-in companion. The normal CLI never opens this store.
+use crate::filters::is_newline;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::unix::ffi::OsStrExt;
@@ -371,7 +372,7 @@ fn search(stdout: &[u8], stderr: &[u8], term: &[u8], out: &mut dyn Write) -> io:
     let mut found = false;
     for (label, stream) in [("stdout", stdout), ("stderr", stderr)] {
         let mut count = 0;
-        for (index, line) in stream.split(|&b| b == b'\n').enumerate() {
+        for (index, line) in stream.split(is_newline).enumerate() {
             let Some(pos) = crate::filters::find_subslice(line, term) else {
                 continue;
             };

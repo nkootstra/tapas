@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, starts_with_any};
 
 pub(super) fn matches_go_test(input: &[u8]) -> bool {
     find_subslice(input, b"=== RUN").is_some()
@@ -158,15 +158,16 @@ fn is_package_result(line: &[u8]) -> bool {
 /// Stack frames from the Go runtime and the testing package. They appear in
 /// every panic and never point at the code under test.
 fn is_go_internal_frame(line: &[u8]) -> bool {
-    [
-        b"testing.".as_slice(),
-        b"runtime.",
-        b"panic(",
-        b"created by testing.",
-        b"created by runtime.",
-    ]
-    .iter()
-    .any(|prefix| line.starts_with(prefix))
+    starts_with_any(
+        line,
+        &[
+            b"testing.".as_slice(),
+            b"runtime.",
+            b"panic(",
+            b"created by testing.",
+            b"created by runtime.",
+        ],
+    )
 }
 
 /// A compiler or vet diagnostic such as `./cart_test.go:14:2: undefined: x`.
