@@ -2,6 +2,18 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.28.0](https://github.com/nkootstra/tapas/compare/v0.27.0...v0.28.0) - 2026-12-23
+
+### Minor changes
+
+- wrap commands that end in a stderr redirect in Claude and OpenCode hooks ([#353](https://github.com/nkootstra/tapas/pull/353))
+- wrap supported commands inside shell lists in Claude and OpenCode hooks ([#352](https://github.com/nkootstra/tapas/pull/352))
+- trim count padding in grouped Git stat rows ([#350](https://github.com/nkootstra/tapas/pull/350))
+
+### Patch changes
+
+- limit ambiguous Git stat output to the affected commit ([#351](https://github.com/nkootstra/tapas/pull/351))
+
 ## [0.27.0](https://github.com/nkootstra/tapas/compare/v0.26.3...v0.27.0) - 2026-12-21
 
 ### Minor changes
