@@ -135,7 +135,7 @@ pub(super) fn eligible(command: &[u8]) -> bool {
 }
 
 pub(super) fn codex_read_only(command: &[u8]) -> bool {
-    let Some(words) = shell_words(command) else {
+    let Some(words) = literal_words(command) else {
         return false;
     };
     codex_words_read_only(&words)
@@ -147,7 +147,7 @@ pub(super) struct CodexCommand {
 }
 
 pub(super) fn codex_command(command: &[u8], cwd: &[u8]) -> Option<CodexCommand> {
-    let mut words = shell_words(command)?;
+    let mut words = literal_words(command)?;
     if !codex_words_read_only(&words) {
         return None;
     }
@@ -412,7 +412,19 @@ fn git_read_only(arguments: &[Vec<u8>]) -> bool {
     })
 }
 
-pub(crate) fn shell_words(command: &[u8]) -> Option<Vec<Vec<u8>>> {
+/// Splits a command whose arguments are all known before the shell runs it.
+fn literal_words(command: &[u8]) -> Option<Vec<Vec<u8>>> {
+    split_words(command, false)
+}
+
+/// Splits a command, keeping arguments such as `src/*.rs` and `~/src` as
+/// written. The shell expands those the same way behind the launcher. A
+/// wildcard may not start an argument, so a file name cannot add an option.
+pub(super) fn shell_words(command: &[u8]) -> Option<Vec<Vec<u8>>> {
+    split_words(command, true)
+}
+
+fn split_words(command: &[u8], expansions: bool) -> Option<Vec<Vec<u8>>> {
     #[derive(Clone, Copy, Eq, PartialEq)]
     enum Quote {
         Unquoted,
@@ -465,7 +477,10 @@ pub(crate) fn shell_words(command: &[u8]) -> Option<Vec<Vec<u8>>> {
                         words.push(std::mem::take(&mut word));
                         started = false;
                     }
-                } else if b";|&<>`(){}*?[]~#".contains(&byte) || byte == b'$' {
+                } else if b";|&<>`(){}$#".contains(&byte)
+                    || b"*?[]~".contains(&byte)
+                        && !(expansions && !words.is_empty() && (!word.is_empty() || byte == b'~'))
+                {
                     return None;
                 } else if byte == b'\'' {
                     started = true;
