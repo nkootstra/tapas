@@ -883,6 +883,7 @@ fn claude_and_opencode_hooks_group_numbered_searches_after_head() {
             "rg -n x src 2>&1|head -n 5@\nrg -n y | head -n20 2>/dev/null@  ; echo done",
             "grep -n x a.rs b.rs |\n  head -5@",
             "grep -rn -A 3 x src | head -5@",
+            "grep -n -A3 x a.rs b.rs | head -5@",
         ] {
             let stdout = hook(&marked.replace('@', ""));
             let expected = marked.replace('@', &format!(" | '{executable}' --group-hits"));

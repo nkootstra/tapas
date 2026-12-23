@@ -1801,6 +1801,28 @@ fn single_file_grep_preserves_match_text_and_only_shortens_explicit_paths() {
 }
 
 #[test]
+fn numbered_grep_keeps_indentation_after_errors_and_with_invalid_utf8() {
+    let hits = "m.py:1:def foo():\nm.py-2-    if x:\nm.py-3-        return    0\n".repeat(100);
+    for (ending, exit_code) in [
+        (
+            "echo 'grep: nope: No such file or directory' >&2; exit 2",
+            2,
+        ),
+        ("printf 'm.py:9:foo  caf\\351\\n'", 0),
+    ] {
+        let script = format!("#!/bin/sh\nprintf '{hits}'\n{ending}\n");
+        let grep = FakeCommand::new("grep", script.as_bytes());
+        let command = grep.path().to_str().unwrap();
+        let exact = std::process::Command::new(command).output().unwrap();
+        for flags in ["-nA2", "-rnA2", "-n"] {
+            let output = tapas(&[command, flags, "foo", "m.py", "nope"], b"", &[]);
+            assert_eq!(output.status.code(), Some(exit_code));
+            assert!(output.stdout == exact.stdout, "{flags} exit {exit_code}");
+        }
+    }
+}
+
+#[test]
 fn grep_keeps_file_order_and_all_hits_when_grouping_saves_no_bytes() {
     // Keep both cases above the generic filter threshold. At ten hits per
     // file grouping only reorders. At eleven the omission notices add bytes.
