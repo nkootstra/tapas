@@ -103,7 +103,7 @@ fn compact_concise(lines: &[Cow<'_, [u8]>]) -> Option<RecognizedStream> {
 fn parse_concise_diagnostic(line: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
     let (path, location, body) = split_location(line, true)?;
     let body = body.trim_ascii_start();
-    let code = body.split(|byte| byte.is_ascii_whitespace()).next()?;
+    let code = body.split(u8::is_ascii_whitespace).next()?;
     if !is_rule_code(code) {
         return None;
     }
@@ -112,7 +112,7 @@ fn parse_concise_diagnostic(line: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
 
 fn is_rule_header(line: &[u8]) -> bool {
     let code = line
-        .split(|byte| byte.is_ascii_whitespace())
+        .split(u8::is_ascii_whitespace)
         .next()
         .unwrap_or_default();
     is_rule_code(code) && line.get(code.len()).is_some_and(u8::is_ascii_whitespace)

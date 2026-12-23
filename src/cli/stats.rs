@@ -1,3 +1,4 @@
+use crate::filters::is_newline;
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -319,7 +320,7 @@ fn load(files: &[PathBuf], options: Options) -> Report {
         let Ok(contents) = std::fs::read(file) else {
             continue;
         };
-        for line in contents.split(|byte| *byte == b'\n') {
+        for line in contents.split(is_newline) {
             if !line.iter().all(u8::is_ascii_whitespace) {
                 report.add_line(line);
             }

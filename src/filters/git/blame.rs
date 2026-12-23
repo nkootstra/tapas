@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_blank, is_newline, is_space};
 
 pub(super) fn matches_blame(input: &[u8]) -> bool {
     if input.len() < 60 {
@@ -78,7 +78,7 @@ pub(super) fn apply_blame(input: &[u8]) -> Vec<u8> {
             let author_out = if author.len() <= 20 {
                 author
             } else {
-                author.split(|byte| *byte == b' ').next().unwrap_or(author)
+                author.split(is_space).next().unwrap_or(author)
             };
             let emit_author = first || author_out != last_author;
             let emit_date = emit_author || date != last_date;
@@ -118,7 +118,7 @@ fn parse_blame_sha(line: &[u8]) -> Option<(&[u8], &[u8])> {
 fn parse_blame_metadata(content: &[u8]) -> (&[u8], &[u8]) {
     let trimmed = content.trim_ascii();
     let tokens: Vec<&[u8]> = trimmed
-        .split(|byte| matches!(byte, b' ' | b'\t'))
+        .split(is_blank)
         .filter(|token| !token.is_empty())
         .collect();
     if tokens.len() < 4 {

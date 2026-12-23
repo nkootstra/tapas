@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, starts_with_any};
 
 #[derive(Clone, Copy)]
 enum JsTestMode {
@@ -176,18 +176,19 @@ fn starts_with_unicode_failure(line: &[u8]) -> bool {
 
 fn is_node_trailer(line: &[u8]) -> bool {
     line.starts_with(b"1..")
-        || [
-            b"# tests ".as_slice(),
-            b"# suites ",
-            b"# pass ",
-            b"# fail ",
-            b"# cancelled ",
-            b"# skipped ",
-            b"# todo ",
-            b"# duration_ms ",
-        ]
-        .iter()
-        .any(|prefix| line.starts_with(prefix))
+        || starts_with_any(
+            line,
+            &[
+                b"# tests ".as_slice(),
+                b"# suites ",
+                b"# pass ",
+                b"# fail ",
+                b"# cancelled ",
+                b"# skipped ",
+                b"# todo ",
+                b"# duration_ms ",
+            ],
+        )
 }
 use super::{append_line, find_subslice, strip_ansi};
 

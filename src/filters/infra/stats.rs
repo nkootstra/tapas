@@ -63,7 +63,7 @@ pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
     let mut output = Vec::new();
     for line in lines.filter(|line| !line.is_empty()) {
         let mut fields = line
-            .split(|byte| byte.is_ascii_whitespace())
+            .split(u8::is_ascii_whitespace)
             .filter(|field| !field.is_empty());
         if offset == 1 {
             fields.next()?;

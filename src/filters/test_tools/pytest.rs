@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, is_space};
 
 pub(super) fn matches_pytest(input: &[u8]) -> bool {
     if find_subslice(input, b"test session starts").is_some()
@@ -299,7 +299,7 @@ fn quiet_has_details(input: &[u8]) -> bool {
         }
         dots += marks.len();
     }
-    let count = summary.split(|b| *b == b' ').next().unwrap_or_default();
+    let count = summary.split(is_space).next().unwrap_or_default();
     dots != 0 && std::str::from_utf8(count).ok().and_then(|n| n.parse().ok()) != Some(dots)
 }
 

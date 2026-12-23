@@ -16,10 +16,22 @@ pub(crate) use util::{
     strip_ansi_csi, timestamp_end, trim_ascii_end_space,
 };
 
-// A single predicate lets the filters share slice::Split code instead of
+// Named predicates let the filters share slice::Split code instead of
 // generating a different iterator type for each identical closure.
-fn is_newline(byte: &u8) -> bool {
+pub(crate) fn is_newline(byte: &u8) -> bool {
     *byte == b'\n'
+}
+
+fn is_space(byte: &u8) -> bool {
+    *byte == b' '
+}
+
+fn is_blank(byte: &u8) -> bool {
+    matches!(byte, b' ' | b'\t')
+}
+
+fn is_pipe(byte: &u8) -> bool {
+    *byte == b'|'
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

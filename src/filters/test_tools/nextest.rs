@@ -1,5 +1,5 @@
 use super::append_line;
-use crate::filters::is_newline;
+use crate::filters::{is_newline, is_space};
 
 pub(super) fn route(argv: &[&[u8]]) -> bool {
     matches!(
@@ -62,7 +62,7 @@ fn is_unsuccessful_retry(status: &[u8]) -> bool {
     let Some(status) = status.strip_prefix(b"TRY ") else {
         return false;
     };
-    let Some(outcome) = status.split(|byte| *byte == b' ').nth(1) else {
+    let Some(outcome) = status.split(is_space).nth(1) else {
         return false;
     };
 

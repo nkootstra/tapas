@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, starts_with_any};
 
 pub(super) fn is_patch_header(line: &[u8]) -> bool {
     line.starts_with(b"diff --git ")
@@ -127,17 +127,18 @@ fn compact_hunk_header(line: &[u8]) -> Option<(Vec<u8>, (usize, usize))> {
 }
 
 fn is_diff_metadata(line: &[u8]) -> bool {
-    [
-        b"index ".as_slice(),
-        b"similarity index ",
-        b"dissimilarity index ",
-        b"--- a/",
-        b"--- /dev/null",
-        b"+++ b/",
-        b"+++ /dev/null",
-    ]
-    .iter()
-    .any(|prefix| line.starts_with(prefix))
+    starts_with_any(
+        line,
+        &[
+            b"index ".as_slice(),
+            b"similarity index ",
+            b"dissimilarity index ",
+            b"--- a/",
+            b"--- /dev/null",
+            b"+++ b/",
+            b"+++ /dev/null",
+        ],
+    )
 }
 
 pub(super) fn first_nonempty_line(input: &[u8]) -> Option<&[u8]> {

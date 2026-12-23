@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_blank, is_newline};
 
 pub(super) fn collapse_table(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
@@ -7,10 +7,7 @@ pub(super) fn collapse_table(input: &[u8]) -> Vec<u8> {
             continue;
         }
         let mut first = true;
-        for field in line
-            .split(|byte| matches!(byte, b' ' | b'\t'))
-            .filter(|field| !field.is_empty())
-        {
+        for field in line.split(is_blank).filter(|field| !field.is_empty()) {
             if !first {
                 output.push(b' ');
             }

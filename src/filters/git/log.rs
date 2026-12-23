@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, is_space, starts_with_any};
 
 pub(super) fn matches_log(input: &[u8]) -> bool {
     first_nonempty_line(input).is_some_and(is_commit_line)
@@ -233,20 +233,21 @@ fn flush_compact_commit(output: &mut Vec<u8>, commit: &CompactCommit) {
 }
 
 fn is_important_log_body_line(line: &[u8]) -> bool {
-    [
-        b"Refs:".as_slice(),
-        b"Ref:",
-        b"Fixes:",
-        b"Closes:",
-        b"Resolves:",
-        b"Related:",
-        b"Issue:",
-        b"BREAKING CHANGE",
-        b"Co-authored-by:",
-        b"Signed-off-by:",
-    ]
-    .iter()
-    .any(|prefix| line.starts_with(prefix))
+    starts_with_any(
+        line,
+        &[
+            b"Refs:".as_slice(),
+            b"Ref:",
+            b"Fixes:",
+            b"Closes:",
+            b"Resolves:",
+            b"Related:",
+            b"Issue:",
+            b"BREAKING CHANGE",
+            b"Co-authored-by:",
+            b"Signed-off-by:",
+        ],
+    )
 }
 
 struct StatLine<'a> {
@@ -338,7 +339,7 @@ fn parse_stat_commit(record: &[u8]) -> Option<StatCommit<'_>> {
 
 fn is_stat_change(changes: &[u8]) -> bool {
     if let Some(sizes) = changes.strip_prefix(b"Bin ") {
-        let mut fields = sizes.split(|b| *b == b' ');
+        let mut fields = sizes.split(is_space);
         let decimal = |n: &[u8]| !n.is_empty() && n.iter().all(u8::is_ascii_digit);
         return fields.next().is_some_and(decimal)
             && fields.next() == Some(b"->")
@@ -354,7 +355,7 @@ fn is_stat_change(changes: &[u8]) -> bool {
 
 // Only group complete standalone reports with a matching row count.
 pub(super) fn compact_diff_stat(input: &[u8]) -> Option<Vec<u8>> {
-    let mut rows = input.strip_suffix(b"\n")?.split(|b| *b == b'\n');
+    let mut rows = input.strip_suffix(b"\n")?.split(is_newline);
     let summary = rows.next_back()?.strip_prefix(b" ")?;
     let (count, rest) = summary.split_at(summary.iter().position(|b| *b == b' ')?);
     if !rest.starts_with(b" files changed") {

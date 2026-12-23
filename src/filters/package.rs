@@ -7,6 +7,15 @@ use super::{
     starts_with_any, strip_ansi, trim_ascii_end_space as trim_end,
 };
 
+const UV_SUMMARY_PREFIXES: &[&[u8]] = &[
+    b"Resolved ",
+    b"Prepared ",
+    b"Installed ",
+    b"Uninstalled ",
+    b"Audited ",
+    b"error:",
+    b"warning:",
+];
 const TREE_PREFIXES: &[&[u8]] = &[
     b"\xe2\x94\x9c\xe2\x94\x80\xe2\x94\x80 ",
     b"\xe2\x94\x94\xe2\x94\x80\xe2\x94\x80 ",
@@ -218,20 +227,10 @@ fn matches_uv_output(stdout: &[u8], stderr: &[u8]) -> bool {
     [stdout, stderr].into_iter().any(|input| {
         input.split(is_newline).any(|line| {
             let line = trim_end(line);
-            [
-                b"Resolved ".as_slice(),
-                b"Prepared ",
-                b"Installed ",
-                b"Uninstalled ",
-                b"Audited ",
-                b"error:",
-                b"warning:",
-            ]
-            .iter()
-            .any(|prefix| line.starts_with(prefix))
+            starts_with_any(line, UV_SUMMARY_PREFIXES)
                 || matches!(line.trim_ascii_start().first(), Some(b'+' | b'-'))
                     && find_subslice(line, b"==").is_some()
-                || TREE_PREFIXES.iter().any(|prefix| line.starts_with(prefix))
+                || starts_with_any(line, TREE_PREFIXES)
         })
     })
 }
@@ -244,19 +243,9 @@ fn compact_uv(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
             if line.is_empty() {
                 continue;
             }
-            if [
-                b"Resolved ".as_slice(),
-                b"Prepared ",
-                b"Installed ",
-                b"Uninstalled ",
-                b"Audited ",
-                b"error:",
-                b"warning:",
-            ]
-            .iter()
-            .any(|prefix| line.starts_with(prefix))
+            if starts_with_any(line, UV_SUMMARY_PREFIXES)
                 || matches!(line.trim_ascii_start().first(), Some(b'+' | b'-'))
-                || TREE_PREFIXES.iter().any(|prefix| line.starts_with(prefix))
+                || starts_with_any(line, TREE_PREFIXES)
             {
                 append_line(&mut output, line);
             }
