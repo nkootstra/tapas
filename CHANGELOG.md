@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.30.0](https://github.com/nkootstra/tapas/compare/v0.29.0...v0.30.0) - 2026-12-23
+
+### Minor changes
+
+- drop repeated paths from recursive grep context lines ([#359](https://github.com/nkootstra/tapas/pull/359))
+
 ## [0.29.0](https://github.com/nkootstra/tapas/compare/v0.28.0...v0.29.0) - 2026-12-23
 
 ### Minor changes
