@@ -171,7 +171,7 @@ pub(crate) fn dispatch_streams_decision(
                 EvidenceClass::FactComplete,
             )));
         }
-        if matches_rg_pattern(stdout) {
+        if matches_rg_pattern(stdout) || starts_with_context(stdout) {
             if !rg::numbered_matches(argv) {
                 return Ok(StreamFilterDecision::Passthrough);
             }
@@ -189,6 +189,10 @@ pub(crate) fn dispatch_streams_decision(
         }
     }
     Ok(StreamFilterDecision::Unchanged)
+}
+
+pub(crate) fn is_numbered_recursive_grep(argv: &[&[u8]]) -> bool {
+    grep::numbered(argv) == Some(true)
 }
 
 /// Whether every hit of a search has its line number after its path, so that
@@ -270,7 +274,10 @@ use du::{apply_du, matches_du};
 use find::{apply_find_ls, apply_find_plain, find_has_type_file, matches_find_plain};
 use ls::{apply_ls_plain, ls_wants_columns};
 use pipe::{apply_ls_long, matches_find_ls, matches_ls_long, matches_tree};
-use rg::{apply_rg_files, apply_rg_pattern, matches_rg_files, matches_rg_pattern, rg_is_file_mode};
+use rg::{
+    apply_rg_files, apply_rg_pattern, matches_rg_files, matches_rg_pattern, rg_is_file_mode,
+    starts_with_context,
+};
 use shell::{apply_env, apply_wc, du_has_summarize, env_is_listing};
 use tree::apply_tree_compact;
 use tree_pipe::apply_tree_pipe;

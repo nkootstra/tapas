@@ -238,7 +238,9 @@ fn numbered_grep_drops_only_repeated_paths_at_any_size() {
         // Other output shapes stay exact.
         &["-rno", "x", "src"],
         &["-rnZ", "x", "src"],
-        &["-rn", "-C2", "x", "src"],
+        &["-rn", "-C2", "--no-group-separator", "x", "src"],
+        &["-r", "-C2", "x", "src"],
+        &["-n", "-C2", "x", "src/b.rs"],
         &["-rn", "--color=always", "x", "src"],
     ] {
         assert_eq!(grep(arguments, input), input, "{arguments:?}");
@@ -252,6 +254,81 @@ fn numbered_searches_keep_paths_that_could_hold_a_line_number() {
         let output =
             listing::dispatch_streams_argv(&argv, input.as_bytes(), b"", 0, false).unwrap();
         assert_eq!(String::from_utf8(output.stdout).unwrap(), input);
+    }
+}
+
+#[test]
+fn numbered_searches_drop_repeated_paths_from_context_lines() {
+    let input = "\
+src/a-1-b.rs-9-  one-2-
+src/a-1-b.rs-10-
+src/a-1-b.rs:11:x
+src/a-1-b.rs-12-at 1-13-2
+--
+src/a-1-b.rs-20-y
+src/a-1-b.rs:21:x
+--
+src/c.rs:1:x
+src/c.rs-2-- [ ] y
+src/c.rs-3-at 10:30:15
+src/c.rs-4-z
+src/c.rs:5:x
+--
+src/d.rs-6-cut off by head
+src/d.rs-7-y
+";
+    let grouped = "\
+src/a-1-b.rs-9-  one-2-
+-10-
+:11:x
+-12-at 1-13-2
+--
+-20-y
+:21:x
+--
+src/c.rs:1:x
+-2-- [ ] y
+src/c.rs-3-at 10:30:15
+src/c.rs-4-z
+:5:x
+--
+src/d.rs-6-cut off by head
+src/d.rs-7-y
+";
+    for command in [
+        "grep -rn -C2 x src",
+        "grep -rnA2 x src",
+        "grep -rnB 2 x src",
+        "grep -A 1 -rn x src",
+        "grep -rn -2 x src",
+        "grep -rn --context=2 x src",
+        "grep -rn --after-context 2 x src",
+        "rg -n -C2 x src",
+    ] {
+        let argv: Vec<_> = command.split(' ').map(str::as_bytes).collect();
+        let output =
+            listing::dispatch_streams_argv(&argv, input.as_bytes(), b"", 0, false).unwrap();
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            grouped,
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn numbered_searches_keep_paths_that_could_hold_a_context_line_number() {
+    let without_context = "run:1:x\nrun-2-out.log:1:x\nrun-3-out.log:1:x\nrun:4:x\n";
+    let with_context = "t-10:30:15.log-1-y\nt-10:30:15.log-2-y\nt-10:30:15.log:3:x\n--\nt-10:31:00.log-7-y\nt-10:31:00.log:8:x\n";
+    for input in [without_context, with_context] {
+        for argv in [
+            [b"grep".as_slice(), b"-rn", b"-C2", b"x"],
+            [b"rg", b"-n", b"-C2", b"x"],
+        ] {
+            let output =
+                listing::dispatch_streams_argv(&argv, input.as_bytes(), b"", 0, false).unwrap();
+            assert_eq!(String::from_utf8(output.stdout).unwrap(), input);
+        }
     }
 }
 
@@ -437,6 +514,17 @@ fn rg_keeps_match_text_that_looks_like_a_numbered_path() {
         &[b"rg", b"-e", b"-n", b"job.log"],
         &[b"rg", b"--", b"-n", b"job.log"],
         &[b"rg", b"-n", b"-e", b"--", b"-N", b"job.log"],
+        // Context lines cannot be told apart with other separators.
+        &[b"rg", b"-n", b"-C2", b"--no-context-separator", b"event"],
+        &[b"rg", b"-n", b"-C2", b"--context-separator=", b"event"],
+        &[
+            b"rg",
+            b"-n",
+            b"-C2",
+            b"--field-context-separator",
+            b":",
+            b"event",
+        ],
     ] {
         let output = listing::dispatch_streams_argv(argv, matches, b"", 0, false).unwrap();
         assert_eq!(output.stdout, matches, "{argv:?}");
@@ -458,7 +546,7 @@ fn rg_pattern_dispatch_elides_only_repeated_paths_losslessly() {
         "src/main.rs:7:needle one\n",
         ":12:needle two\n",
         "--\n",
-        "src/main.rs:21:needle three\n",
+        ":21:needle three\n",
         "src/lib.rs:4:needle four\n",
         ":9:needle five\n",
     );

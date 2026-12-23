@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, memchr, starts_with_any};
 
 fn rg_pattern_separator(line: &[u8]) -> Option<usize> {
     if line.is_empty() || matches!(line[0], b'{' | b' ' | b'\t') {
@@ -8,26 +8,57 @@ fn rg_pattern_separator(line: &[u8]) -> Option<usize> {
 }
 
 /// The first `:digits:` at or after `index`.
-fn line_number_after(line: &[u8], mut index: usize) -> Option<usize> {
-    while index < line.len() {
-        if line[index] != b':' {
-            index += 1;
-            continue;
-        }
-        let mut digit = index + 1;
-        if !line.get(digit).is_some_and(u8::is_ascii_digit) {
-            index += 1;
-            continue;
-        }
-        while line.get(digit).is_some_and(u8::is_ascii_digit) {
-            digit += 1;
-        }
-        if line.get(digit) == Some(&b':') {
-            return Some(index);
-        }
-        index += 1;
+fn line_number_after(line: &[u8], index: usize) -> Option<usize> {
+    (index..line.len()).find(|&index| matches!(numbered_at(line, index), Some((b':', _))))
+}
+
+/// The mark and number in `:12:` (a match) or `-12-` (context) at `index`.
+fn numbered_at(line: &[u8], index: usize) -> Option<(u8, usize)> {
+    let (&mark, rest) = line.get(index..)?.split_first()?;
+    if !matches!(mark, b':' | b'-') {
+        return None;
     }
-    None
+    let digits = rest.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    if digits == 0 || rest.get(digits) != Some(&mark) {
+        return None;
+    }
+    let number = std::str::from_utf8(&rest[..digits]).ok()?.parse().ok()?;
+    Some((mark, number))
+}
+
+/// Where the path ends when `input` starts with context for a later match.
+///
+/// `a-1-b-2-c` can be split in two places. Every line up to the match has the
+/// same path and the next line number, which only fits one of them.
+fn leading_context_path(input: &[u8]) -> Option<usize> {
+    let mut lines = input.split(is_newline);
+    let first = lines.next()?;
+    let second = lines.clone().next()?;
+    (1..first.len()).find(|&end| {
+        let Some((b'-', mut number)) = numbered_at(first, end) else {
+            return false;
+        };
+        // Rule out all but one candidate before reading whole lines.
+        // The number goes first, since comparing long prefixes adds up.
+        if numbered_at(second, end).is_none_or(|(_, next)| next != number.wrapping_add(1))
+            || !second.starts_with(&first[..end])
+        {
+            return false;
+        }
+        for line in lines.clone() {
+            number = number.wrapping_add(1);
+            let is_match = line_number_after(line, 1).is_some();
+            if !line.starts_with(&first[..end])
+                || numbered_at(line, end) != Some((if is_match { b':' } else { b'-' }, number))
+            {
+                return false;
+            }
+            if is_match {
+                return true;
+            }
+        }
+        false
+    })
 }
 
 pub(super) fn rg_is_file_mode(argv: &[&[u8]]) -> bool {
@@ -137,7 +168,10 @@ pub(super) fn numbered_matches(argv: &[&[u8]]) -> bool {
     for &arg in &argv[1..] {
         match arg {
             b"--line-number" => numbered = true,
-            b"--no-line-number" | b"--no-filename" | b"--heading" => return false,
+            b"--no-line-number" | b"--no-filename" | b"--heading" | b"--no-context-separator" => {
+                return false;
+            }
+            _ if starts_with_any(arg, &[b"--context-sep".as_slice(), b"--field-"]) => return false,
             _ if !arg.starts_with(b"-") => continue,
             _ if !arg.starts_with(b"--") && arg[1..].iter().all(|c| b"niHFsSwxv".contains(c)) => {
                 numbered |= arg.contains(&b'n');
@@ -164,38 +198,71 @@ pub(super) fn matches_rg_pattern(input: &[u8]) -> bool {
         .is_some()
 }
 
+pub(super) fn starts_with_context(input: &[u8]) -> bool {
+    leading_context_path(input).is_some()
+}
+
 pub(super) fn apply_rg_pattern(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
-    let mut previous_path: Option<&[u8]> = None;
-    let mut index = 0;
-    while index < input.len() {
-        let end = input[index..]
-            .iter()
-            .position(|byte| *byte == b'\n')
-            .map_or(input.len(), |relative| index + relative);
-        let line = &input[index..end];
-        // A second `:digits:` leaves two places where the path could end, as in
-        // `app-10:30:15.log:2:text`, so keep that line whole.
-        if let Some(separator) = rg_pattern_separator(line)
-            .filter(|separator| line_number_after(line, separator + 1).is_none())
-        {
-            let path = &line[..separator];
-            if previous_path == Some(path) {
-                output.extend_from_slice(&line[separator..]);
+    let has_blocks = input.split(is_newline).any(|line| line == b"--");
+    // The path and number of the line above, and whether it is in this block.
+    let mut previous: Option<(&[u8], usize)> = None;
+    let mut adjacent = false;
+    // Whether to look ahead for the path of context lines. One failed attempt
+    // covers the lines up to the next separator or match.
+    let mut look_ahead = true;
+    let mut rest = input;
+    while !rest.is_empty() {
+        let end = memchr(b'\n', rest).unwrap_or(rest.len());
+        let line = &rest[..end];
+        let path_end = if line == b"--" {
+            adjacent = false;
+            look_ahead = true;
+            None
+        } else {
+            let continued = previous.filter(|(path, number)| {
+                adjacent
+                    && line.starts_with(path)
+                    && numbered_at(line, path.len()) == Some((b'-', number.wrapping_add(1)))
+            });
+            let path_end = if let Some(separator) = rg_pattern_separator(line) {
+                look_ahead = true;
+                (!is_ambiguous(line, separator + 1, has_blocks)).then_some(separator)
+            } else if let Some((path, _)) = continued {
+                Some(path.len())
+            } else if look_ahead {
+                let path_end = leading_context_path(rest);
+                look_ahead = path_end.is_some();
+                path_end
             } else {
-                output.extend_from_slice(line);
-                previous_path = Some(path);
-            }
-        } else {
-            output.extend_from_slice(line);
-            previous_path = None;
-        }
-        if end < input.len() {
-            output.push(b'\n');
-            index = end + 1;
-        } else {
+                None
+            };
+            let current = path_end
+                .and_then(|end| numbered_at(line, end).map(|(_, number)| (&line[..end], number)));
+            // Numbers only go up within a file. In `a:30:b.txt-1-x` followed by
+            // `a:30:b.txt-2-y`, the 30 is part of the path.
+            let repeated = previous
+                .zip(current)
+                .is_some_and(|(above, current)| above.0 == current.0 && above.1 < current.1);
+            previous = current;
+            adjacent = true;
+            path_end.filter(|_| repeated)
+        };
+        output.extend_from_slice(&line[path_end.unwrap_or(0)..]);
+        if end == rest.len() {
             break;
         }
+        output.push(b'\n');
+        rest = &rest[end + 1..];
     }
     output
+}
+
+/// Whether a path that seems to end before `index` could end later.
+///
+/// `app-10:30:15.log:2:text` has two line numbers. With context lines, which
+/// blocks separated by `--` show, `app-10:30:15.log-2-text` does as well.
+fn is_ambiguous(line: &[u8], index: usize, has_blocks: bool) -> bool {
+    (index..line.len())
+        .any(|index| numbered_at(line, index).is_some_and(|(mark, _)| mark == b':' || has_blocks))
 }
