@@ -10,4 +10,11 @@ fn main() {
         "TAPAS_BUILD_LABEL must be one line"
     );
     println!("cargo:rustc-env=TAPAS_BUILD_LABEL={label}");
+
+    // Release builds abort on panic, so nothing reads the unwind tables. They
+    // take about 7 KB of the compressed macOS binary. Tests do unwind.
+    let is = |name, value| env::var(name).is_ok_and(|actual| actual == value);
+    if is("CARGO_CFG_TARGET_OS", "macos") && is("PROFILE", "release") {
+        println!("cargo:rustc-link-arg-bins=-Wl,-no_compact_unwind");
+    }
 }
