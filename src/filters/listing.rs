@@ -80,17 +80,15 @@ pub(crate) fn dispatch_streams_decision(
         return Ok(StreamFilterDecision::Unchanged);
     }
     let command = command_basename(argv[0]);
-    if command == b"grep"
-        && exit_code == 0
-        && stderr.is_empty()
-        && std::str::from_utf8(stdout).is_ok()
-        && let Some(decision) = grep::compact(argv, stdout)
-    {
-        return Ok(decision);
-    }
-    // Generic filtering would strip the indentation of hits.
-    if command == b"grep" && grep::numbered(argv).is_some() {
-        return Ok(StreamFilterDecision::Passthrough);
+    if command == b"grep" {
+        let compact = if exit_code == 0 && stderr.is_empty() && std::str::from_utf8(stdout).is_ok()
+        {
+            grep::compact(argv, stdout)
+        } else {
+            None
+        };
+        // Generic filtering would collapse whitespace in paths and hits.
+        return Ok(compact.unwrap_or(StreamFilterDecision::Passthrough));
     }
     if command == b"find" {
         if matches_find_plain(stdout) {

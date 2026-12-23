@@ -145,18 +145,16 @@ fn starts_with_line_number(field: &[u8]) -> bool {
         .is_some_and(|end| end > 0 && field[..end].iter().all(u8::is_ascii_digit))
 }
 
-// Keep every hit when grouping is unavailable. Generic filtering can
-// collapse whitespace in both the filename and the matched text.
+// Keeps every hit when grouping is unavailable. Only numbered hits can lose a
+// repeated path without becoming ambiguous.
 fn ungrouped(input: &[u8], format: Format) -> Option<StreamFilterDecision> {
     if matches!(format, Format::Plain) {
         return None;
     }
     for line in input.split(is_newline).filter(|line| !line.is_empty()) {
-        let Some(colon) = line.iter().position(|byte| *byte == b':') else {
-            return Some(StreamFilterDecision::Passthrough);
-        };
+        let colon = line.iter().position(|byte| *byte == b':')?;
         if colon == 0 || !starts_with_line_number(&line[colon + 1..]) {
-            return Some(StreamFilterDecision::Passthrough);
+            return None;
         }
     }
     Some(StreamFilterDecision::Applied(StreamFilterOutput::new(
@@ -166,6 +164,7 @@ fn ungrouped(input: &[u8], format: Format) -> Option<StreamFilterDecision> {
     )))
 }
 
+/// Returns `None` when the output should stay exact.
 pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecision> {
     if numbered(argv) == Some(true) {
         return Some(StreamFilterDecision::Applied(StreamFilterOutput::new(
@@ -181,26 +180,22 @@ pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecisi
     } = route(argv)?;
     if let Some(path) = single_target {
         // Blank hits count too when grep prints no filename prefix.
-        if input
+        input
             .split_inclusive(|byte| *byte == b'\n')
-            .nth(super::MIN_SEARCH_LINES - 1)
-            .is_none()
-        {
-            return Some(StreamFilterDecision::Passthrough);
-        }
+            .nth(super::MIN_SEARCH_LINES - 1)?;
         if with_filename && matches!(format, Format::Plain) {
             return super::explicit_paths(input, &[path]);
         }
         // Never infer a filename from the contents of a single file.
         if matches!(format, Format::Numbered) && !with_filename {
-            return Some(StreamFilterDecision::Passthrough);
+            return None;
         }
         return ungrouped(input, format);
     }
     let lines = input.split(is_newline).filter(|line| !line.is_empty());
     // Own moderate searches before generic filtering can merge distinct hits.
     if lines.clone().nth(super::MIN_SEARCH_LINES - 1).is_none() {
-        return ungrouped(input, format).or(Some(StreamFilterDecision::Passthrough));
+        return ungrouped(input, format);
     }
     let mut groups: BTreeMap<&[u8], (usize, Vec<&[u8]>)> = BTreeMap::new();
     for line in lines {
@@ -245,7 +240,7 @@ pub(super) fn compact(argv: &[&[u8]], input: &[u8]) -> Option<StreamFilterDecisi
     }
     // Only omit hits if grouping with full paths already saves bytes.
     if output.len() + elided_bytes >= input.len() {
-        return ungrouped(input, format).or(Some(StreamFilterDecision::Passthrough));
+        return ungrouped(input, format);
     }
     Some(StreamFilterDecision::Applied(StreamFilterOutput::new(
         output,
