@@ -88,6 +88,10 @@ pub(crate) fn dispatch_streams_decision(
     {
         return Ok(decision);
     }
+    // Generic filtering would strip the indentation of hits.
+    if command == b"grep" && grep::numbered(argv).is_some() {
+        return Ok(StreamFilterDecision::Passthrough);
+    }
     if command == b"find" {
         if matches_find_plain(stdout) {
             return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
@@ -191,7 +195,7 @@ pub(crate) fn dispatch_streams_decision(
     Ok(StreamFilterDecision::Unchanged)
 }
 
-pub(crate) fn is_numbered_recursive_grep(argv: &[&[u8]]) -> bool {
+pub(crate) fn groups_grep_hits(argv: &[&[u8]]) -> bool {
     grep::numbered(argv) == Some(true)
 }
 

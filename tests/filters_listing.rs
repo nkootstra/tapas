@@ -240,7 +240,6 @@ fn numbered_grep_drops_only_repeated_paths_at_any_size() {
         &["-rnZ", "x", "src"],
         &["-rn", "-C2", "--no-group-separator", "x", "src"],
         &["-r", "-C2", "x", "src"],
-        &["-n", "-C2", "x", "src/b.rs"],
         &["-rn", "--color=always", "x", "src"],
     ] {
         assert_eq!(grep(arguments, input), input, "{arguments:?}");
@@ -303,6 +302,8 @@ src/d.rs-7-y
         "grep -rn -2 x src",
         "grep -rn --context=2 x src",
         "grep -rn --after-context 2 x src",
+        "grep -n -A3 x src/a-1-b.rs src/c.rs",
+        "grep -nC2 x src/a-1-b.rs src/c.rs",
         "rg -n -C2 x src",
     ] {
         let argv: Vec<_> = command.split(' ').map(str::as_bytes).collect();
@@ -314,6 +315,14 @@ src/d.rs-7-y
             "{command}"
         );
     }
+}
+
+#[test]
+fn numbered_grep_with_context_keeps_lines_of_a_single_file() {
+    let input = "8-a-9-b\n9-a-10-b\n10:a:11:b\n11-a:12:b\n--\n20-a-11-b\n21:a:11:b\n";
+    let argv = [b"grep".as_slice(), b"-n", b"-C2", b"a", b"src/b.rs"];
+    let output = listing::dispatch_streams_argv(&argv, input.as_bytes(), b"", 0, false).unwrap();
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), input);
 }
 
 #[test]

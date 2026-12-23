@@ -666,7 +666,7 @@ fn grep_requests_exact(argv: &[&[u8]], arguments: &[&[u8]]) -> bool {
                     b"--before-context",
                     b"--context",
                 ],
-            ) && !crate::filters::listing::is_numbered_recursive_grep(argv)
+            ) && !crate::filters::listing::groups_grep_hits(argv)
     })
 }
 

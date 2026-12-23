@@ -70,10 +70,11 @@ fn route<'a>(argv: &[&'a [u8]]) -> Option<Search<'a>> {
 // it when that text is their path. Paths come from the directory walk, so every
 // hit is kept. An option missing here could change the output's shape.
 //
-// Returns whether a numbered search is also recursive, or `None` when the
-// output may have another shape.
+// Returns whether a numbered search is recursive or has context lines, or `None`
+// when the output may have another shape. With one file there are no paths, and
+// every line starts with its own number, so nothing looks like a repeated path.
 pub(super) fn numbered(argv: &[&[u8]]) -> Option<bool> {
-    let (mut numbered, mut recursive) = (false, false);
+    let (mut numbered, mut grouped) = (false, false);
     let mut arguments = argv[1..].iter();
     while let Some(&argument) = arguments.next() {
         match argument {
@@ -82,25 +83,29 @@ pub(super) fn numbered(argv: &[&[u8]]) -> Option<bool> {
                 arguments.next();
             }
             b"--line-number" => numbered = true,
-            b"--recursive" => recursive = true,
+            b"--recursive" => grouped = true,
             b"--context" | b"--after-context" | b"--before-context" => {
+                grouped = true;
                 arguments.next();
             }
-            [b'-', b'-', long @ ..] => {
-                if !starts_with_any(
+            [b'-', b'-', long @ ..]
+                if starts_with_any(
+                    long,
+                    &[b"include=".as_slice(), b"exclude=", b"exclude-dir="],
+                ) => {}
+            [b'-', b'-', long @ ..]
+                if starts_with_any(
                     long,
                     &[
-                        b"include=".as_slice(),
-                        b"exclude=",
-                        b"exclude-dir=",
-                        b"context=",
+                        b"context=".as_slice(),
                         b"after-context=",
                         b"before-context=",
                     ],
-                ) {
-                    return None;
-                }
+                ) =>
+            {
+                grouped = true;
             }
+            [b'-', b'-', ..] => return None,
             [b'-', flags @ ..] => {
                 // The rest of a bundle is the line count, as in `-rnA3`.
                 let context = flags.iter().position(|flag| b"ABC".contains(flag));
@@ -119,12 +124,15 @@ pub(super) fn numbered(argv: &[&[u8]]) -> Option<bool> {
                     return None;
                 }
                 numbered |= flags.contains(&b'n');
-                recursive |= flags.contains(&b'r') || flags.contains(&b'R');
+                grouped |= context.is_some()
+                    || flags
+                        .iter()
+                        .any(|flag| matches!(flag, b'r' | b'R' | b'0'..=b'9'));
             }
             _ => {}
         }
     }
-    numbered.then_some(recursive)
+    numbered.then_some(grouped)
 }
 
 /// Matches kept per file once the search is large enough to compact.
