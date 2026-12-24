@@ -11,103 +11,97 @@ pub(super) fn matches_cargo_test(input: &[u8]) -> bool {
 }
 
 pub(super) fn apply_cargo_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
-    let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    scan_cargo_test(stdout, &mut output);
-    scan_cargo_test(stderr, &mut output);
-    if output.is_empty() {
-        None
-    } else {
-        Some(head_tail(output, 120, 80))
-    }
+    let mut output = compact(stdout);
+    output.extend_from_slice(&compact(stderr));
+    (!output.is_empty()).then_some(output)
 }
 
-fn scan_cargo_test(input: &[u8], output: &mut Vec<u8>) {
-    let mut before = VecDeque::<Vec<u8>>::with_capacity(3);
-    let mut in_error_context = false;
-    let mut after_remaining = 0;
-    let mut dropping_names = false;
+/// Drops what a passing run repeats and keeps every other line, so a failing
+/// test keeps its whole message and anything it printed.
+pub(super) fn compact(input: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(input.len());
+    let lines: Vec<&[u8]> = input.split(is_newline).collect();
+    let mut index = 0;
+    let mut in_report = false;
+    let mut failures = 0;
+    let mut reports = 0;
 
-    for raw in input.split(is_newline) {
+    while let Some(raw) = lines.get(index) {
         let stripped = strip_ansi(raw);
-        let line = stripped.trim_ascii();
-        if line.is_empty() {
-            in_error_context = false;
-            after_remaining = 0;
-            dropping_names = false;
+        let line = stripped.trim_ascii_end();
+        index += 1;
+        if line.is_empty() || line.starts_with(b"note: run with `RUST_BACKTRACE=") {
             continue;
         }
-        if line.starts_with(b"note: run with") {
-            continue;
-        }
-        if line == b"failures:" {
-            dropping_names = true;
-            continue;
-        }
-        if dropping_names {
-            if raw.starts_with(b"    ") || raw.starts_with(b"\t") {
+        if matches!(line, b"failures:" | b"successes:") {
+            if let Some(names) = closing_name_list(&lines[index..]) {
+                in_report = false;
+                // A quiet or uncaptured run may name a failed test only here.
+                if line == b"successes:" || names <= failures.max(reports) {
+                    index += names;
+                    continue;
+                }
+            } else if !in_report && line == b"failures:" {
                 continue;
             }
-            dropping_names = false;
-        }
-
-        if should_keep_cargo(line) {
-            for context in before.drain(..) {
-                append_line(output, &context);
+        } else if line.starts_with(b"---- ") && line.ends_with(b" ----") {
+            in_report = true;
+            reports += 1;
+        } else if line.starts_with(b"test result:") {
+            write_cargo_result(&mut output, line);
+            continue;
+        } else if !in_report {
+            if line.starts_with(b"running ") && find_subslice(line, b" test").is_some() {
+                failures = 0;
+                reports = 0;
+                continue;
             }
-            in_error_context = line.starts_with(b"error") || line.starts_with(b"warning");
-            after_remaining = 3;
-            if line.starts_with(b"test result:") {
-                write_cargo_result(output, line);
-                in_error_context = false;
-                after_remaining = 0;
-            } else {
-                append_line(output, line);
+            if is_cargo_progress(line) {
+                continue;
             }
-            continue;
+            failures += usize::from(line.ends_with(b" ... FAILED"));
         }
-        if in_error_context && is_cargo_error_context(line) {
-            append_line(output, line);
-            continue;
-        }
-        if after_remaining > 0 {
-            append_line(output, line);
-            after_remaining -= 1;
-            continue;
-        }
-        in_error_context = false;
-        if before.len() == 3 {
-            before.pop_front();
-        }
-        before.push_back(line.to_vec());
+        append_line(&mut output, line);
     }
+    head_tail(output, 120, 80)
 }
 
-fn should_keep_cargo(line: &[u8]) -> bool {
-    if line.starts_with(b"error: test failed, to rerun pass") {
-        return false;
-    }
-    contains_any(
-        line,
-        &[
-            b"error[".as_slice(),
-            b"error:",
-            b"warning:",
-            b"test result:",
-            b"panicked at",
-            b"---- ",
-            b"bench:",
-        ],
-    )
+/// The length of the indented name list that closes a run's reports.
+fn closing_name_list(lines: &[&[u8]]) -> Option<usize> {
+    let names = lines
+        .iter()
+        .take_while(|line| line.starts_with(b"    "))
+        .count();
+    let next = lines[names..]
+        .iter()
+        .find(|line| !line.trim_ascii().is_empty())?;
+    (names > 0 && (next.starts_with(b"test result:") || next.trim_ascii() == b"failures:"))
+        .then_some(names)
 }
 
-fn is_cargo_error_context(line: &[u8]) -> bool {
-    line.starts_with(b"-->")
-        || line.starts_with(b"= ")
-        || line.first().is_some_and(u8::is_ascii_digit)
-        || line.starts_with(b"|")
-        || line.starts_with(b"^")
-        || line.starts_with(b"-")
-        || line.starts_with(b"For more info")
+fn is_cargo_progress(line: &[u8]) -> bool {
+    if line.starts_with(b"test ") {
+        return line.ends_with(b" ... ok") || find_subslice(line, b" ... ignored").is_some();
+    }
+    // Quiet mode prints one character for each test.
+    if line.starts_with(b".") {
+        return line
+            .iter()
+            .all(|byte| matches!(byte, b'.' | b'i' | b' ' | b'/' | b'0'..=b'9'));
+    }
+    line.starts_with(b"  ")
+        && [
+            b"Compiling ".as_slice(),
+            b"Finished `",
+            b"Finished test",
+            b"Running ",
+            b"Doc-tests ",
+            b"Downloading ",
+            b"Downloaded ",
+            b"Blocking waiting for ",
+        ]
+        .iter()
+        .any(|status| line.trim_ascii_start().starts_with(status))
 }
 
 fn write_cargo_result(output: &mut Vec<u8>, line: &[u8]) {
@@ -174,5 +168,4 @@ pub(super) fn head_tail(input: Vec<u8>, head: usize, tail: usize) -> Vec<u8> {
     }
     output
 }
-use super::{append_line, contains_any, find_subslice, strip_ansi};
-use std::collections::VecDeque;
+use super::{append_line, find_subslice, strip_ansi};
