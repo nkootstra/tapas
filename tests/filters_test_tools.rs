@@ -32,24 +32,21 @@ fn jest_pipe_filter_matches_the_pinned_oracle() {
     let input = fixture("jest_failing.txt");
     let expected = concat!(
         "FAIL  src/components/Button.test.tsx\n",
-        "Button component\n",
-        "✗ renders with uppercase label (12 ms)\n",
+        "  Button component\n",
+        "    ✗ renders with uppercase label (12 ms)\n",
         "● Button component › renders with uppercase label\n",
         "expect(received).toBe(expected) // Object.is equality\n",
         "Expected: \"Submit\"\n",
         "Received: \"submit\"\n",
         "> 14 |     expect(screen.getByText('Submit')).toBeInTheDocument();\n",
-        "|            ^\n",
-        "15 |   });\n",
-        "16 | });\n",
-        "at Object.<anonymous> (src/components/Button.test.tsx:14:12)\n",
+        "  at Object.<anonymous> (src/components/Button.test.tsx:14:12)\n",
         "FAIL  src/api/client.test.ts\n",
-        "client\n",
-        "✗ handles 401 (88 ms)\n",
+        "  client\n",
+        "    ✗ handles 401 (88 ms)\n",
         "● client › handles 401\n",
         "Error: Network timeout after 5000ms\n",
-        "at fetchJson (src/api/client.ts:42:11)\n",
-        "at async handleLogin (src/api/client.ts:58:3)\n",
+        "  at fetchJson (src/api/client.ts:42:11)\n",
+        "  at async handleLogin (src/api/client.ts:58:3)\n",
         "Test Suites: 2 failed, 3 passed, 5 total\n",
         "Tests:       2 failed, 15 passed, 17 total\n",
     );
@@ -61,34 +58,234 @@ fn jest_pipe_filter_matches_the_pinned_oracle() {
 }
 
 #[test]
-fn jest_and_vitest_keep_failure_locations_but_not_dependency_frames() {
-    let input = concat!(
-        " FAIL  src/a.test.ts > math > adds\n",
-        "AssertionError: expected 1 to be 2 // Object.is equality\n",
-        "\n",
-        " \u{276f} src/a.test.ts:4:13\n",
-        "\n",
-        "  \u{25cf} other\n",
-        "\n",
-        "    Error: boom\n",
-        "\n",
-        "      at run (src/other.ts:9:2)\n",
-        "      at Object.<anonymous> (node_modules/jest-circus/build/utils.js:298:28)\n",
-        "      at node:internal/process/task_queues:95:5\n",
-        "\n",
-        "Tests:       2 failed, 1 passed, 3 total\n",
+fn jest_keeps_whole_failure_reports_and_shows_each_once() {
+    let report = |suite: &str| {
+        format!(
+            concat!(
+                "FAIL {}\n",
+                "  \u{25cf} cart \u{203a} totals\n",
+                "\n",
+                "    expect(received).toEqual(expected) // deep equality\n",
+                "\n",
+                "    - Expected  - 1\n",
+                "    + Received  + 1\n",
+                "\n",
+                "      Object {{\n",
+                "    -   \"qty\": 3,\n",
+                "    +   \"qty\": 2,\n",
+                "      }}\n",
+                "\n",
+                "       9 |   test('totals', () => {{\n",
+                "    > 10 |     expect(cart()).toEqual({{ qty: 3 }});\n",
+                "         |                    ^\n",
+                "      11 |   }});\n",
+                "\n",
+                "      at Object.toEqual (cart.test.js:10:20)\n",
+                "      at Object.<anonymous> (node_modules/jest-circus/build/utils.js:298:28)\n",
+                "      at node:internal/process/task_queues:95:5\n",
+                "\n",
+                "  \u{25cf} cart \u{203a} custom\n",
+                "\n",
+                "    first line\n",
+                "\n",
+                "      12 | detail after a blank line\n",
+                "\n",
+            ),
+            suite
+        )
+    };
+    let totals =
+        "Test Suites: 1 failed, 1 passed, 2 total\nTests:       2 failed, 3 passed, 5 total\n";
+    let input = format!(
+        "PASS ./ok.test.js\n{}Summary of all failing tests\n{}{totals}Snapshots:   0 total\nTime:        0.9 s\nRan all test suites.\n",
+        report("shop/cart.test.js"),
+        report("./cart.test.js"),
     );
-    let output = test_tools::apply_matched(input.as_bytes()).unwrap();
-    assert_eq!(
-        String::from_utf8(output.bytes).unwrap(),
+    let expected = format!(
         concat!(
-            "FAIL  src/a.test.ts > math > adds\n",
-            "AssertionError: expected 1 to be 2 // Object.is equality\n",
-            "\u{276f} src/a.test.ts:4:13\n",
-            "\u{25cf} other\n",
-            "Error: boom\n",
-            "at run (src/other.ts:9:2)\n",
-            "Tests:       2 failed, 1 passed, 3 total\n",
+            "FAIL shop/cart.test.js\n",
+            "\u{25cf} cart \u{203a} totals\n",
+            "expect(received).toEqual(expected) // deep equality\n",
+            "- Expected  - 1\n",
+            "+ Received  + 1\n",
+            "  Object {{\n",
+            "-   \"qty\": 3,\n",
+            "+   \"qty\": 2,\n",
+            "  }}\n",
+            "> 10 |     expect(cart()).toEqual({{ qty: 3 }});\n",
+            "  at Object.toEqual (cart.test.js:10:20)\n",
+            "\u{25cf} cart \u{203a} custom\n",
+            "first line\n",
+            "  12 | detail after a blank line\n",
+            "{}",
+        ),
+        totals
+    );
+
+    let output =
+        test_tools::dispatch_streams_argv(&[b"jest"], b"", input.as_bytes(), 1, false).unwrap();
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), expected);
+
+    // A report that the summary alone holds is not a repeat.
+    let only_in_summary = input.replacen("custom", "other", 1);
+    let output = test_tools::apply_matched(only_in_summary.as_bytes()).unwrap();
+    assert!(contains(
+        &output.bytes,
+        b"Summary of all failing tests\nFAIL ./cart"
+    ));
+}
+
+#[test]
+fn vitest_shortens_failures_beside_totals_on_the_other_stream() {
+    let stdout = concat!(
+        "\n RUN  v5.1.2 /shop\n\n",
+        "stdout | cart.test.mjs > totals\ndebug total 30\n\n",
+        " \u{276f} cart.test.mjs (2 tests | 1 failed) 10ms\n",
+        "     \u{2713} adds 1ms\n",
+        "     \u{d7} totals 6ms\n\n",
+        " Test Files  1 failed (1)\n",
+        "      Tests  1 failed | 1 passed (2)\n",
+        "   Start at  23:02:42\n",
+        "   Duration  122ms (transform 50%, tests 50%)\n",
+    );
+    let stderr = concat!(
+        "\n\u{23af}\u{23af} Failed Tests 1 \u{23af}\u{23af}\n\n",
+        "\u{1b}[41m FAIL \u{1b}[49m cart.test.mjs > totals\n",
+        "AssertionError: expected 'a' to be 'b' // Object.is equality\n\n",
+        "- Expected\n+ Received\n\n- b\n+ a\n\n",
+        " \u{276f} cart.test.mjs:7:20\n",
+        "      6|     console.log('debug total', 30);\n",
+        "      7|     expect('a').toBe('b');\n",
+        "       |                 ^\n",
+        "      8|   });\n",
+        " \u{276f} node_modules/tinyspy/index.js:7:20\n\n",
+        "\u{23af}\u{23af}[1/1]\u{23af}\n\n",
+        "\u{23af}\u{23af} Unhandled Errors \u{23af}\u{23af}\n",
+    );
+    let output = test_tools::dispatch_streams_argv(
+        &[b"vitest", b"run"],
+        stdout.as_bytes(),
+        stderr.as_bytes(),
+        1,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "stdout | cart.test.mjs > totals\ndebug total 30\n",
+            " \u{276f} cart.test.mjs (2 tests | 1 failed) 10ms\n",
+            "     \u{d7} totals 6ms\n",
+            " Test Files  1 failed (1)\n",
+            "      Tests  1 failed | 1 passed (2)\n",
+        )
+    );
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        concat!(
+            " FAIL  cart.test.mjs > totals\n",
+            "AssertionError: expected 'a' to be 'b' // Object.is equality\n",
+            "- Expected\n+ Received\n- b\n+ a\n",
+            " \u{276f} cart.test.mjs:7:20\n",
+            "7|     expect('a').toBe('b');\n",
+            "\u{23af}\u{23af} Unhandled Errors \u{23af}\u{23af}\n",
+        )
+    );
+}
+
+#[test]
+fn passing_vitest_runs_keep_skips_coverage_and_errors() {
+    let cases = [
+        ("      Tests  2 passed (2)\n", "all tests passed\n"),
+        (
+            "      Tests  1 passed | 1 skipped (2)\n",
+            "Tests  1 passed | 1 skipped (2)\n",
+        ),
+        (
+            "      Tests  2 passed (2)\n     Errors  1 error\n",
+            " Test Files  1 passed (1)\n      Tests  2 passed (2)\n     Errors  1 error\n",
+        ),
+        (
+            "      Tests  2 passed (2)\n % Coverage report from v8\n",
+            " Test Files  1 passed (1)\n      Tests  2 passed (2)\n % Coverage report from v8\n",
+        ),
+    ];
+    for (totals, expected) in cases {
+        let input = format!(
+            " RUN  v5.1.2 /shop\n\n \u{2713} a.test.mjs (2 tests) 4ms\n\n Test Files  1 passed (1)\n{totals}"
+        );
+        let output = test_tools::apply_matched(input.as_bytes()).unwrap();
+        assert_eq!(String::from_utf8(output.bytes).unwrap(), expected);
+    }
+}
+
+#[test]
+fn node_test_keeps_what_a_failing_file_printed() {
+    let crash = concat!(
+        "TAP version 13\n",
+        "# node:internal/modules/cjs/loader:1386\n",
+        "# Error: Cannot find module './cart'\n",
+        "# Subtest: ok.test.js\n",
+        "ok 1 - ok.test.js\n",
+        "# Subtest: later\n",
+        "ok 2 - later # SKIP\n",
+        "  ---\n  duration_ms: 0.1\n  ...\n",
+        "# Subtest: cart.test.js\n",
+        "not ok 3 - cart.test.js\n",
+        "  ---\n  duration_ms: 37.7\n  type: 'test'\n  exitCode: 1\n  ...\n",
+        "1..3\n# tests 3\n# pass 1\n# fail 1\n# cancelled 0\n# skipped 1\n# duration_ms 44.9\n",
+    );
+    let spec = concat!(
+        "debug total\n",
+        "\u{25b6} cart\n",
+        "  \u{2714} adds (0.5ms)\n",
+        "  \u{2716} totals (2.1ms)\n",
+        "\u{2139} tests 2\n\u{2139} suites 1\n\u{2139} pass 1\n\u{2139} fail 1\n\u{2139} todo 0\n",
+        "\n\u{2716} failing tests:\n\n",
+        "test at cart.test.js:3:48\n",
+        "\u{2716} totals (2.1ms)\n",
+        "  Error: first\n  \n    after a blank line\n",
+        "      at TestContext.<anonymous> (/shop/cart.test.js:3:196)\n",
+        "      at Test.run (node:internal/test_runner/test:1047:25)\n",
+        "      at async start (node:internal/test_runner/harness:296:3) {\n",
+        "    code: 'ERR_ASSERTION'\n  }\n",
+    );
+    let run = |input: &str| {
+        let output = test_tools::dispatch_streams_argv(
+            &[b"node", b"--test"],
+            input.as_bytes(),
+            b"",
+            1,
+            false,
+        )
+        .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+
+    assert_eq!(
+        run(crash),
+        concat!(
+            "# node:internal/modules/cjs/loader:1386\n",
+            "# Error: Cannot find module './cart'\n",
+            "ok 2 - later # SKIP\n",
+            "not ok 3 - cart.test.js\n",
+            "  ---\n  exitCode: 1\n  ...\n",
+            "# tests 3\n# pass 1\n# fail 1\n# skipped 1\n",
+        )
+    );
+    assert_eq!(
+        run(spec),
+        concat!(
+            "debug total\n",
+            "  \u{2716} totals (2.1ms)\n",
+            "\u{2139} tests 2\n\u{2139} pass 1\n\u{2139} fail 1\n",
+            "\u{2716} failing tests:\n",
+            "test at cart.test.js:3:48\n",
+            "\u{2716} totals (2.1ms)\n",
+            "  Error: first\n    after a blank line\n",
+            "      at TestContext.<anonymous> (/shop/cart.test.js:3:196)\n",
+            "      at async start (node:internal/test_runner/harness:296:3) {\n",
+            "    code: 'ERR_ASSERTION'\n  }\n",
         )
     );
 }
@@ -97,27 +294,18 @@ fn jest_and_vitest_keep_failure_locations_but_not_dependency_frames() {
 fn mocha_pipe_filter_matches_the_pinned_oracle() {
     let input = fixture("mocha_failing.txt");
     let expected = concat!(
-        "1) divides by zero\n",
-        "\n",
-        "\n",
+        "  math\n",
+        "    1) divides by zero\n",
         "1 passing (4ms)\n",
         "1 failing\n",
-        "1) math\n",
+        "  1) math\n",
         "       divides by zero:\n",
-        "\n",
         "      AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n",
-        "\n",
         "Infinity !== 0\n",
-        "\n",
         "      + expected - actual\n",
-        "\n",
         "      -Infinity\n",
         "      +0\n",
-        "\n",
         "      at Context.<anonymous> (test/mocha.test.cjs:4:46)\n",
-        "      at process.processImmediate (node:internal/timers:485:21)\n",
-        "\n",
-        "\n",
     );
 
     assert_eq!(
@@ -132,15 +320,11 @@ fn node_test_pipe_filter_matches_the_pinned_oracle() {
     let expected = concat!(
         "not ok 2 - divides by zero\n",
         "  ---\n",
-        "  duration_ms: 0.796\n",
-        "  type: 'test'\n",
         "  location: '/tmp/smll-node-test/node.test.cjs:8:1'\n",
         "  failureType: 'testCodeFailure'\n",
         "  error: |-\n",
         "    Expected values to be strictly equal:\n",
-        "\n",
         "    Infinity !== 0\n",
-        "\n",
         "  code: 'ERR_ASSERTION'\n",
         "  name: 'AssertionError'\n",
         "  expected: 0\n",
@@ -148,22 +332,10 @@ fn node_test_pipe_filter_matches_the_pinned_oracle() {
         "  operator: 'strictEqual'\n",
         "  stack: |-\n",
         "    TestContext.<anonymous> (/tmp/smll-node-test/node.test.cjs:9:10)\n",
-        "    Test.runInAsyncScope (node:async_hooks:214:14)\n",
-        "    Test.run (node:internal/test_runner/test:1047:25)\n",
-        "    Test.processPendingSubtests (node:internal/test_runner/test:744:18)\n",
-        "    Test.postRun (node:internal/test_runner/test:1173:19)\n",
-        "    Test.run (node:internal/test_runner/test:1101:12)\n",
-        "    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n",
         "  ...\n",
-        "1..2\n",
         "# tests 2\n",
-        "# suites 0\n",
         "# pass 1\n",
         "# fail 1\n",
-        "# cancelled 0\n",
-        "# skipped 0\n",
-        "# todo 0\n",
-        "# duration_ms 47.74925\n",
     );
 
     assert_eq!(
@@ -242,9 +414,9 @@ fn tsc_collapses_only_exact_duplicate_diagnostics() {
 fn go_test_pipe_filter_matches_the_pinned_oracle() {
     let input = fixture("go_test_v.txt");
     let expected = concat!(
-        "math_test.go:42: divide(10, 0) panic expected but got 0\n",
+        "    math_test.go:42: divide(10, 0) panic expected but got 0\n",
         "--- FAIL: TestDivide (0.00s)\n",
-        "math_test.go:58: sqrt(-1) = 0, want NaN\n",
+        "    math_test.go:58: sqrt(-1) = 0, want NaN\n",
         "--- FAIL: TestSqrt (0.00s)\n",
         "FAIL\tgithub.com/example/math\t0.012s\n",
     );
@@ -442,6 +614,17 @@ fn passing_report_is_compacted_beside_text_on_the_other_stream() {
     let failed = run(1);
     assert_eq!(failed.stdout, report);
     assert_eq!(failed.stderr, notes);
+
+    // Go prints a package's build errors on the other stream.
+    let failure = b"PASS\nok  \texample.com/a\t0.1s\nFAIL\texample.com/b [build failed]\nFAIL\n";
+    let errors = b"# example.com/b\n\nb/b.go:3:28: undefined: x\n";
+    let built =
+        test_tools::dispatch_streams_argv(&[b"go", b"test"], failure, errors, 1, false).unwrap();
+    assert_eq!(
+        built.stdout,
+        b"ok  \texample.com/a\t0.1s\nFAIL\texample.com/b [build failed]\n"
+    );
+    assert_eq!(built.stderr, errors);
 }
 
 #[test]
@@ -491,27 +674,16 @@ fn stderr_only_test_output_stays_on_stderr() {
 
 #[test]
 fn test_truncation_notice_names_tapas_raw_mode() {
-    let mut input = Vec::new();
+    let mut input = b"===== test session starts =====\n".to_vec();
     for index in 0..201 {
-        input.extend_from_slice(format!("--- FAIL: Test{index} (0.00s)\n").as_bytes());
+        input.extend_from_slice(format!("FAILED test_a.py::test_{index} - boom\n").as_bytes());
     }
-    input.extend_from_slice(b"FAIL\texample.com/a\t0.1s\n");
+    input.extend_from_slice(b"===== 201 failed in 0.1s =====\n");
 
-    let output =
-        test_tools::dispatch_streams_argv(&[b"go", b"test"], &input, b"", 1, false).unwrap();
+    let output = test_tools::apply_matched(&input).unwrap();
 
-    assert!(
-        output
-            .stdout
-            .windows(b"(tapas: omitted ".len())
-            .any(|window| window == b"(tapas: omitted ")
-    );
-    assert!(
-        output
-            .stdout
-            .windows(b"rerun with tapas --raw".len())
-            .any(|window| window == b"rerun with tapas --raw")
-    );
+    assert!(contains(&output.bytes, b"(tapas: omitted "));
+    assert!(contains(&output.bytes, b"rerun with tapas --raw"));
 }
 
 #[test]
@@ -1043,6 +1215,46 @@ fn compact_go_test(stdout: &str) -> String {
 }
 
 #[test]
+fn go_test_keeps_what_a_failing_test_printed() {
+    let compacted = compact_go_test(concat!(
+        "=== RUN   TestAdds\n",
+        "adds printed\n",
+        "--- PASS: TestAdds (0.00s)\n",
+        "=== RUN   TestTotals\n",
+        "debug total 30\n",
+        "=== RUN   TestTotals/two\n",
+        "    cart_test.go:9: mismatch:\n",
+        "          want:\n",
+        "            qty: 3\n",
+        "        \n",
+        "          hint: after a blank line\n",
+        "--- FAIL: TestTotals (0.00s)\n",
+        "    --- FAIL: TestTotals/two (0.00s)\n",
+        "FAIL\n",
+        "FAIL\texample.com/shop/cart\t0.7s\n",
+        "ok printed\n",
+        "PASS\n",
+        "ok  \texample.com/shop/ok\t0.3s\n",
+        "FAIL\n",
+    ));
+
+    assert_eq!(
+        compacted,
+        concat!(
+            "debug total 30\n",
+            "    cart_test.go:9: mismatch:\n",
+            "          want:\n",
+            "            qty: 3\n",
+            "          hint: after a blank line\n",
+            "--- FAIL: TestTotals (0.00s)\n",
+            "    --- FAIL: TestTotals/two (0.00s)\n",
+            "FAIL\texample.com/shop/cart\t0.7s\n",
+            "ok  \texample.com/shop/ok\t0.3s\n",
+        )
+    );
+}
+
+#[test]
 fn go_test_keeps_build_errors() {
     let compacted = compact_go_test(concat!(
         "# example.com/shop [example.com/shop.test]\n",
@@ -1092,12 +1304,12 @@ fn go_test_keeps_the_panic_and_the_frames_in_project_code() {
         concat!(
             "--- FAIL: TestTotal (0.00s)\n",
             "panic: runtime error: index out of range [5] with length 3 [recovered]\n",
-            "panic: runtime error: index out of range [5] with length 3\n",
+            "\tpanic: runtime error: index out of range [5] with length 3\n",
             "goroutine 18 [running]:\n",
             "example.com/shop.total(...)\n",
-            "/Users/dev/shop/cart.go:12\n",
+            "\t/Users/dev/shop/cart.go:12\n",
             "example.com/shop.TestTotal(0x1400011e9c0?)\n",
-            "/Users/dev/shop/cart_test.go:9 +0x28\n",
+            "\t/Users/dev/shop/cart_test.go:9 +0x28\n",
             "FAIL\texample.com/shop\t0.010s\n",
         )
     );
@@ -1127,13 +1339,13 @@ fn go_test_keeps_data_race_reports() {
         concat!(
             "WARNING: DATA RACE\n",
             "Write at 0x00c000014108 by goroutine 8:\n",
-            "example.com/shop.(*Cart).Add()\n",
-            "/Users/dev/shop/cart.go:30 +0x44\n",
+            "  example.com/shop.(*Cart).Add()\n",
+            "      /Users/dev/shop/cart.go:30 +0x44\n",
             "Previous read at 0x00c000014108 by goroutine 7:\n",
-            "example.com/shop.(*Cart).Len()\n",
-            "/Users/dev/shop/cart.go:35 +0x30\n",
+            "  example.com/shop.(*Cart).Len()\n",
+            "      /Users/dev/shop/cart.go:35 +0x30\n",
             "--- FAIL: TestConcurrentAdd (0.00s)\n",
-            "testing.go:1490: race detected during execution of test\n",
+            "    testing.go:1490: race detected during execution of test\n",
             "FAIL\texample.com/shop\t0.021s\n",
         )
     );

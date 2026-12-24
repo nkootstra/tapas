@@ -1,11 +1,5 @@
 use crate::filters::{is_newline, starts_with_any};
 
-#[derive(Clone, Copy)]
-enum JsTestMode {
-    Mocha,
-    Node,
-}
-
 pub(super) fn matches_js_test(input: &[u8]) -> bool {
     matches_mocha(input) || matches_node_test(input)
 }
@@ -38,41 +32,40 @@ fn has_number_summary_line(input: &[u8], marker: &[u8]) -> bool {
 }
 
 fn matches_node_test(input: &[u8]) -> bool {
-    // Every match needs a line starting with "# tests ", so input without
-    // that text skips the per-line scan.
-    if find_subslice(input, b"# tests ").is_none() {
+    // Every match needs one of these totals, so input without them skips the
+    // per-line scan.
+    if find_subslice(input, b"# tests ").is_none()
+        && find_subslice(input, "\u{2139} tests ".as_bytes()).is_none()
+    {
         return false;
     }
     let mut has_tests = false;
     let mut has_result = false;
     for line in input.split(is_newline) {
         let line = line.trim_ascii();
-        has_tests |= line.starts_with(b"# tests ");
-        has_result |= line.starts_with(b"# fail ")
-            || line.starts_with(b"# pass ")
+        let total = node_total(line);
+        has_tests |= total.is_some_and(|total| total.starts_with(b"tests "));
+        has_result |= total
+            .is_some_and(|total| total.starts_with(b"fail ") || total.starts_with(b"pass "))
             || line.starts_with(b"not ok ")
             || starts_with_unicode_failure(line);
     }
     has_tests && has_result
 }
 
+/// The text after the marker that starts a total: `#` in TAP output and
+/// `ℹ` in the readable report.
+fn node_total(line: &[u8]) -> Option<&[u8]> {
+    line.strip_prefix(b"# ")
+        .or_else(|| line.strip_prefix("\u{2139} ".as_bytes()))
+}
+
 pub(super) fn apply_js_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
-    let mode = if matches_node_test(stdout) || matches_node_test(stderr) {
-        JsTestMode::Node
+    let output = if matches_node_test(stdout) || matches_node_test(stderr) {
+        [compact_node_test(stdout), compact_node_test(stderr)].concat()
     } else {
-        JsTestMode::Mocha
+        [compact_mocha(stdout), compact_mocha(stderr)].concat()
     };
-    let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    match mode {
-        JsTestMode::Mocha => {
-            scan_mocha(stdout, &mut output);
-            scan_mocha(stderr, &mut output);
-        }
-        JsTestMode::Node => {
-            scan_node_test(stdout, &mut output);
-            scan_node_test(stderr, &mut output);
-        }
-    }
     Some(if output.is_empty() {
         b"all tests passed\n".to_vec()
     } else {
@@ -80,71 +73,136 @@ pub(super) fn apply_js_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     })
 }
 
-fn scan_mocha(input: &[u8], output: &mut Vec<u8>) {
-    let input = input.strip_suffix(b"\n").unwrap_or(input);
-    if input.is_empty() {
-        return;
-    }
-    let mut in_failure = false;
-    for raw in input.split(is_newline) {
-        let stripped = strip_ansi(raw);
-        let line = stripped.trim_ascii_end();
-        let trimmed = line.trim_ascii();
-        if starts_with_unicode_pass(trimmed) {
-            continue;
-        }
-        if is_number_summary(trimmed, b" passing") || is_number_summary(trimmed, b" failing") {
-            in_failure = false;
-            append_line(output, trimmed);
-        } else if is_mocha_failure_header(trimmed) {
-            in_failure = true;
-            append_line(output, trimmed);
-        } else if in_failure {
-            append_line(output, line);
-        }
+pub(super) fn compact_js_test(input: &[u8]) -> Vec<u8> {
+    if matches_node_test(input) {
+        compact_node_test(input)
+    } else if matches_mocha(input) {
+        compact_mocha(input)
+    } else {
+        input.to_vec()
     }
 }
 
-fn scan_node_test(input: &[u8], output: &mut Vec<u8>) {
-    let input = input.strip_suffix(b"\n").unwrap_or(input);
-    if input.is_empty() {
-        return;
-    }
-    let mut in_failure = false;
-    let mut skipping_pass = false;
+/// Drops passing tests. A failing run keeps every other line, because what a
+/// test printed can explain why it failed.
+fn compact_mocha(input: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(input.len());
+    let failing = has_number_summary_line(input, b" failing");
     for raw in input.split(is_newline) {
         let stripped = strip_ansi(raw);
         let line = stripped.trim_ascii_end();
-        let trimmed = line.trim_ascii();
-        if skipping_pass {
-            if trimmed == b"..." {
-                skipping_pass = false;
-            }
-            continue;
-        }
-        if starts_with_unicode_pass(trimmed) {
-            continue;
-        }
-        if trimmed.starts_with(b"ok ") {
-            skipping_pass = true;
-            continue;
-        }
-        if trimmed.starts_with(b"TAP version ") {
-            continue;
-        }
-        if is_node_trailer(trimmed) {
-            in_failure = false;
-            append_line(output, trimmed);
-        } else if trimmed.starts_with(b"not ok ") || starts_with_unicode_failure(trimmed) {
-            in_failure = true;
-            append_line(output, trimmed);
-        } else if in_failure {
-            append_line(output, line);
-            if trimmed == b"..." {
-                in_failure = false;
-            }
+        let text = line.trim_ascii_start();
+        if [b" passing".as_slice(), b" failing", b" pending"]
+            .iter()
+            .any(|marker| is_number_summary(text, marker))
+        {
+            append_line(&mut output, text);
+        } else if failing
+            && !text.is_empty()
+            && !starts_with_unicode_pass(text)
+            && !is_dependency_frame(text)
+        {
+            append_line(&mut output, line);
         }
     }
+    output
+}
+
+/// Drops passing tests, totals of zero and Node's own stack frames. A failing
+/// run keeps every other line.
+fn compact_node_test(input: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(input.len());
+    let lines: Vec<_> = input.split(is_newline).map(strip_ansi).collect();
+    // Older versions of Node print no count of cancelled tests.
+    let failing = ![b"fail 0".as_slice(), b"cancelled 0"]
+        .iter()
+        .all(|total| lines.iter().any(|line| node_total(line) == Some(total)));
+    let mut index = 0;
+    while let Some(line) = lines.get(index) {
+        let line = line.trim_ascii_end();
+        let text = line.trim_ascii_start();
+        index += 1;
+        if text.starts_with(b"ok ") {
+            let details = &lines[index..];
+            if details
+                .first()
+                .is_some_and(|line| line.trim_ascii() == b"---")
+                && let Some(end) = details
+                    .iter()
+                    .take_while(|line| !line.trim_ascii().starts_with(b"ok "))
+                    .position(|line| line.trim_ascii() == b"...")
+            {
+                index += end + 1;
+            }
+            // A skipped or planned test also counts as ok.
+            if find_subslice(text, b" # ").is_none() {
+                continue;
+            }
+        } else if let Some(total) = node_total(line)
+            && is_node_total(total)
+        {
+            if total.ends_with(b" 0") && total != b"fail 0"
+                || starts_with_any(total, &[b"suites ".as_slice(), b"duration_ms "])
+            {
+                continue;
+            }
+        } else if text.is_empty()
+            || starts_with_unicode_pass(text)
+            || is_node_progress(text)
+            || is_dependency_frame(text)
+            || is_node_yaml_frame(text)
+            || !failing && line.starts_with(b"#")
+        {
+            continue;
+        }
+        append_line(&mut output, line);
+    }
+    output
+}
+
+fn is_node_total(total: &[u8]) -> bool {
+    let Some(space) = total.iter().position(|byte| *byte == b' ') else {
+        return false;
+    };
+    matches!(
+        &total[..space],
+        b"tests"
+            | b"suites"
+            | b"pass"
+            | b"fail"
+            | b"cancelled"
+            | b"skipped"
+            | b"todo"
+            | b"duration_ms"
+    ) && total[space + 1..]
+        .iter()
+        .all(|byte| byte.is_ascii_digit() || *byte == b'.')
+}
+
+fn is_node_progress(text: &[u8]) -> bool {
+    starts_with_any(
+        text,
+        &[
+            b"TAP version ".as_slice(),
+            b"# Subtest: ",
+            b"1..",
+            b"duration_ms: ",
+            b"type: '",
+            "\u{25b6} ".as_bytes(),
+        ],
+    )
+}
+
+/// `Test.run (node:internal/test_runner/test:1047:25)`: TAP output lists stack
+/// frames without `at`.
+fn is_node_yaml_frame(text: &[u8]) -> bool {
+    text.ends_with(b")")
+        && find_subslice(text, b" (node:").is_some_and(|start| {
+            !text[..start]
+                .strip_prefix(b"async ")
+                .unwrap_or(&text[..start])
+                .contains(&b' ')
+        })
 }
 
 fn is_number_summary(line: &[u8], marker: &[u8]) -> bool {
@@ -158,14 +216,6 @@ fn is_number_summary(line: &[u8], marker: &[u8]) -> bool {
     after.is_empty() || (after.len() >= 2 && after[0] == b' ' && after[1] == b'(')
 }
 
-fn is_mocha_failure_header(line: &[u8]) -> bool {
-    let digits = line
-        .iter()
-        .position(|byte| !byte.is_ascii_digit())
-        .unwrap_or(line.len());
-    digits > 0 && line.get(digits..digits + 2) == Some(b") ")
-}
-
 fn starts_with_unicode_pass(line: &[u8]) -> bool {
     line.starts_with("✔ ".as_bytes()) || line.starts_with("✓ ".as_bytes())
 }
@@ -174,22 +224,7 @@ fn starts_with_unicode_failure(line: &[u8]) -> bool {
     line.starts_with("✖ ".as_bytes()) || line.starts_with("✕ ".as_bytes())
 }
 
-fn is_node_trailer(line: &[u8]) -> bool {
-    line.starts_with(b"1..")
-        || starts_with_any(
-            line,
-            &[
-                b"# tests ".as_slice(),
-                b"# suites ",
-                b"# pass ",
-                b"# fail ",
-                b"# cancelled ",
-                b"# skipped ",
-                b"# todo ",
-                b"# duration_ms ",
-            ],
-        )
-}
+use super::jest::is_dependency_frame;
 use super::{append_line, find_subslice, strip_ansi};
 
 #[cfg(test)]
@@ -209,9 +244,13 @@ mod tests {
         let mut has_result = false;
         for line in input.split(|byte| *byte == b'\n') {
             let line = line.trim_ascii();
-            has_tests |= line.starts_with(b"# tests ");
-            has_result |= line.starts_with(b"# fail ")
-                || line.starts_with(b"# pass ")
+            let total = |name: &str| {
+                line.starts_with(format!("# {name} ").as_bytes())
+                    || line.starts_with(format!("\u{2139} {name} ").as_bytes())
+            };
+            has_tests |= total("tests");
+            has_result |= total("fail")
+                || total("pass")
                 || line.starts_with(b"not ok ")
                 || starts_with_unicode_failure(line);
         }
@@ -220,7 +259,7 @@ mod tests {
 
     #[test]
     fn js_matchers_match_per_line_scans() {
-        const PIECES: [&[u8]; 12] = [
+        const PIECES: [&[u8]; 14] = [
             b"3",
             b"12",
             b" passing",
@@ -231,6 +270,8 @@ mod tests {
             b"\n",
             b"# tests ",
             b"# pass ",
+            "\u{2139} tests ".as_bytes(),
+            "\u{2139} fail ".as_bytes(),
             b"not ok ",
             "\u{2716} ".as_bytes(),
         ];

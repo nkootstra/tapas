@@ -41,6 +41,7 @@ const NEEDLES: &[(&[u8], u32)] = &[
     (b"test", CARGO_TEST),
     (b"test session starts", PYTEST),
     (b"up to date", NPM_INSTALL),
+    ("\u{2139} tests ".as_bytes(), JS_TEST),
 ];
 
 const NO_NEEDLE: u8 = u8::MAX;
