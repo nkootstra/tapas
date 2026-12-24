@@ -55,7 +55,7 @@ pub(super) fn compact_build(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         output.extend_from_slice(make_count.to_string().as_bytes());
         output.extend_from_slice(b" (make)\n");
     }
-    if ninja_count > 0 {
+    if ninja_count > 0 && find_subslice(&output, b"ninja: build stopped").is_none() {
         output.extend_from_slice(b"built ");
         output.extend_from_slice(ninja_count.to_string().as_bytes());
         output.extend_from_slice(b" (ninja)\n");

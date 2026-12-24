@@ -56,8 +56,11 @@ pub(super) fn cmake_route(argv: &[&[u8]]) -> bool {
         return false;
     }
     argv.get(1) == Some(&b"--build".as_slice())
-        || argv.iter().skip(1).any(|argument| *argument == b"-S")
-            && argv.iter().skip(1).any(|argument| *argument == b"-B")
+        || argv.iter().skip(1).any(|argument| {
+            [&b"-S"[..], b"-B", b"--preset"]
+                .iter()
+                .any(|option| argument.starts_with(option))
+        })
         || argv
             .get(1)
             .is_some_and(|argument| !argument.starts_with(b"-"))
@@ -88,23 +91,42 @@ pub(super) fn matches_cmake(stdout: &[u8], stderr: &[u8]) -> bool {
     })
 }
 
+/// Drops compiler probes and per-file progress. What the project or a build step
+/// printed itself stays, such as a missing optional library.
 pub(super) fn compact_cmake(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
-    for input in [stdout, stderr] {
-        for raw in input.split(is_newline) {
-            let line = trim_ascii_end(raw);
-            if line.starts_with(b"-- Configuring done")
-                || line.starts_with(b"-- Generating done")
-                || line.starts_with(b"-- Build files have been written to:")
-                || contains_ignore_ascii_case(line, b"error")
-                || contains_ignore_ascii_case(line, b"warning")
-                || line.starts_with(b"[") && line.contains(&b'%')
-            {
-                append_line(&mut output, line);
-            }
+    for line in [stdout, stderr]
+        .into_iter()
+        .flat_map(|s| s.split(is_newline))
+    {
+        let line = trim_ascii_end(line);
+        if !line.is_empty() && !is_cmake_probe(line) && !is_cmake_progress(line) {
+            append_line(&mut output, line);
         }
     }
     output
+}
+
+fn is_cmake_probe(line: &[u8]) -> bool {
+    let Some(probe) = line.strip_prefix(b"-- ") else {
+        return false;
+    };
+    probe.starts_with(b"The ") && find_subslice(probe, b" compiler identification is ").is_some()
+        || probe.starts_with(b"Detecting ")
+        || probe.starts_with(b"Check for working ")
+        || (probe.starts_with(b"Looking for ") || probe.starts_with(b"Performing Test "))
+            && !probe.ends_with(b" - not found")
+            && !probe.ends_with(b" - Failed")
+}
+
+/// `[ 25%] Building C object app.o`
+fn is_cmake_progress(line: &[u8]) -> bool {
+    line.starts_with(b"[")
+        && find_subslice(line, b"%] ").is_some_and(|percent| {
+            [&b"Building "[..], b"Linking ", b"Scanning "]
+                .iter()
+                .any(|step| line[percent + 3..].starts_with(step))
+        })
 }
 
 fn has_output_option(argv: &[&[u8]]) -> bool {

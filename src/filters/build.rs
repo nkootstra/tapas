@@ -1,7 +1,7 @@
 use super::{
-    AsciiCaseNeedles, EvidenceClass, FilterError, StreamFilterDecision, StreamFilterInput,
-    StreamFilterOutput, append_line, byte_after_lines, command_basename, contains_any,
-    contains_ignore_ascii_case, find_subslice, memchr, trim_ascii_end_space as trim_ascii_end,
+    EvidenceClass, FilterError, StreamFilterDecision, StreamFilterInput, StreamFilterOutput,
+    append_line, byte_after_lines, command_basename, contains_any, contains_ignore_ascii_case,
+    find_subslice, memchr, trim_ascii_end_space as trim_ascii_end,
 };
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
@@ -270,7 +270,7 @@ const PACKAGE_PRELUDE_PREFIXES: &[&[u8]] =
 mod apple;
 mod catalog_routes;
 mod docker;
-mod dotnet;
+pub(super) mod dotnet;
 mod exact;
 mod frontend;
 mod java;

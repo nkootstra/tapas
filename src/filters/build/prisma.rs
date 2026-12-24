@@ -165,5 +165,4 @@ pub(super) fn compact(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
 fn is_prelude(line: &[u8]) -> bool {
     line.starts_with(b"Environment variables loaded from ")
         || line.starts_with(b"Prisma schema loaded from ")
-        || line.starts_with(b"Datasource \"")
 }
