@@ -9,7 +9,7 @@ use super::hooks::{
 };
 use super::json::{self, Value};
 
-const MAX_HOOK_INPUT: u64 = 64 * 1024;
+pub(crate) const MAX_HOOK_INPUT: u64 = 64 * 1024;
 
 /// Copilot also sends the command's output. It moves output of more than about
 /// 50 KB to a file before the hook runs, and JSON escapes make the rest longer.
@@ -76,37 +76,24 @@ fn evaluate(target: Target, stdin: &mut dyn Read, stdout: &mut dyn Write) -> io:
     if !accepts_hook_event(target, &value) {
         return Ok(0);
     }
-    if runs_in_background(&value) {
+    if value.get(b"tool_input").is_some_and(runs_in_background) {
         return Ok(0);
     }
     let Some(command) = event_command(&value) else {
         return Ok(0);
     };
-    let updated_command = match target {
-        Target::Codex => {
-            let Some(Value::String(cwd)) = value.get(b"cwd") else {
-                return Ok(0);
-            };
-            let Some(command) = codex_command(command, cwd) else {
-                return Ok(0);
-            };
-            let mut updated = command.environment.to_vec();
-            updated.extend_from_slice(&launcher(target)?);
-            updated.extend_from_slice(&command.command);
-            updated
-        }
-        _ => {
-            let Some(updated) = wrap_commands(target, command, &value)? else {
-                return Ok(0);
-            };
-            if target == Target::OpenCode {
-                stdout.write_all(&updated)?;
-                stdout.write_all(b"\n")?;
-                return Ok(0);
-            }
-            updated
-        }
+    let cwd = match value.get(b"cwd") {
+        Some(Value::String(cwd)) => Some(cwd.as_slice()),
+        _ => None,
     };
+    let Some(updated_command) = rewrite(target, command, cwd, in_auto_mode(&value))? else {
+        return Ok(0);
+    };
+    if target == Target::OpenCode {
+        stdout.write_all(&updated_command)?;
+        stdout.write_all(b"\n")?;
+        return Ok(0);
+    }
 
     let mut updated_input = value
         .get(b"tool_input")
@@ -146,6 +133,26 @@ fn evaluate(target: Target, stdin: &mut dyn Read, stdout: &mut dyn Write) -> io:
     stdout.write_all(&json::serialize(&output))?;
     stdout.write_all(b"\n")?;
     Ok(0)
+}
+
+/// The command a hook would run instead of `call`, if it would change it.
+/// `--discover` asks this too, so its answer cannot drift from the hooks'.
+pub(crate) fn rewrite(
+    target: Target,
+    call: &[u8],
+    cwd: Option<&[u8]>,
+    auto: bool,
+) -> io::Result<Option<Vec<u8>>> {
+    if target != Target::Codex {
+        return wrap_commands(target, call, cwd, auto);
+    }
+    let Some(command) = cwd.and_then(|cwd| codex_command(call, cwd)) else {
+        return Ok(None);
+    };
+    let mut updated = command.environment.to_vec();
+    updated.extend_from_slice(&launcher(target)?);
+    updated.extend_from_slice(&command.command);
+    Ok(Some(updated))
 }
 
 /// Copilot's result of a shell call with its output shortened, or `None` to
@@ -319,7 +326,12 @@ pub(crate) fn read_launcher_permits(args: &[std::ffi::OsString]) -> bool {
 
 // Puts the launcher in front of each supported command in a shell list and
 // keeps every other byte, so the operators still decide what runs.
-fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Option<Vec<u8>>> {
+fn wrap_commands(
+    target: Target,
+    call: &[u8],
+    cwd: Option<&[u8]>,
+    auto: bool,
+) -> io::Result<Option<Vec<u8>>> {
     let Some(commands) = command_list::split(call) else {
         return Ok(None);
     };
@@ -329,7 +341,7 @@ fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Optio
     // The classifier reviews the whole call, so one command it would refuse
     // behind a launcher keeps the others unwrapped too.
     if target == Target::Claude
-        && in_auto_mode(event)
+        && auto
         && !commands.iter().all(|span| {
             let command = without_stderr_redirects(&call[span.clone()]);
             claude_auto_read_only(command)
@@ -354,9 +366,9 @@ fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Optio
             copied = end;
             continue;
         }
-        if target == Target::Claude && runs_git_in_claude_worktree(command, event)
+        if target == Target::Claude && runs_git_in_claude_worktree(command, cwd)
             || !accepts_command(target, command)
-                && (target.rewrites_local_reads_only() || !plugin_accepts(command, event))
+                && (target.rewrites_local_reads_only() || !plugin_accepts(command, cwd))
         {
             continue;
         }
@@ -438,8 +450,8 @@ fn is_assignment(command: &[u8]) -> bool {
         && shell_words(&[b"echo ", value].concat()).is_some_and(|words| words.len() <= 2)
 }
 
-fn plugin_accepts(command: &[u8], event: &Value) -> bool {
-    let Some(Value::String(cwd)) = event.get(b"cwd") else {
+fn plugin_accepts(command: &[u8], cwd: Option<&[u8]>) -> bool {
+    let Some(cwd) = cwd else {
         return false;
     };
     let Some(words) = shell_words(command) else {
@@ -465,8 +477,8 @@ fn accepts_command(target: Target, command: &[u8]) -> bool {
 
 // Claude Code refuses git behind any launcher in a worktree-isolated session,
 // because it cannot prove the launcher keeps git on that worktree.
-fn runs_git_in_claude_worktree(command: &[u8], value: &Value) -> bool {
-    let Some(Value::String(cwd)) = value.get(b"cwd") else {
+fn runs_git_in_claude_worktree(command: &[u8], cwd: Option<&[u8]>) -> bool {
+    let Some(cwd) = cwd else {
         return false;
     };
     let in_worktree = std::path::Path::new(std::ffi::OsStr::from_bytes(cwd))
@@ -494,12 +506,10 @@ fn in_auto_mode(value: &Value) -> bool {
 
 // A background call is a server or long job whose output the agent polls
 // while it runs. Tapas would hold that output until exit, so leave it alone.
-fn runs_in_background(value: &Value) -> bool {
-    value.get(b"tool_input").is_some_and(|input| {
-        [&b"run_in_background"[..], b"is_background"]
-            .iter()
-            .any(|key| input.get(key) == Some(&Value::Bool(true)))
-    })
+pub(crate) fn runs_in_background(input: &Value) -> bool {
+    [&b"run_in_background"[..], b"is_background"]
+        .iter()
+        .any(|key| input.get(key) == Some(&Value::Bool(true)))
 }
 
 fn accepts_hook_event(target: Target, value: &Value) -> bool {

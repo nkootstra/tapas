@@ -10,6 +10,7 @@ pub(super) enum Invocation<'a> {
     Filters,
     Stats(super::stats::Options),
     Completions(spec::Shell),
+    Discover(super::discover::Options),
     RawInput,
     GroupHits,
     Process {
@@ -48,6 +49,8 @@ pub(super) fn parse(args: &[OsString]) -> Invocation<'_> {
         Some(spec::Mode::Filters) => Invocation::UsageError(b"--filters does not accept arguments"),
         Some(spec::Mode::Stats) => super::stats::Options::parse(&args[1..])
             .map_or_else(Invocation::UsageError, Invocation::Stats),
+        Some(spec::Mode::Discover) => super::discover::Options::parse(&args[1..])
+            .map_or_else(Invocation::UsageError, Invocation::Discover),
         Some(spec::Mode::Plugin) => unreachable!("--plugin is parsed before static modes"),
         Some(spec::Mode::Completions) => parse_completions(args),
         Some(spec::Mode::Raw) => parse_raw(&args[1..]),
@@ -287,7 +290,7 @@ fn setup_request(mode: spec::Mode, args: &[OsString]) -> Option<SetupRequest> {
 }
 
 fn is_deferred_mode(argument: &OsStr) -> bool {
-    ["--discover", "--err", "--test"]
+    ["--err", "--test"]
         .iter()
         .any(|deferred| argument == OsStr::new(deferred))
 }

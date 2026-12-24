@@ -501,10 +501,48 @@ Use `-InstallDir C:\path\to\bin` when development builds are stored outside the 
 
 ## Discover missed commands
 
-The optional report needs Python 3.10+ with SQLite. It runs offline and packages
-the existing history readers and matching catalog together. This keeps Python
-out of the Tapas runtime and avoids maintaining a second parser or adding SQLite
-to the Rust binary.
+`tapas --discover` ranks the programs in your local agent history by how much
+output their shell calls produced. It reads Claude Code
+(`~/.claude/projects`) and Codex (`~/.codex/sessions`) history only when you run
+it, or the same folders under `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. It works offline and
+writes nothing.
+
+```sh
+tapas --discover
+tapas --discover --since 2026-01-01 --json
+```
+
+Each program shows:
+
+- `calls` and `output_bytes`: the output recorded in history.
+- `hook_wraps_calls` and `hook_wraps_bytes`: calls where today's hook would
+  rewrite at least one command, decided by the hook's own code. In a list, that
+  command need not be the one the call is counted under. Your installed hooks
+  and settings are not read.
+- `via_tapas_calls`: calls the agent already wrote with `tapas`.
+- `supported`: whether the program is in Tapas's auto-wrap catalog.
+
+The sizes are not savings, and no tokens are estimated. History keeps commands
+as the agent wrote them, so output that a hook already shortened looks like any
+other. Only catalog programs and a short list of common ones are named. The
+rest are `other`, and arguments, paths, output and project names are never
+printed.
+
+A command list or pipeline counts once, under its first program other than
+`cd`, `echo`, `export`, `pwd`, `set`, `source` or `true`. OpenCode history
+(SQLite) is not read. The report also counts unparsable or
+oversized lines, unreadable files and symlinks, calls without output, and Codex
+script calls (`codex_scripts`), whose commands it cannot attribute. Codex
+sessions that run commands through scripts are therefore mostly missing. Output
+that Codex collects later from a long-running command, and calls in Codex's older
+`local_shell_call` format, are not counted. `--since`
+takes a UTC date and leaves out calls without a timestamp.
+
+### Detailed report
+
+For filter matching and OpenCode history, a separate report needs Python 3.10+
+with SQLite. It runs offline and packages history readers and the matching
+catalog together. This keeps Python and SQLite out of the Tapas binary.
 
 On macOS or Linux, set `ref` to a full commit SHA or release tag containing the
 installer. Match your installed Tapas version so the catalog agrees. Only the
@@ -715,7 +753,7 @@ The command catalog in `src/catalog.rs` is tapas-owned and audited for internal 
 
 ## Current scope
 
-Tapas covers command, pipe, process, streaming, and user-level integrations for Claude, Codex, Copilot CLI, Cursor, Factory Droid, Gemini CLI, and OpenCode (V1 and the V2 beta). History, discovery, failure tee storage, and other agent integrations are intentionally deferred to later Tapas versions.
+Tapas covers command, pipe, process, streaming, and user-level integrations for Claude, Codex, Copilot CLI, Cursor, Factory Droid, Gemini CLI, and OpenCode (V1 and the V2 beta). `--discover` reads Claude Code and Codex history. Failure tee storage and other agent integrations are intentionally deferred to later Tapas versions.
 
 ## License
 

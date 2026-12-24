@@ -15,8 +15,11 @@ pub enum Action {
     Unsetup,
 }
 
+pub(crate) use evaluator::{
+    MAX_HOOK_INPUT, read_launcher, read_launcher_permits, rewrite as hook_rewrite,
+    runs_in_background,
+};
 pub use evaluator::{hook_eval, hook_eval_for_target};
-pub(crate) use evaluator::{read_launcher, read_launcher_permits};
 pub use target::Target;
 
 pub fn configure(

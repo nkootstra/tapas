@@ -2,6 +2,7 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 
 pub(crate) mod compaction;
+mod discover;
 mod execute;
 mod invocation;
 pub(crate) mod spec;

@@ -105,7 +105,7 @@ impl Options {
     }
 }
 
-fn midnight(date: &[u8]) -> Option<libc::time_t> {
+pub(super) fn midnight(date: &[u8]) -> Option<libc::time_t> {
     let [a, b, c, d, b'-', e, f, b'-', g, h] = *date else {
         return None;
     };

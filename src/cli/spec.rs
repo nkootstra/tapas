@@ -9,6 +9,7 @@ pub enum Mode {
     Version,
     Filters,
     Stats,
+    Discover,
     Plugin,
     Raw,
     Explain,
@@ -25,6 +26,7 @@ pub enum ValueSet {
     Shells,
     Targets,
     StatsOptions,
+    DiscoverOptions,
     RawSeparator,
     PluginActions,
 }
@@ -79,6 +81,14 @@ pub const COMMANDS: &[Command] = &[
         description: "Show recorded output savings and observed time window",
         show_in_options: true,
         completion: Completion::Values(ValueSet::StatsOptions),
+    },
+    Command {
+        mode: Mode::Discover,
+        names: &["--discover"],
+        usage: &["tapas --discover [--since YYYY-MM-DD] [--json]"],
+        description: "Rank agent history commands by output size",
+        show_in_options: true,
+        completion: Completion::Values(ValueSet::DiscoverOptions),
     },
     Command {
         mode: Mode::Plugin,
