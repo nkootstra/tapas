@@ -67,7 +67,7 @@ assert_scenario() {
 assert_scenario \
   'top level' \
   'tapas -' \
-  $'-h\n--help\n--version\n--filters\n--stats\n--discover\n--raw\n--explain\n--rewrite\n--hook-eval\n--group-hits\n--setup\n--unsetup\n--completions\n--plugin'
+  $'-h\n--help\n--version\n--filters\n--stats\n--discover\n--raw\n--explain\n--rewrite\n--hook-eval\n--group-hits\n--setup\n--unsetup\n--check-setup\n--completions\n--plugin'
 assert_scenario 'stats options' 'tapas --stats --' $'--since\n--until\n--json\n--csv\n--daily\n--weekly\n--monthly\n--by-filter'
 assert_scenario 'completion shells' 'tapas --completions b' 'bash'
 assert_scenario 'hook targets' 'tapas --hook-eval co' $'codex\ncopilot'

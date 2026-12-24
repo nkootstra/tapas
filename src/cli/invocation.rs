@@ -23,6 +23,7 @@ pub(super) enum Invocation<'a> {
         self_check: bool,
     },
     Setup(SetupRequest),
+    CheckSetup,
     Plugin(Management<'a>),
     Deferred(&'a OsStr),
     UnknownOption(&'a OsStr),
@@ -67,6 +68,10 @@ pub(super) fn parse(args: &[OsString]) -> Invocation<'_> {
         }
         Some(spec::Mode::HookEval) => parse_hook(&args[1..]),
         Some(mode @ (spec::Mode::Setup | spec::Mode::Unsetup)) => parse_setup(mode, args),
+        Some(spec::Mode::CheckSetup) if args.len() == 1 => Invocation::CheckSetup,
+        Some(spec::Mode::CheckSetup) => {
+            Invocation::UsageError(b"--check-setup does not accept arguments")
+        }
         None if is_deferred_mode(&args[0]) => Invocation::Deferred(&args[0]),
         None if args[0].as_encoded_bytes().starts_with(b"-") => Invocation::UnknownOption(&args[0]),
         None => Invocation::Process {

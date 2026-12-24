@@ -318,6 +318,23 @@ tapas --setup opencode --dry-run
 tapas --unsetup opencode
 ```
 
+Check that each agent still runs its hook:
+
+```sh
+tapas --check-setup
+```
+
+It prints one line for each agent, with the problem and what to do about it, and
+exits with 1 when it finds one. It finds a hook that was changed or removed, a
+program that is gone, a different Tapas version behind the hook, an agent folder that
+moved after setup, settings that turn all hooks off, and a Codex hook that you have
+not trusted yet. It changes nothing.
+
+It reads user settings and, for Claude and Droid, the project settings in the current
+folder, but not settings that an organization manages. It sees that Codex has a trust entry for the
+hook, but cannot tell whether that entry is still valid after the hook changed; `/hooks`
+in Codex shows that. A session that was already open when you ran setup may need a restart.
+
 Custom Codex homes are supported. Ownership records the absolute hook path, so removal still targets the installed profile if `CODEX_HOME` later changes. Running setup with a different `CODEX_HOME` safely relocates an unmodified Tapas-owned hook:
 
 ```sh

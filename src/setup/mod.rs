@@ -103,6 +103,7 @@ fn configure_at(
     }
 }
 
+mod check;
 mod command_list;
 mod context;
 mod evaluator;
@@ -117,6 +118,7 @@ mod transaction;
 #[cfg(test)]
 mod transaction_tests;
 
+pub(crate) use check::check;
 pub(crate) use context::SetupRequest;
 use context::{ContextResolution, InvalidSetupRequest, SetupContext, SetupLocation};
 

@@ -2,6 +2,8 @@
 
 use std::io::{self, Cursor, Write};
 
+#[path = "setup/check.rs"]
+mod check;
 #[path = "setup/claude.rs"]
 mod claude;
 #[path = "setup/codex.rs"]
