@@ -232,10 +232,5 @@ pub(super) fn has_package_error_marker(input: &[u8]) -> bool {
     .iter()
     .any(|needle| find_subslice(input, needle).is_some())
 }
-
-pub(super) fn matches_package_tree(input: &[u8]) -> bool {
-    contains_tree_marker(input) || is_pnpm_list(input)
-}
 use super::exact::trim_ascii;
-use super::tree::{contains_tree_marker, is_pnpm_list};
 use super::{byte_after_lines, find_subslice, starts_with_any, strip_ansi};

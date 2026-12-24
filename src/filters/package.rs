@@ -16,14 +16,7 @@ const UV_SUMMARY_PREFIXES: &[&[u8]] = &[
     b"error:",
     b"warning:",
 ];
-const TREE_PREFIXES: &[&[u8]] = &[
-    b"\xe2\x94\x9c\xe2\x94\x80\xe2\x94\x80 ",
-    b"\xe2\x94\x94\xe2\x94\x80\xe2\x94\x80 ",
-    b"\xe2\x94\x9c\xe2\x94\x80\xe2\x94\xac ",
-    b"\xe2\x94\x94\xe2\x94\x80\xe2\x94\xac ",
-    b"\xe2\x94\x9c\xe2\x94\x80 ",
-    b"\xe2\x94\x94\xe2\x94\x80 ",
-];
+const UV_PROGRESS_PREFIXES: &[&[u8]] = &[b"Building ", b"Built ", b"Downloading ", b"Downloaded "];
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
     crate::catalog::family_handles!(argv, crate::catalog::PACKAGE_FILTER_COMMANDS)
@@ -97,22 +90,24 @@ pub(crate) fn dispatch_streams_decision(
             return Ok(StreamFilterDecision::Unchanged);
         }
         let compacted = match pnpm_route {
-            Some(pnpm::Route::List) => tree::compact_pnpm_list(stdout),
+            Some(pnpm::Route::List) => tree::compact_tree(stdout),
             Some(pnpm::Route::Outdated) => pnpm::compact_outdated(stdout),
             _ => None,
         };
         return Ok(compacted.map_or(StreamFilterDecision::Unchanged, |stdout| {
-            let evidence = if pnpm_route == Some(pnpm::Route::List) {
-                EvidenceClass::PotentiallyLossy
-            } else {
-                EvidenceClass::FactComplete
-            };
             StreamFilterDecision::Applied(StreamFilterOutput::new(
                 stdout,
                 stderr.to_vec(),
-                evidence,
+                EvidenceClass::FactComplete,
             ))
         }));
+    }
+    let tree_route = matches!(
+        (command, arg1),
+        (b"npm", b"ls" | b"list") | (b"yarn", b"list") | (b"pnpm", b"why") | (b"uv", b"tree")
+    ) || command == b"bun" && arg1 == b"pm" && arg2 == b"ls";
+    if tree_route && let Some(tree) = tree::compact_tree(stdout) {
+        return StreamFilterDecision::compacted(tree, stderr, EvidenceClass::FactComplete);
     }
     let js_install_route = matches!(command, b"npm" | b"pnpm" | b"yarn" | b"bun")
         && matches!(arg1, b"install" | b"i" | b"ci" | b"add" | b"remove" | b"rm");
@@ -120,7 +115,12 @@ pub(crate) fn dispatch_streams_decision(
         && command == b"pnpm"
         && let Some(stdout) = pnpm::compact_install(stdout, b"")
     {
-        return StreamFilterDecision::compacted(stdout, stderr, EvidenceClass::PotentiallyLossy);
+        let evidence = if exit_code == 0 {
+            EvidenceClass::PotentiallyLossy
+        } else {
+            EvidenceClass::FactComplete
+        };
+        return StreamFilterDecision::compacted(stdout, stderr, evidence);
     }
     // Searched only when a decision needs it: most successful runs settle on
     // a cheaper install marker first.
@@ -128,17 +128,6 @@ pub(crate) fn dispatch_streams_decision(
         LazyCell::new(|| has_package_error_marker(stdout) || has_package_error_marker(stderr));
     if exit_code != 0 && !stderr.is_empty() && !*recognized_error {
         return Ok(StreamFilterDecision::Unchanged);
-    }
-
-    let package_tree_route = command == b"bun" && arg1 == b"pm" && arg2 == b"ls"
-        || command == b"npm" && matches!(arg1, b"ls" | b"list")
-        || command == b"yarn" && arg1 == b"list";
-    if package_tree_route && matches_package_tree(stdout) {
-        return StreamFilterDecision::compacted(
-            compact_package_tree(stdout, b""),
-            stderr,
-            EvidenceClass::PotentiallyLossy,
-        );
     }
 
     let composer_route = command == b"composer"
@@ -192,7 +181,7 @@ pub(crate) fn dispatch_streams_decision(
     }
 
     let uv_route = command == b"uv"
-        && (matches!(arg1, b"sync" | b"add" | b"remove" | b"lock" | b"tree")
+        && (matches!(arg1, b"sync" | b"add" | b"remove" | b"lock")
             || arg1 == b"pip" && matches!(arg2, b"install" | b"sync" | b"compile"));
     if exit_code == 0 && uv_route && matches_uv_output(stdout, stderr) {
         return Ok(StreamFilterDecision::compact_single_stream(
@@ -234,25 +223,20 @@ fn matches_uv_output(stdout: &[u8], stderr: &[u8]) -> bool {
         input.split(is_newline).any(|line| {
             let line = trim_end(line);
             starts_with_any(line, UV_SUMMARY_PREFIXES)
-                || matches!(line.trim_ascii_start().first(), Some(b'+' | b'-'))
+                || matches!(line.trim_ascii_start().first(), Some(b'+' | b'-' | b'~'))
                     && find_subslice(line, b"==").is_some()
-                || starts_with_any(line, TREE_PREFIXES)
         })
     })
 }
 
+/// Drops the progress of builds and downloads, and keeps every other line.
 fn compact_uv(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
     for input in [stdout, stderr] {
         for raw in input.split(is_newline) {
             let line = trim_end(raw);
-            if line.is_empty() {
-                continue;
-            }
-            if starts_with_any(line, UV_SUMMARY_PREFIXES)
-                || matches!(line.trim_ascii_start().first(), Some(b'+' | b'-'))
-                || starts_with_any(line, TREE_PREFIXES)
-            {
+            let word = line.trim_ascii_start();
+            if !word.is_empty() && !starts_with_any(word, UV_PROGRESS_PREFIXES) {
                 append_line(&mut output, line);
             }
         }
@@ -278,12 +262,11 @@ mod npm;
 mod npm_install;
 mod pip;
 mod pnpm;
-mod tree;
+pub(super) mod tree;
 
-use npm::{has_package_error_marker, matches_package_tree};
+use npm::has_package_error_marker;
 use npm_install::compact_npm_install;
 use pip::{compact_pip, looks_like_pip_install, matches_npm_install};
-use tree::compact_package_tree;
 
 #[cfg(test)]
 mod tests {
