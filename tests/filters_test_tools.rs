@@ -7,7 +7,6 @@ fn cargo_test_pipe_filter_matches_the_pinned_oracle() {
     let input = fixture("cargo_test_failing.txt");
     let expected = concat!(
         "test tests::div_by_zero ... FAILED\n",
-        "test tests::sub ... ok\n",
         "test tests::edge_overflow ... FAILED\n",
         "---- tests::div_by_zero stdout ----\n",
         "thread 'tests::div_by_zero' panicked at src/lib.rs:42:9:\n",
@@ -15,9 +14,10 @@ fn cargo_test_pipe_filter_matches_the_pinned_oracle() {
         "---- tests::edge_overflow stdout ----\n",
         "thread 'tests::edge_overflow' panicked at src/lib.rs:58:13:\n",
         "assertion `left == right` failed\n",
-        "left: 2147483647\n",
-        "right: -2147483648\n",
+        "  left: 2147483647\n",
+        " right: -2147483648\n",
         "res 3p 2f 0.01s\n",
+        "error: test failed, to rerun pass `--lib`\n",
     );
 
     assert!(test_tools::matches(&input));
@@ -326,6 +326,103 @@ fn cargo_test_stream_dispatch_compacts_nonzero_actionable_output() {
 }
 
 #[test]
+fn cargo_test_compacts_both_streams_and_keeps_whole_failure_reports() {
+    let stdout = concat!(
+        "\nrunning 3 tests\n",
+        "test tests::good ... ok\n",
+        "test tests::slow ... ignored, needs a network\n",
+        "test tests::wrong ... FAILED\n",
+        "\nfailures:\n\n",
+        "---- tests::wrong stdout ----\n",
+        "running 2 tests\n",
+        "test inner ... ok\n",
+        "failures:\n",
+        "    printed by the test\n",
+        "thread 'tests::wrong' panicked at src/lib.rs:3:5:\n",
+        "one\ntwo\nthree\nfour\nfive\n",
+        "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
+        "\n\nfailures:\n    tests::wrong\n",
+        "\ntest result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s\n",
+    );
+    let stderr = concat!(
+        "   Compiling demo v0.1.0 (/demo)\n",
+        "warning: function `unused` is never used\n",
+        " --> src/lib.rs:1:4\n",
+        "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s\n",
+        "     Running unittests src/lib.rs (target/debug/deps/demo-8326a0c2f4f6dd2c)\n",
+        "error: test failed, to rerun pass `--lib`\n",
+        "\nCaused by:\n",
+        "  process didn't exit successfully: `demo` (signal: 6, SIGABRT)\n",
+    );
+
+    let output = test_tools::dispatch_streams_argv(
+        &[b"cargo", b"test"],
+        stdout.as_bytes(),
+        stderr.as_bytes(),
+        101,
+        false,
+    )
+    .unwrap();
+
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "test tests::wrong ... FAILED\n",
+            "---- tests::wrong stdout ----\n",
+            "running 2 tests\n",
+            "test inner ... ok\n",
+            "failures:\n",
+            "    printed by the test\n",
+            "thread 'tests::wrong' panicked at src/lib.rs:3:5:\n",
+            "one\ntwo\nthree\nfour\nfive\n",
+            "res 1p 1f 1 ignored 0.01s\n",
+        )
+    );
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        concat!(
+            "warning: function `unused` is never used\n",
+            " --> src/lib.rs:1:4\n",
+            "error: test failed, to rerun pass `--lib`\n",
+            "Caused by:\n",
+            "  process didn't exit successfully: `demo` (signal: 6, SIGABRT)\n",
+        )
+    );
+}
+
+#[test]
+fn cargo_test_keeps_the_failure_list_when_nothing_else_names_the_tests() {
+    let report = concat!(
+        "\nrunning 2 tests\n..\n",
+        "failures:\n\nfailures:\n    tests::silent\n",
+        "\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; finished in 0.01s\n",
+    );
+    let output = test_tools::apply_matched(report.as_bytes()).unwrap();
+    assert_eq!(
+        String::from_utf8(output.bytes).unwrap(),
+        "failures:\n    tests::silent\nres 1p 1f 0.01s\n"
+    );
+}
+
+#[test]
+fn passing_report_is_compacted_beside_text_on_the_other_stream() {
+    let report = b"ok  \texample.com/a\t0.1s\n";
+    let notes = b"go: downloading example.com/b v1.0.0\n";
+    let run = |exit_code| {
+        test_tools::dispatch_streams_argv(&[b"go", b"test"], report, notes, exit_code, false)
+            .unwrap()
+    };
+
+    let passed = run(0);
+    assert_eq!(passed.stdout, b"all tests passed\n");
+    assert_eq!(passed.stderr, notes);
+
+    let failed = run(1);
+    assert_eq!(failed.stdout, report);
+    assert_eq!(failed.stderr, notes);
+}
+
+#[test]
 fn stream_dispatch_routes_direct_and_script_test_runners() {
     let cases: &[(&[&[u8]], &str)] = &[
         (&[b"jest"], "jest_failing.txt"),
@@ -471,12 +568,9 @@ fn pipe_dispatch_uses_the_pinned_first_match_order() {
     let output = test_tools::apply_matched(overlapping).unwrap();
 
     assert_eq!(output.evidence, EvidenceClass::FactComplete);
-    assert!(output.bytes.ends_with(b"res 0p 1f 0.1s\n"));
-    assert!(
-        !output
-            .bytes
-            .windows(12)
-            .any(|window| window == b"Test Suites:")
+    assert_eq!(
+        String::from_utf8(output.bytes).unwrap(),
+        "test x ... FAILED\nres 0p 1f 0.1s\nTest Suites: 1 failed, 1 total\n"
     );
 }
 

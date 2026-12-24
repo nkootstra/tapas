@@ -185,68 +185,75 @@ pub(crate) fn dispatch_streams_decision(
         }
         // Preserve the full report when there is no safe pytest summary.
         return Ok(
-            match apply_test_compaction(stdout, stderr, exit_code, apply_pytest) {
+            match apply_test_compaction(stdout, stderr, exit_code, matches_pytest, apply_pytest) {
                 StreamFilterDecision::Unchanged => StreamFilterDecision::Passthrough,
                 decision => decision,
             },
         );
     }
-    let compact: Option<Apply> = if command == b"cargo"
-        && arg1 == b"test"
-        && stream_matches(stdout, stderr, matches_cargo_test)
-    {
-        Some(apply_cargo_test)
-    } else if (matches!(command, b"jest" | b"vitest") || script_test)
+    if command == b"cargo" && arg1 == b"test" {
+        if !stream_matches(stdout, stderr, matches_cargo_test) {
+            return Ok(StreamFilterDecision::Unchanged);
+        }
+        // Cargo reports on stderr and the tests report on stdout.
+        return Ok(compact_owned_streams(stdout, stderr, |stream| {
+            Some(cargo::compact(stream))
+        }));
+    }
+    let compact: Option<(Matcher, Apply)> = if (matches!(command, b"jest" | b"vitest")
+        || script_test)
         && stream_matches(stdout, stderr, matches_jest)
     {
-        Some(apply_jest)
+        Some((matches_jest, apply_jest))
     } else if (script_test || command == b"mocha" || (command == b"node" && arg1 == b"--test"))
         && stream_matches(stdout, stderr, matches_js_test)
     {
-        Some(apply_js_test)
+        Some((matches_js_test, apply_js_test))
     } else if command == b"tsc" && stream_matches(stdout, stderr, matches_tsc) {
-        Some(apply_tsc)
+        Some((matches_tsc, apply_tsc))
     } else if command == b"go" && arg1 == b"test" && stream_matches(stdout, stderr, matches_go_test)
     {
-        Some(apply_go_test)
+        Some((matches_go_test, apply_go_test))
     } else {
         None
     };
 
     Ok(compact.map_or_else(
         || StreamFilterDecision::Unchanged,
-        |compact| apply_test_compaction(stdout, stderr, exit_code, compact),
+        |(matches, compact)| apply_test_compaction(stdout, stderr, exit_code, matches, compact),
     ))
 }
 
+/// Compacts the stream holding the report and keeps the other as it is. A
+/// failing run that wrote to both is left alone: its cause may be in either.
 fn apply_test_compaction(
     stdout: &[u8],
     stderr: &[u8],
     exit_code: i32,
+    matches: Matcher,
     compact: Apply,
 ) -> StreamFilterDecision {
-    if !stdout.is_empty() && !stderr.is_empty() {
+    if exit_code != 0 && !stdout.is_empty() && !stderr.is_empty() {
         return StreamFilterDecision::Unchanged;
     }
-    let Some(bytes) = compact(stdout, stderr) else {
+    let in_stdout = matches(stdout);
+    let report = if in_stdout { stdout } else { stderr };
+    let Some(bytes) = compact(report, b"") else {
         return StreamFilterDecision::Unchanged;
     };
     if exit_code != 0 && bytes == b"all tests passed\n" {
         return StreamFilterDecision::Unchanged;
     }
-    if stdout.is_empty() && !stderr.is_empty() {
-        StreamFilterDecision::Applied(StreamFilterOutput::new(
-            Vec::new(),
-            bytes,
-            EvidenceClass::FactComplete,
-        ))
+    let (stdout, stderr) = if in_stdout {
+        (bytes, stderr.to_vec())
     } else {
-        StreamFilterDecision::Applied(StreamFilterOutput::new(
-            bytes,
-            Vec::new(),
-            EvidenceClass::FactComplete,
-        ))
-    }
+        (stdout.to_vec(), bytes)
+    };
+    StreamFilterDecision::Applied(StreamFilterOutput::new(
+        stdout,
+        stderr,
+        EvidenceClass::FactComplete,
+    ))
 }
 
 fn stream_matches(stdout: &[u8], stderr: &[u8], matcher: fn(&[u8]) -> bool) -> bool {
