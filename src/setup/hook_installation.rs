@@ -163,6 +163,15 @@ fn setup(
         )?;
         return Ok(1);
     }
+    if *target == Target::Droid
+        && let Some(reason) = droid_hooks_elsewhere(config_path, existing.as_deref())?
+    {
+        writeln!(
+            stderr,
+            "{reason} Open /hooks in Droid and save a hook to move them to hooks.json, then run tapas --setup droid again."
+        )?;
+        return Ok(1);
+    }
     let root = match parse_config(existing.as_deref(), target.config_name(), stderr) {
         Ok(root) => root,
         Err(error) if error.kind() == io::ErrorKind::InvalidData => return Ok(1),
@@ -370,6 +379,47 @@ fn setup(
     }
     stdout.write_all(b"ok\n")?;
     Ok(0)
+}
+
+/// Why adding a `PreToolUse` hook to Droid's `hooks.json` would turn off hooks
+/// that the user has in another file of the same directory.
+fn droid_hooks_elsewhere(
+    config_path: &Path,
+    existing: Option<&[u8]>,
+) -> io::Result<Option<&'static str>> {
+    if existing.is_none()
+        && read_optional(
+            &config_path.with_file_name("hooks").join("hooks.json"),
+            MAX_CONFIG_BYTES,
+        )?
+        .is_some()
+    {
+        return Ok(Some(
+            "Droid stops reading hooks/hooks.json once hooks.json exists.",
+        ));
+    }
+    let event = Target::Droid.hook_event();
+    if existing
+        .and_then(|input| super::json::parse(input).ok())
+        .is_some_and(
+            |hooks| matches!(hooks.get(event), Some(Value::Array(entries)) if !entries.is_empty()),
+        )
+    {
+        return Ok(None);
+    }
+    // Droid accepts comments in this file, so an unreadable one may have hooks.
+    let replaced = read_optional(
+        &config_path.with_file_name("settings.json"),
+        MAX_CONFIG_BYTES,
+    )?
+    .is_some_and(|input| match super::hooks::parse_with_comments(&input) {
+        Some(settings) => settings
+            .get(b"hooks")
+            .is_some_and(|hooks| hooks.get(event).is_some()),
+        None => crate::filters::find_subslice(&input, event).is_some(),
+    });
+    Ok(replaced
+        .then_some("A PreToolUse hook in hooks.json would replace the ones in settings.json."))
 }
 
 fn relocate_hook_setup(

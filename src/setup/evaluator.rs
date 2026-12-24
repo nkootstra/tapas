@@ -81,7 +81,7 @@ pub fn hook_eval_for_target(
             updated.extend_from_slice(&command.command);
             updated
         }
-        Target::Claude | Target::Copilot | Target::Gemini | Target::OpenCode => {
+        Target::Claude | Target::Copilot | Target::Droid | Target::Gemini | Target::OpenCode => {
             let Some(updated) = wrap_commands(target, command, &value)? else {
                 return Ok(0);
             };

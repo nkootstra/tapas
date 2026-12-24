@@ -248,7 +248,7 @@ fn parse_hook(args: &[OsString]) -> Invocation<'_> {
     match request {
         Some((target, self_check)) => Invocation::HookEval { target, self_check },
         None => Invocation::UsageError(
-            b"--hook-eval requires claude, codex, copilot, gemini, or opencode",
+            b"--hook-eval requires claude, codex, copilot, droid, gemini, or opencode",
         ),
     }
 }

@@ -14,24 +14,27 @@ pub(super) fn add_hook(
     entry: &Value,
 ) -> Result<(Vec<u8>, bool), ()> {
     let event = target.hook_event();
+    let event_member = || member_bytes(event, &Value::Array(vec![entry.clone()]));
+    let first_member = || {
+        if target.events_at_root() {
+            event_member()
+        } else {
+            [&b"\"hooks\":{"[..], &event_member(), b"}"].concat()
+        }
+    };
     let Some(input) = existing else {
         let mut output = b"{".to_vec();
         output.extend_from_slice(target.new_config_members());
-        output.extend_from_slice(&member_bytes(b"hooks", &event_object(event, entry)));
+        output.extend_from_slice(&first_member());
         output.extend_from_slice(b"}\n");
         return Ok((output, false));
     };
-    validate_document(input)?;
-    let root = root_range(input)?;
-    let root_object = object_info(input, root)?;
-    let Some(hooks) = object_member(&root_object, b"hooks")? else {
-        let addition = member_bytes(b"hooks", &event_object(event, entry));
-        return Ok((insert_member(input, &root_object, &addition), false));
+    let Some(hooks_object) = events_object(input, target)? else {
+        let root = object_info(input, root_range(input)?)?;
+        return Ok((insert_member(input, &root, &first_member()), false));
     };
-    let hooks_object = object_info(input, hooks)?;
     let Some(events) = object_member(&hooks_object, event)? else {
-        let addition = member_bytes(event, &Value::Array(vec![entry.clone()]));
-        return Ok((insert_member(input, &hooks_object, &addition), false));
+        return Ok((insert_member(input, &hooks_object, &event_member()), false));
     };
     let elements = array_elements(input, events.clone())?;
     let matches = elements
@@ -54,12 +57,9 @@ pub(super) fn add_hook(
 }
 
 pub(super) fn remove_hook(input: &[u8], target: Target, entry: &Value) -> Result<RemoveResult, ()> {
-    validate_document(input)?;
-    let root = object_info(input, root_range(input)?)?;
-    let Some(hooks) = object_member(&root, b"hooks")? else {
+    let Some(hooks) = events_object(input, target)? else {
         return Ok(RemoveResult::Missing);
     };
-    let hooks = object_info(input, hooks)?;
     let Some(events) = object_member(&hooks, target.hook_event())? else {
         return Ok(RemoveResult::Missing);
     };
@@ -77,7 +77,18 @@ pub(super) fn remove_hook(input: &[u8], target: Target, entry: &Value) -> Result
     let Some(index) = matching.first().copied() else {
         return Ok(RemoveResult::Missing);
     };
-    let range = array_element_removal_range(&elements, index);
+    let mut range = array_element_removal_range(&elements, index);
+    // An empty list in Droid's file turns off the hooks for this event in the
+    // settings beside it, so remove the event as well.
+    if target.events_at_root() && elements.len() == 1 {
+        let members: Vec<_> = hooks
+            .members
+            .iter()
+            .map(|(_, key_start, value)| *key_start..value.end)
+            .collect();
+        let index = members.iter().position(|member| member.end > range.end);
+        range = array_element_removal_range(&members, index.ok_or(())?);
+    }
     Ok(RemoveResult::Removed(splice(
         input,
         range.start,
@@ -87,12 +98,9 @@ pub(super) fn remove_hook(input: &[u8], target: Target, entry: &Value) -> Result
 }
 
 pub(super) fn tapas_hook_count(input: &[u8], target: Target) -> Result<usize, ()> {
-    validate_document(input)?;
-    let root = object_info(input, root_range(input)?)?;
-    let Some(hooks) = object_member(&root, b"hooks")? else {
+    let Some(hooks) = events_object(input, target)? else {
         return Ok(0);
     };
-    let hooks = object_info(input, hooks)?;
     let Some(events) = object_member(&hooks, target.hook_event())? else {
         return Ok(0);
     };
@@ -164,8 +172,16 @@ fn validate_document(input: &[u8]) -> Result<(), ()> {
     Ok(())
 }
 
-fn event_object(event: &[u8], entry: &Value) -> Value {
-    Value::Object(vec![(event.to_vec(), Value::Array(vec![entry.clone()]))])
+/// The object that has the hook events as members, if the document has one.
+fn events_object(input: &[u8], target: Target) -> Result<Option<ObjectInfo>, ()> {
+    validate_document(input)?;
+    let root = object_info(input, root_range(input)?)?;
+    if target.events_at_root() {
+        return Ok(Some(root));
+    }
+    object_member(&root, b"hooks")?
+        .map(|hooks| object_info(input, hooks))
+        .transpose()
 }
 
 fn member_bytes(key: &[u8], value: &Value) -> Vec<u8> {
@@ -179,7 +195,8 @@ fn member_bytes(key: &[u8], value: &Value) -> Vec<u8> {
 #[derive(Clone)]
 struct ObjectInfo {
     range: Range<usize>,
-    members: Vec<(Vec<u8>, Range<usize>)>,
+    /// Each key, where it starts, and its value.
+    members: Vec<(Vec<u8>, usize, Range<usize>)>,
 }
 
 fn root_range(input: &[u8]) -> Result<Range<usize>, ()> {
@@ -212,7 +229,7 @@ fn object_info(input: &[u8], range: Range<usize>) -> Result<ObjectInfo, ()> {
         }
         let value_start = skip_ws(input, position + 1);
         let value_end = value_end(input, value_start)?;
-        members.push((key, value_start..value_end));
+        members.push((key, key_start, value_start..value_end));
         position = skip_ws(input, value_end);
         match input.get(position) {
             Some(b'}') if position == range.end - 1 => break,
@@ -227,11 +244,11 @@ fn object_member(object: &ObjectInfo, key: &[u8]) -> Result<Option<Range<usize>>
     let matching: Vec<_> = object
         .members
         .iter()
-        .filter(|(candidate, _)| candidate == key)
+        .filter(|(candidate, ..)| candidate == key)
         .collect();
     match matching.as_slice() {
         [] => Ok(None),
-        [(_, range)] => Ok(Some(range.clone())),
+        [(.., range)] => Ok(Some(range.clone())),
         _ => Err(()),
     }
 }
