@@ -17,7 +17,8 @@ pub(super) fn apply_cargo_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> 
 }
 
 /// Drops what a passing run repeats and keeps every other line, so a failing
-/// test keeps its whole message and anything it printed.
+/// test keeps its whole message and anything it printed. There is no line
+/// limit, because the cause can be in the middle of a long report.
 pub(super) fn compact(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let lines: Vec<&[u8]> = input.split(is_newline).collect();
@@ -47,7 +48,8 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
         } else if line.starts_with(b"---- ") && line.ends_with(b" ----") {
             in_report = true;
             reports += 1;
-        } else if line.starts_with(b"test result:") {
+        } else if line.starts_with(b"test result: ") && find_subslice(line, b" passed; ").is_some()
+        {
             write_cargo_result(&mut output, line);
             continue;
         } else if !in_report {
@@ -63,7 +65,7 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
         }
         append_line(&mut output, line);
     }
-    head_tail(output, 120, 80)
+    output
 }
 
 /// The length of the indented name list that closes a run's reports.
@@ -89,19 +91,18 @@ fn is_cargo_progress(line: &[u8]) -> bool {
             .iter()
             .all(|byte| matches!(byte, b'.' | b'i' | b' ' | b'/' | b'0'..=b'9'));
     }
-    line.starts_with(b"  ")
-        && [
-            b"Compiling ".as_slice(),
-            b"Finished `",
-            b"Finished test",
-            b"Running ",
-            b"Doc-tests ",
-            b"Downloading ",
-            b"Downloaded ",
-            b"Blocking waiting for ",
-        ]
-        .iter()
-        .any(|status| line.trim_ascii_start().starts_with(status))
+    // Cargo ends its status words at the twelfth column.
+    [
+        b"   Compiling ".as_slice(),
+        b"    Finished ",
+        b"     Running ",
+        b"   Doc-tests ",
+        b" Downloading ",
+        b"  Downloaded ",
+        b"    Blocking waiting for ",
+    ]
+    .iter()
+    .any(|status| line.starts_with(status))
 }
 
 fn write_cargo_result(output: &mut Vec<u8>, line: &[u8]) {
