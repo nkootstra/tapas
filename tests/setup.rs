@@ -9,6 +9,8 @@ mod codex;
 mod common;
 #[path = "setup/copilot.rs"]
 mod copilot;
+#[path = "setup/droid.rs"]
+mod droid;
 #[path = "setup/gemini.rs"]
 mod gemini;
 #[path = "setup/opencode.rs"]

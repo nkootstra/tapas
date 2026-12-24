@@ -59,16 +59,19 @@ fn help_exposes_only_the_milestone_cli_surface() {
         "--hook-eval claude",
         "--hook-eval codex",
         "--hook-eval copilot",
+        "--hook-eval droid",
         "--hook-eval gemini",
         "--hook-eval opencode",
         "--setup claude",
         "--setup codex",
         "--setup copilot",
+        "--setup droid",
         "--setup gemini",
         "--setup opencode",
         "--unsetup claude",
         "--unsetup codex",
         "--unsetup copilot",
+        "--unsetup droid",
         "--unsetup gemini",
         "--unsetup opencode",
     ] {
@@ -101,7 +104,7 @@ fn invalid_tapas_parameters_explain_the_error_and_show_full_help() {
         (&["--rewrite"][..], "--rewrite requires a command"),
         (
             &["--hook-eval", "cursor"][..],
-            "--hook-eval requires claude, codex, copilot, gemini, or opencode",
+            "--hook-eval requires claude, codex, copilot, droid, gemini, or opencode",
         ),
         (
             &["--setup", "cursor"][..],
@@ -181,6 +184,7 @@ fn completions_cover_the_tapas_surface_for_supported_shells() {
             "claude",
             "codex",
             "copilot",
+            "droid",
             "gemini",
             "opencode",
             "bash",
@@ -853,6 +857,29 @@ fn gemini_hook_replaces_the_tool_input_without_deciding_on_permission() {
             launcher.path().display()
         )
     );
+}
+
+#[test]
+fn droid_hook_rewrites_only_local_reads_and_leaves_approval_to_droid() {
+    let launcher = ReadLauncher::new("droid-hook");
+    let event = |command: &str| {
+        format!(
+            r#"{{"hook_event_name":"PreToolUse","tool_name":"Execute","cwd":"/tmp","tool_input":{{"command":"{command}","riskLevel":"low"}}}}"#
+        )
+    };
+
+    let read = launcher.run(&["--hook-eval", "droid"], event("git status").as_bytes());
+    assert_eq!(
+        String::from_utf8(read.stdout).unwrap(),
+        format!(
+            "{{\"hookSpecificOutput\":{{\"hookEventName\":\"PreToolUse\",\"updatedInput\":{{\"command\":\"{} git status\",\"riskLevel\":\"low\"}}}}}}\n",
+            launcher.path().display()
+        )
+    );
+
+    let push = launcher.run(&["--hook-eval", "droid"], event("git push").as_bytes());
+    assert!(push.status.success());
+    assert!(push.stdout.is_empty());
 }
 
 // Gemini matches its allow and deny rules against the rewritten command, so a

@@ -62,7 +62,7 @@ fn tapas_in(home: &Path, current_dir: &Path, path: &Path, args: &[&str]) -> Outp
 fn hook_in(home: &Path, current_dir: &Path, target: &str, input: &[u8]) -> Output {
     let _guard = TAPAS_PROCESS.lock().unwrap();
     let mut hook = Command::new(env!("CARGO_BIN_EXE_tapas"));
-    if target == "gemini" {
+    if matches!(target, "droid" | "gemini") {
         // Setup installs this hook under a name that only reads local files.
         std::os::unix::process::CommandExt::arg0(&mut hook, "tapas-read");
     }
@@ -766,7 +766,7 @@ fn agent_hooks_wrap_only_authorized_dynamic_routes_and_codex_and_gemini_stay_sta
             .is_empty()
         );
     }
-    for target in ["codex", "gemini"] {
+    for target in ["codex", "droid", "gemini"] {
         assert!(
             hook_in(&home, &project, target, event.as_bytes())
                 .stdout

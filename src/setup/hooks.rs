@@ -55,21 +55,30 @@ pub(super) fn ensure_hook(root: &mut Value, hook_command: &[u8]) -> Result<bool,
 
 pub(super) fn hook_entry(target: Target, hook_command: &[u8]) -> Value {
     let (matcher, timeout) = target.hook_matcher_and_timeout();
+    let mut handler = vec![
+        (b"type".to_vec(), Value::String(b"command".to_vec())),
+        (b"command".to_vec(), Value::String(hook_command.to_vec())),
+        (b"timeout".to_vec(), Value::Number(timeout.to_vec())),
+    ];
+    if target == Target::Droid {
+        // Without this, Droid rates every rewritten command as high risk.
+        handler.push((b"preserveRiskLevel".to_vec(), Value::Bool(true)));
+    }
     Value::Object(vec![
         (b"matcher".to_vec(), Value::String(matcher.to_vec())),
         (
             b"hooks".to_vec(),
-            Value::Array(vec![Value::Object(vec![
-                (b"type".to_vec(), Value::String(b"command".to_vec())),
-                (b"command".to_vec(), Value::String(hook_command.to_vec())),
-                (b"timeout".to_vec(), Value::Number(timeout.to_vec())),
-            ])]),
+            Value::Array(vec![Value::Object(handler)]),
         ),
     ])
 }
 
 pub(super) fn hook_exists(root: &Value, target: Target, owned_entry: &Value) -> Result<bool, ()> {
-    let Some(hooks) = root.get(b"hooks") else {
+    let hooks = if target.events_at_root() {
+        root
+    } else if let Some(hooks) = root.get(b"hooks") {
+        hooks
+    } else {
         return Ok(false);
     };
     if !matches!(hooks, Value::Object(_)) {
@@ -652,14 +661,17 @@ pub(super) fn validate_hook(executable: &Path, target: Target) -> io::Result<boo
 }
 
 pub(super) fn contains_conflicting_integration(input: &[u8]) -> bool {
-    match json::parse(input) {
-        Ok(value) => json_integration_conflict(&value),
-        // Gemini also reads settings with comments, which are not valid JSON.
-        Err(_) => match json::parse(&without_comments(input)) {
-            Ok(value) => json_integration_conflict(&value),
-            Err(_) => toml_hook_conflict(input),
-        },
-    }
+    parse_with_comments(input).map_or_else(
+        || toml_hook_conflict(input),
+        |value| json_integration_conflict(&value),
+    )
+}
+
+/// Droid and Gemini also read settings with comments, which are not valid JSON.
+pub(super) fn parse_with_comments(input: &[u8]) -> Option<Value> {
+    json::parse(input)
+        .or_else(|_| json::parse(&without_comments(input)))
+        .ok()
 }
 
 /// Removes `//` and `/* */` comments outside JSON strings.
