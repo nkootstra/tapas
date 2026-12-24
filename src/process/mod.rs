@@ -635,14 +635,14 @@ fn no_output_hint(argv: &[OsString], exit_code: i32) -> Vec<u8> {
         .first()
         .and_then(|program| crate::catalog::command_basename(program.as_os_str()))
         .map_or(b"command".as_slice(), |name| name.as_encoded_bytes());
+    let bytes: Vec<&[u8]> = argv.iter().map(|word| word.as_encoded_bytes()).collect();
     if exit_code == 0
         && command == b"git"
-        && argv
-            .get(1)
-            .is_some_and(|subcommand| matches!(subcommand.as_encoded_bytes(), b"status" | b"diff"))
+        && let Some(subcommand @ (&b"status" | &b"diff")) =
+            bytes.get(crate::filters::git::subcommand_index(&bytes))
     {
         let mut hint = b"(tapas: no changes; git ".to_vec();
-        hint.extend_from_slice(argv[1].as_encoded_bytes());
+        hint.extend_from_slice(subcommand);
         hint.extend_from_slice(b" exited 0 with no output)\n");
         return hint;
     }

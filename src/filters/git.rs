@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use super::{
     EvidenceClass, FilterError, FilterOutput, StreamFilterDecision, StreamFilterInput,
     StreamFilterOutput, command_basename, find_subslice, rfind_subslice, strip_ansi,
@@ -92,7 +94,7 @@ pub fn dispatch_argv(
     exit_code: i32,
     lossless: bool,
 ) -> Result<FilterOutput, FilterError> {
-    try_dispatch_argv(argv, stdout, exit_code, lossless)
+    try_dispatch_argv(&without_global_options(argv), stdout, exit_code, lossless)
         .map(|output| output.unwrap_or_else(|| passthrough(stdout)))
 }
 
@@ -100,6 +102,36 @@ fn compact_blame(input: &[u8]) -> FilterOutput {
     match apply_blame(input) {
         Some(bytes) => FilterOutput::new(bytes, EvidenceClass::FactComplete),
         None => passthrough(input),
+    }
+}
+
+/// The index of git's subcommand, after any global options such as `-C dir`.
+/// An option that is not listed is returned as the subcommand, which no filter
+/// claims.
+pub(crate) fn subcommand_index(argv: &[&[u8]]) -> usize {
+    const VALUED: &[u8] = b"-C -c --git-dir --work-tree --namespace --config-env";
+    const BARE: &[u8] = b"--no-pager -P -p --paginate --no-optional-locks --literal-pathspecs \
+        --no-replace-objects --bare";
+    let mut index = 1;
+    while let Some(argument) = argv.get(index) {
+        if let Some(consumed) = crate::invocation_policy::option_consumption(argument, VALUED) {
+            index += consumed;
+        } else if crate::catalog::is_word(BARE, argument) {
+            index += 1;
+        } else {
+            break;
+        }
+    }
+    index
+}
+
+/// `argv` with the subcommand in second place.
+fn without_global_options<'a, 'b>(argv: &'b [&'a [u8]]) -> Cow<'b, [&'a [u8]]> {
+    let index = subcommand_index(argv);
+    if index <= 1 || index >= argv.len() {
+        Cow::Borrowed(argv)
+    } else {
+        Cow::Owned([&argv[..1], &argv[index..]].concat())
     }
 }
 
@@ -399,6 +431,7 @@ pub(crate) fn dispatch_streams_decision(
     if command_basename(argv[0]) != b"git" {
         return Ok(StreamFilterDecision::Passthrough);
     }
+    let argv = &*without_global_options(argv);
     if lossless || exit_code != 0 {
         return Ok(StreamFilterDecision::Unchanged);
     }
