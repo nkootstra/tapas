@@ -59,35 +59,6 @@ fn dependency_trees_keep_every_entry_and_its_level() {
 }
 
 #[test]
-fn pnpm_outdated_compacts_only_the_strict_human_table() {
-    let table = concat!(
-        "\u{250c}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{252c}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{252c}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2510}\n",
-        "\u{2502} Package \u{2502} Current \u{2502} Latest  \u{2502}\n",
-        "\u{251c}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{253c}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{253c}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2524}\n",
-        "\u{2502} chalk   \u{2502} 4.1.2   \u{2502} 5.3.0   \u{2502}\n",
-        "\u{2502} vite    \u{2502} 5.0.0   \u{2502} 6.0.0   \u{2502}\n",
-        "\u{2514}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2534}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2534}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2518}\n",
-    );
-    for argv in [
-        &[b"pnpm".as_slice(), b"outdated"][..],
-        &[b"pnpm".as_slice(), b"outdated", b"--format", b"table"][..],
-        &[b"pnpm".as_slice(), b"outdated", b"--format=table"][..],
-    ] {
-        let output =
-            package::dispatch_streams_argv(argv, table.as_bytes(), b"warning\n", 0, false).unwrap();
-        assert_eq!(
-            output,
-            StreamFilterOutput::new(
-                b"Package Current Latest\nchalk 4.1.2 5.3.0\nvite 5.0.0 6.0.0\n".to_vec(),
-                b"warning\n".to_vec(),
-                EvidenceClass::FactComplete,
-            ),
-            "{argv:?}",
-        );
-    }
-}
-
-#[test]
 fn pnpm_machine_formats_unknown_shapes_and_failures_stay_exact() {
     type Case<'a> = (&'a [&'a [u8]], &'a [u8], i32);
     let tree = fixture("pnpm_list.txt");

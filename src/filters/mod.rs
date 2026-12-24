@@ -1,3 +1,4 @@
+pub(crate) mod boxed;
 pub mod build;
 pub mod data;
 pub mod diagnostics;

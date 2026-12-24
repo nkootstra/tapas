@@ -555,7 +555,18 @@ fn filter_captured_output_with_filters<'a>(
         }
     }
 
-    let result = if should_content_redispatch(argv) {
+    // Other programs, such as `sed`, may print a file with a drawn table.
+    let table = argv
+        .first()
+        .filter(|program| crate::catalog::should_auto_wrap(program))
+        .and_then(|_| crate::filters::boxed::compact_tables(&captured.stdout));
+    let result = if let Some(bytes) = table {
+        crate::pipeline::DispatchResult {
+            bytes: Cow::Owned(bytes),
+            filter_name: "tables",
+            evidence: EvidenceClass::FactComplete,
+        }
+    } else if should_content_redispatch(argv) {
         crate::pipeline::filter(&captured.stdout)
     } else if crate::filters::generic::matches(&captured.stdout) {
         match crate::filters::generic::apply_matched(&captured.stdout) {

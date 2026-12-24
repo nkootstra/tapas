@@ -1349,6 +1349,45 @@ fn git_pull_and_push_compaction_keeps_descriptors_separate() {
 }
 
 #[test]
+fn drawn_tables_lose_their_borders_and_keep_every_cell() {
+    let table = concat!(
+        "2 vulnerabilities\n",
+        "┌──────────┬───────────────────┐\n",
+        "│ critical │ unsafe random     │\n",
+        "│          │ function          │\n",
+        "├──────────┼───────────────────┤\n",
+        "│ Package  │ form-data         │\n",
+        "└──────────┴───────────────────┘\n",
+        "┌──────────┬───────────────────┐\n",
+        "│ high     │ Command Injection │\n",
+        "└──────────┴───────────────────┘\n",
+        "Severity: 1 high | 1 critical\n",
+    );
+    let shorter = concat!(
+        "2 vulnerabilities\n",
+        "critical | unsafe random\n | function\nPackage | form-data\n\n",
+        "high | Command Injection\n",
+        "Severity: 1 high | 1 critical\n",
+    );
+    // A cell that holds a border character makes the columns uncertain.
+    let uncertain = table.replace("form-data ", "form│data ");
+    for (command, input, expected) in [
+        ("audit", table, shorter),
+        ("outdated", table, shorter),
+        ("audit", &uncertain, &uncertain),
+    ] {
+        let script = format!("#!/bin/sh\ncat <<'END'\n{input}END\nexit 1\n");
+        let pnpm = FakeCommand::new("pnpm", script.as_bytes());
+        let args = [pnpm.path().as_os_str().to_owned(), OsString::from(command)];
+        let mut stdout = Vec::new();
+        let report = run(&args, &mut stdout, &mut Vec::new(), RunOptions::default())
+            .expect("run a command that draws tables");
+        assert_eq!(report.exit_code, 1);
+        assert_eq!(String::from_utf8(stdout).unwrap(), expected);
+    }
+}
+
+#[test]
 fn a_runner_install_before_the_tool_keeps_its_messages_and_the_tool_filter() {
     let uv = FakeCommand::new(
         "uv",
