@@ -22,6 +22,7 @@ pub(super) fn run(
         }
         Invocation::Filters => write_filters(stdout),
         Invocation::Stats(options) => super::stats::run(options, stdout, stderr),
+        Invocation::Discover(options) => super::discover::run(options, stdout, stderr),
         Invocation::Completions(shell) => {
             crate::completions::write(shell, stdout)?;
             Ok(0)

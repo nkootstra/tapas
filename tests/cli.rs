@@ -55,6 +55,7 @@ fn help_exposes_only_the_milestone_cli_surface() {
     for option in [
         "--filters",
         "--completions bash",
+        "--discover [--since YYYY-MM-DD] [--json]",
         "--raw",
         "--explain",
         "--rewrite",
@@ -82,7 +83,7 @@ fn help_exposes_only_the_milestone_cli_surface() {
     ] {
         assert!(help.contains(option), "missing {option:?} in {help:?}");
     }
-    for deferred in ["smll", "--discover", "--err", "--test"] {
+    for deferred in ["smll", "--err", "--test"] {
         assert!(
             !help.contains(deferred),
             "unexpected {deferred:?} in {help:?}"
@@ -179,6 +180,7 @@ fn completions_cover_the_tapas_surface_for_supported_shells() {
             "--help",
             "--version",
             "--filters",
+            "--discover",
             "--raw",
             "--explain",
             "--rewrite",
@@ -652,7 +654,6 @@ fn rewrite_and_non_codex_hooks_follow_unambiguous_runner_chains() {
 #[test]
 fn deferred_state_modes_are_actionable_usage_errors() {
     for args in [
-        &["--discover"][..],
         &["--err", "git", "status"][..],
         &["--test", "git", "status"][..],
     ] {
