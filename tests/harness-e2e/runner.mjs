@@ -9,7 +9,7 @@ import { LLMock } from "@copilotkit/aimock";
 import { createRunner } from "./run.mjs";
 
 const harness = process.env.TAPAS_HARNESS;
-assert.match(harness ?? "", /^(claude|codex|gemini|opencode|opencode2)$/, "set TAPAS_HARNESS");
+assert.match(harness ?? "", /^(claude|codex|copilot|gemini|opencode|opencode2)$/, "set TAPAS_HARNESS");
 
 const testRoot = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(testRoot, "../..");
@@ -178,6 +178,8 @@ function createHarnessAdapter(name) {
       return createClaudeAdapter();
     case "codex":
       return createCodexAdapter();
+    case "copilot":
+      return createCopilotAdapter();
     case "gemini":
       return createGeminiAdapter();
     case "opencode":
@@ -253,6 +255,25 @@ stream_max_retries = 0
       [join(codexHome, "hooks.json"), "hooks.json"],
       [join(codexHome, "config.toml"), "config.toml"],
     ],
+  };
+}
+
+function createCopilotAdapter() {
+  return {
+    binary: join(binaries, "copilot"),
+    shellToolNames: ["bash"],
+    configure: async () => {
+      Object.assign(environment, {
+        COPILOT_OFFLINE: "true",
+        COPILOT_PROVIDER_TYPE: "openai",
+        COPILOT_PROVIDER_BASE_URL: `${mock.url}/v1`,
+        COPILOT_PROVIDER_API_KEY: "tapas-mock-key",
+        COPILOT_PROVIDER_WIRE_API: "completions",
+        COPILOT_MODEL: "gpt-4.1",
+      });
+    },
+    invocation: () => ["--prompt", prompt, "--allow-all-tools", "--no-auto-update"],
+    artifactPaths: () => [[join(home, ".copilot/hooks/tapas.json"), "tapas.json"]],
   };
 }
 

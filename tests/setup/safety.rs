@@ -8,6 +8,7 @@ fn unsetup_preserves_unrelated_edits_made_after_setup() {
     for (target, config_suffix) in [
         ("claude", ".claude/settings.json"),
         ("codex", ".codex/hooks.json"),
+        ("copilot", ".copilot/hooks/tapas.json"),
         ("gemini", ".gemini/settings.json"),
     ] {
         let home = TestHome::new();
@@ -81,6 +82,7 @@ fn setup_refuses_symlinked_configuration_for_each_target() {
     for (target_name, config_suffix) in [
         ("claude", ".claude/settings.json"),
         ("codex", ".codex/hooks.json"),
+        ("copilot", ".copilot/hooks/tapas.json"),
         ("gemini", ".gemini/settings.json"),
     ] {
         let home = TestHome::new();
@@ -110,6 +112,7 @@ fn unsetup_refuses_symlinked_configuration_for_each_target() {
     for (target_name, config_suffix) in [
         ("claude", ".claude/settings.json"),
         ("codex", ".codex/hooks.json"),
+        ("copilot", ".copilot/hooks/tapas.json"),
         ("gemini", ".gemini/settings.json"),
     ] {
         let home = TestHome::new();

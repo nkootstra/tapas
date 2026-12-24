@@ -141,6 +141,7 @@ pub const COMMANDS: &[Command] = &[
         usage: &[
             "tapas --hook-eval claude",
             "tapas --hook-eval codex",
+            "tapas --hook-eval copilot",
             "tapas --hook-eval gemini",
             "tapas --hook-eval opencode",
         ],
@@ -162,6 +163,7 @@ pub const COMMANDS: &[Command] = &[
         usage: &[
             "tapas --setup claude [--dry-run]",
             "tapas --setup codex [--dry-run]",
+            "tapas --setup copilot [--dry-run]",
             "tapas --setup gemini [--dry-run]",
             "tapas --setup opencode [--dry-run] [--force]",
         ],
@@ -177,6 +179,7 @@ pub const COMMANDS: &[Command] = &[
         usage: &[
             "tapas --unsetup claude [--dry-run]",
             "tapas --unsetup codex [--dry-run]",
+            "tapas --unsetup copilot [--dry-run]",
             "tapas --unsetup gemini [--dry-run]",
             "tapas --unsetup opencode [--dry-run]",
         ],

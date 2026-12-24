@@ -217,7 +217,7 @@ pub(super) fn reads_local_files(words: &[Vec<u8>]) -> bool {
         && words_read_only(words)
 }
 
-fn words_read_only(words: &[Vec<u8>]) -> bool {
+pub(super) fn words_read_only(words: &[Vec<u8>]) -> bool {
     let program = crate::catalog::command_basename_bytes(&words[0]);
     let form = |form: &str| {
         form.split(' ').enumerate().all(|(index, word)| {
