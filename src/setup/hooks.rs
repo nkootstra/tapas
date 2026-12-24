@@ -55,17 +55,22 @@ pub(super) fn ensure_hook(root: &mut Value, hook_command: &[u8]) -> Result<bool,
 
 pub(super) fn hook_entry(target: Target, hook_command: &[u8]) -> Value {
     let (matcher, timeout) = target.hook_matcher_and_timeout();
+    let matcher = (b"matcher".to_vec(), Value::String(matcher.to_vec()));
     let mut handler = vec![
         (b"type".to_vec(), Value::String(b"command".to_vec())),
         (b"command".to_vec(), Value::String(hook_command.to_vec())),
         (b"timeout".to_vec(), Value::Number(timeout.to_vec())),
     ];
+    if target == Target::Cursor {
+        handler.push(matcher);
+        return Value::Object(handler);
+    }
     if target == Target::Droid {
         // Without this, Droid rates every rewritten command as high risk.
         handler.push((b"preserveRiskLevel".to_vec(), Value::Bool(true)));
     }
     Value::Object(vec![
-        (b"matcher".to_vec(), Value::String(matcher.to_vec())),
+        matcher,
         (
             b"hooks".to_vec(),
             Value::Array(vec![Value::Object(handler)]),
@@ -708,8 +713,10 @@ fn json_integration_conflict(value: &Value) -> bool {
         if matches!(key.as_slice(), b"command" | b"plugin" | b"plugins") {
             return integration_value_conflict(value);
         }
-        matches!(key.as_slice(), b"hooks" | b"PreToolUse" | b"BeforeTool")
-            && json_integration_conflict(value)
+        matches!(
+            key.as_slice(),
+            b"hooks" | b"PreToolUse" | b"preToolUse" | b"BeforeTool"
+        ) && json_integration_conflict(value)
             || matches!(value, Value::Array(items) if items.iter().any(json_integration_conflict))
     })
 }

@@ -38,6 +38,20 @@ pub fn hook_eval_for_target(
     if self_check {
         return Ok(i32::from(!accepts_command(target, b"git status")));
     }
+    if target != Target::Cursor {
+        return evaluate(target, stdin, stdout);
+    }
+    // Cursor can block the command when the answer is not a JSON object, so
+    // give an empty one to leave the command alone, also after an error.
+    let mut answer = Vec::new();
+    if evaluate(target, stdin, &mut answer).is_err() || answer.is_empty() {
+        answer = b"{}\n".to_vec();
+    }
+    stdout.write_all(&answer)?;
+    Ok(0)
+}
+
+fn evaluate(target: Target, stdin: &mut dyn Read, stdout: &mut dyn Write) -> io::Result<i32> {
     let limit = if target == Target::Copilot {
         MAX_OUTPUT_HOOK_INPUT
     } else {
@@ -81,7 +95,7 @@ pub fn hook_eval_for_target(
             updated.extend_from_slice(&command.command);
             updated
         }
-        Target::Claude | Target::Copilot | Target::Droid | Target::Gemini | Target::OpenCode => {
+        _ => {
             let Some(updated) = wrap_commands(target, command, &value)? else {
                 return Ok(0);
             };
@@ -102,6 +116,12 @@ pub fn hook_eval_for_target(
         .insert(b"command", Value::String(updated_command))
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "tool_input is not an object"))?;
 
+    if target == Target::Cursor {
+        let output = Value::Object(vec![(b"updated_input".to_vec(), updated_input)]);
+        stdout.write_all(&json::serialize(&output))?;
+        stdout.write_all(b"\n")?;
+        return Ok(0);
+    }
     let mut hook_output = Vec::with_capacity(2 + usize::from(target.grants_rewrite_permission()));
     hook_output.push((
         b"hookEventName".to_vec(),

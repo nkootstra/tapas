@@ -9,6 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 fn tapas(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_tapas"))
         .args(args)
+        // A setup that should be refused must not reach the real profile.
+        .env("HOME", env!("CARGO_TARGET_TMPDIR"))
         .output()
         .expect("run tapas")
 }
@@ -59,18 +61,21 @@ fn help_exposes_only_the_milestone_cli_surface() {
         "--hook-eval claude",
         "--hook-eval codex",
         "--hook-eval copilot",
+        "--hook-eval cursor",
         "--hook-eval droid",
         "--hook-eval gemini",
         "--hook-eval opencode",
         "--setup claude",
         "--setup codex",
         "--setup copilot",
+        "--setup cursor",
         "--setup droid",
         "--setup gemini",
         "--setup opencode",
         "--unsetup claude",
         "--unsetup codex",
         "--unsetup copilot",
+        "--unsetup cursor",
         "--unsetup droid",
         "--unsetup gemini",
         "--unsetup opencode",
@@ -103,11 +108,11 @@ fn invalid_tapas_parameters_explain_the_error_and_show_full_help() {
         (&["--explain"][..], "--explain requires a command"),
         (&["--rewrite"][..], "--rewrite requires a command"),
         (
-            &["--hook-eval", "cursor"][..],
-            "--hook-eval requires claude, codex, copilot, droid, gemini, or opencode",
+            &["--hook-eval", "windsurf"][..],
+            "--hook-eval requires claude, codex, copilot, cursor, droid, gemini, or opencode",
         ),
         (
-            &["--setup", "cursor"][..],
+            &["--setup", "windsurf"][..],
             "invalid --setup or --unsetup arguments",
         ),
         (
@@ -184,6 +189,7 @@ fn completions_cover_the_tapas_surface_for_supported_shells() {
             "claude",
             "codex",
             "copilot",
+            "cursor",
             "droid",
             "gemini",
             "opencode",
@@ -663,7 +669,7 @@ fn deferred_state_modes_are_actionable_usage_errors() {
 
 #[test]
 fn unsupported_setup_targets_are_usage_errors() {
-    for args in [&["--setup=cursor"][..], &["--unsetup", "cursor"][..]] {
+    for args in [&["--setup=windsurf"][..], &["--unsetup", "windsurf"][..]] {
         let output = tapas(args);
 
         assert_eq!(output.status.code(), Some(2), "args: {args:?}");
@@ -880,6 +886,31 @@ fn droid_hook_rewrites_only_local_reads_and_leaves_approval_to_droid() {
     let push = launcher.run(&["--hook-eval", "droid"], event("git push").as_bytes());
     assert!(push.status.success());
     assert!(push.stdout.is_empty());
+}
+
+// Cursor may block a command when the hook's answer is not a JSON object.
+#[test]
+fn cursor_hook_always_answers_with_an_object() {
+    let launcher = ReadLauncher::new("cursor-hook");
+    let event = |command: &str| {
+        format!(
+            r#"{{"hook_event_name":"preToolUse","tool_name":"Shell","cwd":"","tool_input":{{"command":"{command}","working_directory":"/tmp"}}}}"#
+        )
+    };
+    let rewritten = format!(
+        "{{\"updated_input\":{{\"command\":\"{} git status\",\"working_directory\":\"/tmp\"}}}}\n",
+        launcher.path().display()
+    );
+    for (input, expected) in [
+        (event("git status"), rewritten.as_str()),
+        (event("git push"), "{}\n"),
+        ("not json".to_owned(), "{}\n"),
+        (event(&"x".repeat(70_000)), "{}\n"),
+    ] {
+        let output = launcher.run(&["--hook-eval", "cursor"], input.as_bytes());
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    }
 }
 
 // Gemini matches its allow and deny rules against the rewritten command, so a

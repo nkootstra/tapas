@@ -62,7 +62,7 @@ fn tapas_in(home: &Path, current_dir: &Path, path: &Path, args: &[&str]) -> Outp
 fn hook_in(home: &Path, current_dir: &Path, target: &str, input: &[u8]) -> Output {
     let _guard = TAPAS_PROCESS.lock().unwrap();
     let mut hook = Command::new(env!("CARGO_BIN_EXE_tapas"));
-    if matches!(target, "droid" | "gemini") {
+    if matches!(target, "cursor" | "droid" | "gemini") {
         // Setup installs this hook under a name that only reads local files.
         std::os::unix::process::CommandExt::arg0(&mut hook, "tapas-read");
     }
