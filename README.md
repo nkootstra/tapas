@@ -414,12 +414,17 @@ Cursor, Droid and Gemini. It leaves the rest byte-for-byte as written, so
 the operators still decide what runs. A supported command may end in `2>&1` or
 `2>/dev/null`. With `2>&1`, stderr text follows stdout instead of interleaving
 with it. `2>/dev/null` also hides Tapas's own diagnostics. Commands with other
-redirects stay unwrapped, and so do pipelines, with one exception. When `grep -n`
+redirects stay unwrapped, and so do pipelines, with two exceptions. When `grep -n`
 or `rg -n` feeds `head` or `tail`, as in `grep -rn foo src | head -50`, Tapas adds
 `| tapas --group-hits` at the end (`tapas-read` for Cursor, Droid and Gemini CLI). Plain `grep`
 filters may stand in between, as in `grep -rn foo src | grep -v test | head -50`.
 `head` still picks the same lines and the search can still stop early; only paths that repeat the previous line's path are
 dropped. `--stats` does not count these calls.
+The second exception is for Claude and OpenCode. When a test, build, lint or package command
+feeds `head` or `tail`, as in `cargo test 2>&1 | tail -40`, Tapas adds
+`| tapas --filter-output cargo test`. That stage does not run the command. It shortens the lines
+that `tail` picked with the filter for that command, and treats them as a failed run, because a
+pipeline hides how the command ended.
 Arguments the shell expands, such as `src/*.rs`, `--include=*.rs`, `~/src` and
 `$DIR/a.rs`, are kept as written and expand as usual. A command is left unwrapped
 when an argument starts with a wildcard, as in `grep -n foo *.rs`, because a file

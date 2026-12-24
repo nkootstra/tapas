@@ -1024,7 +1024,7 @@ fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
         // repeat a command leaves the whole call as written.
         for command in [
             "cd web && unknown-tool --flag",
-            "cd web && cargo test | head",
+            "cd web && git log | head",
             "git status && echo $(git diff; ls)",
             "git status && echo `git diff`",
             "echo \"$(printf %s \"; git status; \")\"",
@@ -1145,6 +1145,100 @@ fn claude_and_opencode_hooks_group_numbered_searches_after_head() {
             );
         }
     }
+}
+
+#[test]
+fn claude_and_opencode_hooks_shorten_reports_after_tail() {
+    let executable = env!("CARGO_BIN_EXE_tapas");
+    for target in ["claude", "opencode"] {
+        let hook = |mode: &str, command: &str| {
+            let input =
+                format!(r#"{{"permission_mode":"{mode}","tool_input":{{"command":{command:?}}}}}"#);
+            let output = tapas_with_stdin(&["--hook-eval", target], input.as_bytes(), &[]);
+            String::from_utf8(output.stdout).expect("UTF-8 hook output")
+        };
+        for (piped, command, rest) in [
+            ("cargo test 2>&1 | tail -40", "cargo test", ""),
+            (
+                "cd web && npm test -- 'a | b' | tail -n 20",
+                "npm test -- 'a | b'",
+                "; echo done",
+            ),
+            (
+                "npx vitest run src/*.ts 2>&1 | grep -v skip | head -60",
+                "npx vitest run src/*.ts",
+                "",
+            ),
+        ] {
+            let expected = format!("{piped} | '{executable}' --filter-output {command}{rest}");
+            let expected = if target == "claude" {
+                format!("\"command\":{expected:?}")
+            } else {
+                format!("{expected}\n")
+            };
+            let stdout = hook("default", &format!("{piped}{rest}"));
+            assert!(stdout.contains(&expected), "{target}: {piped}: {stdout:?}");
+        }
+        for command in [
+            // A cut can fall in the middle of what these filters read as one record.
+            "git status | head -5",
+            "docker ps | tail -5",
+            // Output for programs, and commands that are not Tapas's own.
+            "npm ls --json | head -50",
+            "node build.js | tail -5",
+            "cargo test | tail -f",
+            "cargo test | sort | tail -5",
+            "cargo test | tail -5 > out",
+        ] {
+            assert!(
+                !hook("default", command).contains("--filter-output"),
+                "{command}"
+            );
+        }
+    }
+    let auto = br#"{"permission_mode":"auto","tool_input":{"command":"cargo test | tail -5"}}"#;
+    assert!(
+        tapas_with_stdin(&["--hook-eval", "claude"], auto, &[])
+            .stdout
+            .is_empty()
+    );
+}
+
+#[test]
+fn filter_output_shortens_part_of_a_report_without_claiming_success() {
+    let part = b"test a::works ... ok\n\
+        test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\n\
+        error: 1 target failed:\n    `--test cli`\n";
+    let command = ["--filter-output", "cargo", "test"];
+    let shortened = tapas_with_stdin(&command, part, &[]);
+    assert_eq!(shortened.status.code(), Some(0));
+    let text = String::from_utf8(shortened.stdout).expect("UTF-8 output");
+    assert!(
+        text.len() < part.len() && !text.contains("a::works"),
+        "{text}"
+    );
+    assert!(
+        text.contains("error: 1 target failed:\n    `--test cli`\n"),
+        "{text}"
+    );
+
+    for (args, input, env) in [
+        (&command[..], &part[..], &[("TAPAS_LOSSLESS", "1")][..]),
+        (&command, b"  no report\n\n\n\xff", &[]),
+        (
+            &["--filter-output", "npm", "run", "x"],
+            b"a:   1\n  b:  2\n",
+            &[],
+        ),
+    ] {
+        assert_eq!(tapas_with_stdin(args, input, env).stdout, input);
+    }
+    assert_eq!(
+        tapas_with_stdin(&["--filter-output"], b"", &[])
+            .status
+            .code(),
+        Some(2)
+    );
 }
 
 #[test]

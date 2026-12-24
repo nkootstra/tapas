@@ -195,7 +195,7 @@ fn shortened_result(event: &Value) -> Option<Value> {
     }
     let command = without_stderr_redirects(&call[last.clone()]);
     let input = [output, "\n"].concat().into_bytes();
-    let mut shortened = if numbered_search_into_head(command) {
+    let mut shortened = if stage_after_line_limit(command).as_deref() == Some(b"--group-hits") {
         let grouped = crate::filters::listing::group_hits(&input);
         (grouped.len() < input.len()).then_some(grouped)?
     } else {
@@ -354,12 +354,14 @@ fn wrap_commands(
     let mut copied = 0;
     for span in commands {
         let command = without_stderr_redirects(&call[span.clone()]);
-        if numbered_search_into_head(command) {
+        if let Some(stage) = stage_after_line_limit(command)
+            && (stage == b"--group-hits" || !target.rewrites_local_reads_only() && !auto)
+        {
             let end = span.start + call[span].trim_ascii_end().len();
             updated.extend_from_slice(&call[copied..end]);
             updated.extend_from_slice(b" | ");
             updated.extend_from_slice(&launcher);
-            updated.extend_from_slice(b"--group-hits");
+            updated.extend_from_slice(&stage);
             copied = end;
             continue;
         }
@@ -382,21 +384,47 @@ fn wrap_commands(
     Ok(Some(updated))
 }
 
-// Whether this is `grep -n … | head`, also with `tail` or with plain `grep`
-// filters in between. Shortening paths after `head` keeps the lines it picks and
-// lets the search stop early. Only plain line counts qualify, because those
-// forms of `head` and `tail` exit 0, as the added stage does.
-fn numbered_search_into_head(command: &[u8]) -> bool {
-    let Some((mut search, last)) = last_stage(command) else {
-        return false;
-    };
-    let mut head = last
+// The arguments of the Tapas stage that shortens what `head` or `tail` lets
+// through, for a numbered search or for a build, test or package command.
+// Plain `grep` filters may stand in between. Shortening after `head` or `tail`
+// keeps the lines they pick and lets the command stop early.
+fn stage_after_line_limit(pipeline: &[u8]) -> Option<Vec<u8>> {
+    let (mut command, last) = last_stage(pipeline)?;
+    if !limits_lines(last) {
+        return None;
+    }
+    loop {
+        command = without_stderr_redirects(command);
+        if let Some(words) = shell_words(command) {
+            let argv: Vec<_> = words.iter().map(Vec::as_slice).collect();
+            return if crate::filters::listing::has_numbered_hits(&argv) {
+                Some(b"--group-hits".to_vec())
+            } else if reports_line_by_line(&argv)
+                && !crate::invocation_policy::requests_passthrough(&argv)
+                && eligible(command)
+            {
+                Some([b"--filter-output ", command.trim_ascii()].concat())
+            } else {
+                None
+            };
+        }
+        match last_stage(command) {
+            Some((earlier, stage)) if keeps_whole_lines(stage) => command = earlier,
+            _ => return None,
+        }
+    }
+}
+
+/// Whether a stage is `head` or `tail` with a plain line count. Those forms exit
+/// 0, as the added stage does.
+fn limits_lines(stage: &[u8]) -> bool {
+    let mut words = stage
         .split(u8::is_ascii_whitespace)
         .filter(|word| !word.is_empty());
-    if !matches!(head.next(), Some(b"head" | b"tail")) {
+    if !matches!(words.next(), Some(b"head" | b"tail")) {
         return false;
     }
-    let lines = match (head.next(), head.next(), head.next()) {
+    let lines = match (words.next(), words.next(), words.next()) {
         (None, ..) => Some(&b"10"[..]),
         (Some(b"-n"), Some(lines), None) => Some(lines),
         (Some(option), None, _) => option
@@ -405,21 +433,15 @@ fn numbered_search_into_head(command: &[u8]) -> bool {
         _ => None,
     };
     // Some versions of `head` fail on a zero or very large count.
-    if !matches!(lines, Some([b'1'..=b'9', rest @ ..]) if rest.len() < 9 && rest.iter().all(u8::is_ascii_digit))
-    {
-        return false;
-    }
-    loop {
-        search = without_stderr_redirects(search);
-        if let Some(words) = shell_words(search) {
-            let argv: Vec<_> = words.iter().map(Vec::as_slice).collect();
-            return crate::filters::listing::has_numbered_hits(&argv);
-        }
-        match last_stage(search) {
-            Some((earlier, stage)) if keeps_whole_lines(stage) => search = earlier,
-            _ => return false,
-        }
-    }
+    matches!(lines, Some([b'1'..=b'9', rest @ ..]) if rest.len() < 9 && rest.iter().all(u8::is_ascii_digit))
+}
+
+/// Commands whose filters drop known noise line by line, so they also work on a
+/// part of the output.
+fn reports_line_by_line(argv: &[&[u8]]) -> bool {
+    const PROGRAMS: &[u8] = b"biome bun bunx cargo eslint go jest mocha npm npx pnpm pytest tsc \
+        turbo uv uvx vitest yarn";
+    crate::catalog::is_word(PROGRAMS, crate::catalog::command_basename_bytes(argv[0]))
 }
 
 /// Cuts a pipeline at its last `|` outside quotes.

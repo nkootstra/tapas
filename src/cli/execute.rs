@@ -44,6 +44,24 @@ pub(super) fn run(
             }
             Ok(0)
         }
+        Invocation::FilterOutput(command) => {
+            let mut output = Vec::new();
+            stdin
+                .take(crate::pipeline::MAX_PIPE_INPUT_BYTES as u64)
+                .read_to_end(&mut output)?;
+            // A pipeline hides how the command ended, so keep what a failure needs.
+            if output.len() < crate::pipeline::MAX_PIPE_INPUT_BYTES
+                && let Some((shortened, report)) =
+                    crate::process::filter_agent_output(command, output.clone(), 1)
+            {
+                stdout.write_all(&shortened)?;
+                super::compaction::record_if_enabled(&report);
+            } else {
+                stdout.write_all(&output)?;
+                io::copy(stdin, stdout)?;
+            }
+            Ok(0)
+        }
         Invocation::Process { command, mode } => run_process(command, mode, stdout, stderr),
         Invocation::Rewrite(command) => rewrite(command, stdout),
         Invocation::HookEval { target, self_check } => {
