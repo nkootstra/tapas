@@ -1,0 +1,164 @@
+use super::{append_line, compact_js_test, find_subslice, jest, matches_js_test, strip_ansi, tsc};
+use crate::filters::{is_newline, starts_with_any};
+
+/// The tools whose output a package script printed. The script may do more, so
+/// every line that is not known noise stays, also when it passed.
+#[derive(Clone, Copy)]
+pub(super) struct Script {
+    tsc: bool,
+    jest: bool,
+    js_test: bool,
+    npm_error: bool,
+}
+
+impl Script {
+    /// Looks at both streams: vitest prints its totals on one and the failures
+    /// on the other.
+    pub(super) fn detect(streams: &[&[u8]]) -> Self {
+        let any = |test: &dyn Fn(&[u8]) -> bool| streams.iter().any(|stream| test(stream));
+        let jest = any(&jest::has_totals);
+        Self {
+            tsc: any(&tsc::has_errors),
+            jest,
+            js_test: !jest && any(&matches_js_test),
+            npm_error: any(&|stream| find_subslice(stream, NPM_FAILURE).is_some()),
+        }
+    }
+
+    pub(super) fn compact(self, input: &[u8]) -> Vec<u8> {
+        let mut output = input.to_vec();
+        if self.npm_error {
+            output = without_npm_context(&output);
+        }
+        if self.tsc {
+            output = tsc::compact(&output);
+        }
+        if self.jest {
+            output = jest::compact(&output);
+        } else if self.js_test {
+            output = compact_js_test(&output);
+        }
+        output
+    }
+}
+
+const NPM_FAILURE: &[u8] = b"npm error Lifecycle script `";
+
+/// After a failed workspace script, npm repeats where and what it ran. The exit
+/// code stays.
+fn without_npm_context(input: &[u8]) -> Vec<u8> {
+    const REPEATED: [&[u8]; 6] = [
+        NPM_FAILURE,
+        b"npm error path ",
+        b"npm error workspace ",
+        b"npm error location ",
+        b"npm error command failed",
+        b"npm error command sh -c ",
+    ];
+    let mut output = Vec::with_capacity(input.len());
+    for line in input.split_inclusive(is_newline) {
+        if !starts_with_any(&strip_ansi(line), &REPEATED) {
+            output.extend_from_slice(line);
+        }
+    }
+    output
+}
+
+/// Turbo starts every line with its task and mixes tasks that run at the same
+/// time. Prints each task's lines together below its name. Returns `None` for
+/// output without turbo's totals.
+pub(super) fn compact_turbo(input: &[u8]) -> Option<Vec<u8>> {
+    find_subslice(input, b"Tasks: ")?;
+    let lines: Vec<_> = input.split(is_newline).map(strip_ansi).collect();
+    if !lines.iter().any(|line| line.starts_with(b" Tasks: ")) {
+        return None;
+    }
+    let mut tasks: Vec<(&[u8], Vec<u8>)> = Vec::new();
+    let mut output = Vec::with_capacity(input.len() / 2);
+    let mut totals = Vec::new();
+    for line in &lines {
+        let line = line.trim_ascii_end();
+        if let Some(name) = started_task(line) {
+            if !tasks.iter().any(|(task, _)| *task == name) {
+                tasks.push((name, Vec::new()));
+            }
+        } else if let Some((text, body)) = tasks.iter_mut().find_map(|(name, body)| {
+            let text = line.strip_prefix(*name)?.strip_prefix(b":")?;
+            Some((text.strip_prefix(b" ").unwrap_or(text), body))
+        }) {
+            append_line(body, text);
+        } else if !line.is_empty() && !is_turbo_banner(line) {
+            append_line(
+                if tasks.is_empty() {
+                    &mut output
+                } else {
+                    &mut totals
+                },
+                line,
+            );
+        }
+    }
+    for (name, body) in &tasks {
+        let body = Script::detect(&[body]).compact(body);
+        let shown: Vec<_> = body
+            .split(is_newline)
+            .filter(|line| !line.is_empty() && !is_script_name(line))
+            .collect();
+        // A task that only echoed its command has nothing to add to the totals.
+        if shown
+            .iter()
+            .all(|line| starts_with_any(line, &[b"> ".as_slice(), b"$ "]))
+        {
+            continue;
+        }
+        output.extend_from_slice(name);
+        output.extend_from_slice(b":\n");
+        for line in shown {
+            append_line(&mut output, line);
+        }
+    }
+    output.extend_from_slice(&totals);
+    Some(output)
+}
+
+/// `web:test: cache miss, executing 1f759d2147c4251e`
+fn started_task(line: &[u8]) -> Option<&[u8]> {
+    let end = find_subslice(line, b": cache ")?;
+    let name = &line[..end];
+    (name.contains(&b':')
+        && !name.iter().any(u8::is_ascii_whitespace)
+        && starts_with_any(
+            &line[end + b": cache ".len()..],
+            &[b"miss".as_slice(), b"hit", b"bypass"],
+        ))
+    .then_some(name)
+}
+
+fn is_turbo_banner(line: &[u8]) -> bool {
+    line.trim_ascii_start()
+        .strip_prefix("\u{2022} ".as_bytes())
+        .is_some_and(|text| {
+            starts_with_any(
+                text,
+                &[
+                    b"turbo ".as_slice(),
+                    b"Packages in scope: ",
+                    b"Remote caching ",
+                ],
+            )
+        })
+}
+
+/// `> @acme/web@1.0.0 test`, which repeats the task's name.
+fn is_script_name(line: &[u8]) -> bool {
+    line.strip_prefix(b"> ").is_some_and(|text| {
+        let mut words = text.split(|byte| *byte == b' ');
+        let package = words.next().unwrap_or_default();
+        package
+            .iter()
+            .rposition(|byte| *byte == b'@')
+            .is_some_and(|at| at > 0 && package.get(at + 1).is_some_and(u8::is_ascii_digit))
+            && words.next().is_some()
+            && words.next().is_none()
+    })
+}

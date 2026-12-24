@@ -10,6 +10,21 @@ pub(super) fn matches_jest(input: &[u8]) -> bool {
         || find_subslice(input, b"\nTests:").is_some()
 }
 
+/// Reports whether the runner's own totals are present, each on its own line.
+pub(super) fn has_totals(input: &[u8]) -> bool {
+    let has_line = |prefix: &[u8]| {
+        input
+            .split(is_newline)
+            .any(|line| strip_ansi(line).trim_ascii().starts_with(prefix))
+    };
+    find_subslice(input, b"Test Files  ").is_some()
+        && has_line(b"Test Files  ")
+        && has_line(b"Tests  ")
+        || find_subslice(input, b"Test Suites: ").is_some()
+            && has_line(b"Test Suites: ")
+            && has_line(b"Tests: ")
+}
+
 pub(super) fn apply_jest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     let mut output = compact(stdout);
     output.extend_from_slice(&compact(stderr));

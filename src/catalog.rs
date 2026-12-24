@@ -344,6 +344,7 @@ pub(crate) const TEST_TOOLS_FILTER_COMMANDS: &[&[u8]] = &[
     b"pnpm",
     b"yarn",
     b"bun",
+    b"turbo",
 ];
 pub(crate) const LISTING_FILTER_COMMANDS: &[&[u8]] = &[
     b"find", b"tree", b"ls", b"du", b"wc", b"env", b"rg", b"grep", b"bat", b"batcat", b"diff",
