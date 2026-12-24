@@ -11,11 +11,15 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use crate::catalog::{AUTO_WRAP_COMMANDS, WRAPPER_COMMANDS, command_basename_bytes};
+use crate::filters::find_subslice;
 use crate::json::{self, Value};
 use crate::setup::Target;
 
 /// Longer lines are skipped, which bounds the memory one record can take.
 const MAX_LINE: u64 = 8 << 20;
+
+/// Histories run to gigabytes, and small reads cost more than the bytes do.
+const READ_BYTES: usize = 256 << 10;
 
 const OTHER: &str = "other";
 
@@ -118,7 +122,7 @@ impl Report {
                     match fs::File::open(&path) {
                         Ok(file) => {
                             self.counts[source] += 1;
-                            self.read(io::BufReader::new(file), source);
+                            self.read(io::BufReader::with_capacity(READ_BYTES, file), source);
                         }
                         Err(_) => self.counts[SKIPPED_FILES] += 1,
                     }
@@ -142,9 +146,9 @@ impl Report {
                     break;
                 }
             // Most lines are prose. Parse only those that can matter.
-            } else if line
-                .windows(5)
-                .any(|part| matches!(part, b"tool_" | b"_call" | b"nMode" | b"_meta" | b"_cont"))
+            } else if ["tool_", "_call", "nMode", "_meta", "_cont"]
+                .iter()
+                .any(|part| find_subslice(&line, part.as_bytes()).is_some())
             {
                 match json::parse(&line) {
                     Ok(record) if source == CLAUDE => self.claude(&record, &mut session),
