@@ -205,6 +205,7 @@ jobs:
       - name: Install the target
         run: |
           rustup target add "${TARGET}"
+          rustup component add rust-src
         env:
           TARGET: ${{ matrix.target }}
 
@@ -247,10 +248,15 @@ jobs:
 
       - name: Build comparable release profiles
         run: |
-          cargo build --locked --profile z --target "${TARGET}"
-          cargo build --locked --profile s --target "${TARGET}"
-          cargo build --locked --profile 3 --target "${TARGET}"
+          # Rebuild the standard library without its backtrace reader, which
+          # is about a quarter of the binary. The flags are unstable, and
+          # rust-toolchain.toml pins the compiler that accepts them.
+          for profile in z s 3; do
+            cargo build --locked --profile "${profile}" --target "${TARGET}" \
+              -Zbuild-std=std,panic_abort -Zbuild-std-features=
+          done
         env:
+          RUSTC_BOOTSTRAP: "1"
           TARGET: ${{ matrix.target }}
           MACOSX_DEPLOYMENT_TARGET: ${{ runner.os == 'macOS' && '11.0' || '' }}
 
@@ -258,6 +264,11 @@ jobs:
         run: |
           file "${BINARY}"
           "${BINARY}" --version | grep --fixed-strings "tapas ${TAPAS_BUILD_LABEL}"
+        env:
+          BINARY: target/${{ matrix.target }}/z/${{ matrix.binary }}
+
+      - name: Check the release binary against the output cases
+        run: python3 scripts/parity.py --binary "${BINARY}" --tool tapas
         env:
           BINARY: target/${{ matrix.target }}/z/${{ matrix.binary }}
 
