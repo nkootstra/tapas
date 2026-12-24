@@ -1,6 +1,9 @@
 use super::pipe::{field_remainder, trim_ascii_start_space};
 use crate::filters::is_newline;
 
+/// How many names of one directory are listed before the rest is counted.
+const SHOWN: usize = 50;
+
 struct FindEntry<'a> {
     path: &'a [u8],
     parent_len: usize,
@@ -119,7 +122,7 @@ fn render_find(
             output.push(b' ');
             output.extend_from_slice(noun);
             output.extend_from_slice(b": ");
-            for (position, entry) in group.iter().take(3).enumerate() {
+            for (position, entry) in group.iter().take(SHOWN).enumerate() {
                 if position > 0 {
                     output.extend_from_slice(b", ");
                 }
@@ -184,10 +187,10 @@ fn basename(path: &[u8]) -> &[u8] {
 }
 
 fn write_find_boundary(output: &mut Vec<u8>, total: usize, last: &[u8], last_is_dir: bool) {
-    if total <= 3 {
+    if total <= SHOWN {
         return;
     }
-    let omitted = total - 4;
+    let omitted = total - SHOWN - 1;
     if omitted > 0 {
         output.extend_from_slice(b"; ");
         output.extend_from_slice(omitted.to_string().as_bytes());

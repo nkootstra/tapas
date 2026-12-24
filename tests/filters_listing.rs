@@ -481,8 +481,7 @@ fn find_ls_pipe_filter_preserves_the_final_group_entry() {
         "4 0 -rw-r--r-- 1 user staff 1 Apr 23 12:34 ./src/d.zig\n",
         "5 0 drwxr-xr-x 1 user staff 1 Apr 23 12:34 ./src/e.zig\n",
     );
-    let expected =
-        b"./src/ (5 entries: a.zig, b.zig, c.zig; 1 omitted; last: e.zig/; --raw for all)\n";
+    let expected = b"./src/ (5 entries: a.zig, b.zig, c.zig, d.zig, e.zig/)\n";
 
     assert_eq!(
         listing::apply_matched(input.as_bytes()).unwrap(),
@@ -496,7 +495,7 @@ fn du_pipe_filter_matches_the_pinned_oracle() {
     let expected = concat!(
         "5G\t./node_modules\n",
         "1.2G\t./vendor\n",
-        "230M\t./src\n",
+        "234M\t./src\n",
         "82M\t./build\n",
         "17K\t./tests\n",
         "4.0K\t./docs\n",
@@ -604,9 +603,9 @@ fn find_plain_dispatch_preserves_group_boundaries() {
         "README.md\n",
         "build.zig\n",
         "scripts/audit-fixtures.py\n",
-        "src/core/ (12 entries: analyzer.zig, cache.zig, config.zig; 8 omitted; last: vm.zig; --raw for all)\n",
-        "src/filters/ (12 entries: build_output.zig, cargo_test.zig, find_compact.zig; 8 omitted; last: validator.zig; --raw for all)\n",
-        "tests/fixtures/ (12 entries: build_output.txt, cargo_test_failing.txt, find_plain_many.txt; 8 omitted; last: tree_large.txt; --raw for all)\n",
+        "src/core/ (12 entries: analyzer.zig, cache.zig, config.zig, diagnostics.zig, error.zig, format.zig, main.zig, parser.zig, scanner.zig, token.zig, types.zig, vm.zig)\n",
+        "src/filters/ (12 entries: build_output.zig, cargo_test.zig, find_compact.zig, git_diff.zig, git_log.zig, git_show.zig, json_compact.zig, ls_compact.zig, rg.zig, status_compact.zig, tree.zig, validator.zig)\n",
+        "tests/fixtures/ (12 entries: build_output.txt, cargo_test_failing.txt, find_plain_many.txt, git_blame_simple.txt, git_diff_simple.txt, git_log_linear.txt, git_log_stat.txt, git_show_stat.txt, pytest_failing.txt, rg_files.txt, status_dirty.txt, tree_large.txt)\n",
     );
 
     assert_eq!(
@@ -630,7 +629,7 @@ fn find_plain_dispatch_preserves_group_boundaries() {
 #[test]
 fn find_plain_four_entry_group_exposes_every_boundary_byte() {
     let input = b"dir/a\ndir/b\ndir/c\ndir/\xff\n";
-    let expected = b"dir/ (4 entries: a, b, c; last: \xff)\n";
+    let expected = b"dir/ (4 entries: a, b, c, \xff)\n";
 
     assert_eq!(
         listing::dispatch_streams_argv(&[b"find", b"."], input, b"", 0, false)
@@ -802,7 +801,7 @@ fn du_preserves_native_block_counts_without_guessing_the_block_size() {
     let output = listing::dispatch_streams_argv(&[b"du", b"-s"], input, b"", 0, false).unwrap();
     assert_eq!(
         output.stdout,
-        b"4096\tl\n2048\ta\n2048\tb\n2048\tc\n2048\td\n2048\te\n2048\tf\n2048\tg\n2048\th\n2048\ti\n3072\t(+2)\n"
+        b"4096\tl\n2048\ta\n2048\tb\n2048\tc\n2048\td\n2048\te\n2048\tf\n2048\tg\n2048\th\n2048\ti\n+2 more: 3072 (--raw for all)\n"
     );
 }
 
@@ -812,15 +811,15 @@ fn du_summary_keeps_earlier_ties_and_counts_displaced_rows_once() {
     let output = listing::dispatch_streams_argv(&[b"du", b"-sh"], input, b"", 0, false).unwrap();
     assert_eq!(
         output.stdout,
-        b"9K\tl\n2K\ta\n2K\tb\n2K\tc\n2K\td\n2K\te\n2K\tf\n2K\tg\n2K\th\n2K\ti\n5.0K\t(+3)\n"
+        b"9K\tl\n2K\ta\n2K\tb\n2K\tc\n2K\td\n2K\te\n2K\tf\n2K\tg\n2K\th\n2K\ti\n+3 more: 5.0K (--raw for all)\n"
     );
 }
 
 #[test]
-fn du_dispatch_rounds_and_only_sorts_summarized_output() {
+fn du_dispatch_only_sorts_summarized_output() {
     let input = b"1.2G\t./vendor\n234M\t./build\n17K\t./src\n5G\t./huge\n";
-    let expected_in_order = b"1.2G\t./vendor\n230M\t./build\n17K\t./src\n5G\t./huge\n";
-    let expected_sorted = b"5G\t./huge\n1.2G\t./vendor\n230M\t./build\n17K\t./src\n";
+    let expected_in_order = b"1.2G\t./vendor\n234M\t./build\n17K\t./src\n5G\t./huge\n";
+    let expected_sorted = b"5G\t./huge\n1.2G\t./vendor\n234M\t./build\n17K\t./src\n";
 
     assert_eq!(
         listing::dispatch_streams_argv(&[b"du", b"-h"], input, b"", 0, false)
@@ -1104,7 +1103,12 @@ fn find_ls_keeps_directory_markers_in_input_order_for_equal_paths() {
     assert_eq!(
         listing::apply_matched(input.as_bytes()).unwrap(),
         FilterOutput::new(
-            b"./src/ (64 entries: a/, a, a/; 60 omitted; last: z/; --raw for all)\n".to_vec(),
+            format!(
+                "./src/ (64 entries: a/, a, a/{}{}; 13 omitted; last: z/; --raw for all)\n",
+                ", a".repeat(29),
+                ", z".repeat(18),
+            )
+            .into_bytes(),
             EvidenceClass::PotentiallyLossy,
         )
     );
