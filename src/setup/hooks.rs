@@ -305,8 +305,11 @@ fn codex_words_read_only(words: &[Vec<u8>]) -> bool {
 fn program_read_only(program: &[u8], arguments: &[Vec<u8>]) -> bool {
     match program {
         b"du" | b"jq" | b"ls" | b"ps" => true,
+        // `-o` names an output file, also inside a cluster such as `-ao`, and
+        // `-R` writes an HTML file in each directory it descends into.
         b"tree" => !arguments.iter().any(|argument| {
-            argument.starts_with(b"-o")
+            short_cluster_has_flag(argument, b'o', b"")
+                || short_cluster_has_flag(argument, b'R', b"")
                 || argument == b"--output"
                 || argument.starts_with(b"--output=")
         }),
@@ -744,6 +747,14 @@ mod tests {
         ] {
             assert!(!codex_words_read_only(&words(command)), "{command}");
         }
+    }
+
+    #[test]
+    fn codex_rejects_tree_options_that_write_files() {
+        for command in ["tree -o out", "tree -ao out", "tree -oout", "tree -aR -L 2"] {
+            assert!(!codex_words_read_only(&words(command)), "{command}");
+        }
+        assert!(codex_words_read_only(&words("tree -a -L 2 src")));
     }
 
     #[test]
