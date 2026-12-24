@@ -125,6 +125,9 @@ tapas docker compose up
 first line of each day, and only the time after that. Equal lines that follow each other become
 one line with a count and the time of the last one: `10:00:05 WARN retrying ×3 until 13:59:59`.
 
+`gh run view --log` names the job, the step and its start time once above the lines
+of that step.
+
 Interactive terminal runs still inherit the terminal. Use `--raw` or
 `TAPAS_LOSSLESS=1` for byte-exact redirected output. An explicit
 `TAPAS_STREAM=0` (or `false`, `no`, or `off`) also preserves the previous raw

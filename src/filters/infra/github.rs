@@ -18,13 +18,24 @@ pub(super) fn compact_gh(argv: &[&[u8]], stdout: &[u8]) -> Option<Vec<u8>> {
         return compact_gh_checks(stdout);
     }
     if arg1 == b"run" && arg2 == b"view" {
-        return Some(compact_gh_run_view(stdout));
+        let log = crate::invocation_policy::options(argv)
+            .iter()
+            .any(|option| matches!(*option, b"--log" | b"--log-failed"));
+        return if log {
+            compact_gh_log(stdout)
+        } else {
+            Some(compact_gh_run_view(stdout))
+        };
+    }
+    // `gh` separates columns with tabs when it does not write to a terminal.
+    // Those rows have no padding to remove.
+    if stdout.contains(&b'\t') {
+        return None;
     }
     if arg1 == b"pr" && arg2 == b"list" {
         let mut output = Vec::with_capacity(stdout.len());
         for line in stdout.split(is_newline) {
-            let trimmed = line.trim_ascii();
-            if find_subslice(trimmed, b"pull request").is_some() || trimmed.starts_with(b"#") {
+            if !line.trim_ascii().is_empty() && !line.starts_with(b"ID  ") {
                 append_line(&mut output, line.trim_ascii_end());
             }
         }
@@ -388,6 +399,48 @@ fn is_run_list_row(line: &[u8]) -> bool {
     count == 8
 }
 
+/// Every line of a run's log repeats its job, its step and a long time:
+/// `test\tRun tests\t2026-12-24T23:14:15.6829295Z text`. Prints the job, the step
+/// and the start time once, above the lines of that step.
+fn compact_gh_log(stdout: &[u8]) -> Option<Vec<u8>> {
+    let mut output = Vec::with_capacity(stdout.len() / 2);
+    let mut step = &b""[..];
+    for line in stdout.strip_suffix(b"\n")?.split(is_newline) {
+        let job_end = memchr(b'\t', line)?;
+        let step_end = job_end + 1 + memchr(b'\t', &line[job_end + 1..])?;
+        let text = &line[step_end + 1..];
+        let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(text);
+        let (time, text) = match text.iter().position(|byte| *byte == b' ') {
+            Some(end) if is_log_time(&text[..end]) => (&text[..19], &text[end + 1..]),
+            _ if is_log_time(text) => (&text[..19], &b""[..]),
+            _ => (&b""[..], text),
+        };
+        if step != &line[..step_end] {
+            step = &line[..step_end];
+            output.extend_from_slice(b"== ");
+            output.extend_from_slice(&line[..job_end]);
+            output.extend_from_slice(b" / ");
+            output.extend_from_slice(&line[job_end + 1..step_end]);
+            if !time.is_empty() {
+                output.push(b' ');
+                output.extend_from_slice(time);
+                output.push(b'Z');
+            }
+            output.push(b'\n');
+        }
+        let text = strip_ansi(text);
+        let text = text.trim_ascii_end();
+        if !text.is_empty() && text != b"##[endgroup]" {
+            append_line(&mut output, text.strip_prefix(b"##[group]").unwrap_or(text));
+        }
+    }
+    Some(output)
+}
+
+fn is_log_time(text: &[u8]) -> bool {
+    text.len() > 20 && text.ends_with(b"Z") && text[10] == b'T' && text[19] == b'.'
+}
+
 fn compact_gh_run_view(stdout: &[u8]) -> Vec<u8> {
     let lines = stdout.split(is_newline).collect::<Vec<_>>();
     let Some(mut cursor) = lines.iter().position(|line| *line == b"JOBS") else {
@@ -491,7 +544,7 @@ fn emit_gh_annotations(lines: &[&[u8]], cursor: &mut usize, output: &mut Vec<u8>
             *cursor += 1;
             continue;
         }
-        if !line.starts_with("! ".as_bytes()) && !line.starts_with(b"X ") {
+        if !is_annotation(line) {
             append_line(output, line);
             *cursor += 1;
             continue;
@@ -500,17 +553,12 @@ fn emit_gh_annotations(lines: &[&[u8]], cursor: &mut usize, output: &mut Vec<u8>
         let mut location = None;
         if *cursor < lines.len()
             && !lines[*cursor].is_empty()
-            && !lines[*cursor].starts_with("! ".as_bytes())
-            && !lines[*cursor].starts_with(b"X ")
+            && !is_annotation(lines[*cursor])
             && !gh_section(lines[*cursor])
             && !gh_footer(lines[*cursor])
         {
-            let raw = lines[*cursor];
-            let job = raw
-                .windows(2)
-                .rposition(|window| window == b": ")
-                .map_or(raw, |index| &raw[..index]);
-            location = Some(job.to_vec());
+            // `build (macos-latest): src/main.c#14`
+            location = Some(lines[*cursor].to_vec());
             *cursor += 1;
         }
         if let Some(group) = groups.iter_mut().find(|group| group.message == line) {
@@ -550,6 +598,12 @@ fn emit_gh_annotations(lines: &[&[u8]], cursor: &mut usize, output: &mut Vec<u8>
     }
 }
 
+fn is_annotation(line: &[u8]) -> bool {
+    [&b"! "[..], b"X ", b"- "]
+        .iter()
+        .any(|mark| line.starts_with(mark))
+}
+
 fn gh_section(line: &[u8]) -> bool {
     matches!(line, b"JOBS" | b"ANNOTATIONS" | b"ARTIFACTS")
 }
@@ -560,7 +614,8 @@ fn gh_footer(line: &[u8]) -> bool {
         || line.starts_with(b"View this run on GitHub")
 }
 use super::table::collapse_table;
-use super::{append_line, find_subslice};
+use super::{append_line, strip_ansi};
+use crate::filters::memchr;
 
 #[cfg(test)]
 mod tests {

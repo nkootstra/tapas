@@ -198,6 +198,71 @@ fn gh_list_routes_match_the_pinned_oracle_shapes() {
     ));
 }
 
+/// `gh` prints tabs and no header when it does not write to a terminal.
+#[test]
+fn gh_lists_without_a_terminal_keep_every_row() {
+    for (argv, rows) in [
+        (
+            &[b"gh".as_slice(), b"pr", b"list"][..],
+            &b"15436\tBump azure/login\tlogin-3.1.1\tOPEN\t2026-12-24T14:02:31Z\n15435\tFix pull request sync\tsync\tDRAFT\t2026-12-24T03:42:14Z\n"[..],
+        ),
+        (
+            &[b"gh", b"issue", b"list"],
+            b"15438\tOPEN\tTitle with  two spaces\tbug\t2026-12-24T18:37:59Z\n15430\tOPEN\tOther\t\t2026-12-23T09:45:31Z\n",
+        ),
+    ] {
+        let output = infra::dispatch_streams_argv(argv, rows, b"", 0, false).unwrap();
+        assert_eq!(output.stdout, rows, "{argv:?}");
+    }
+}
+
+#[test]
+fn gh_run_log_names_each_step_once() {
+    let log = concat!(
+        "test\tSet up job\t\u{feff}2026-12-24T23:14:15.6829295Z Current runner version: '2.338.2'\n",
+        "test\tSet up job\t2026-12-24T23:14:15.6848703Z ##[group]Operating System\n",
+        "test\tSet up job\t2026-12-24T23:14:15.6849267Z   Ubuntu\n",
+        "test\tSet up job\t2026-12-24T23:14:15.6852265Z ##[endgroup]\n",
+        "test\tRun tests\t2026-12-24T23:14:20.1000000Z \u{1b}[36;1mcargo test\u{1b}[0m\n",
+        "test\tRun tests\t2026-12-24T23:14:25.1000000Z\n",
+        "test\tRun tests\t2026-12-24T23:14:25.2000000Z ##[error]Process completed with exit code 101.\n",
+    );
+    let argv = [&b"gh"[..], b"run", b"view", b"1", b"--log-failed"];
+    let output = infra::dispatch_streams_argv(&argv, log.as_bytes(), b"", 0, false).unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "== test / Set up job 2026-12-24T23:14:15Z\n",
+            "Current runner version: '2.338.2'\n",
+            "Operating System\n",
+            "  Ubuntu\n",
+            "== test / Run tests 2026-12-24T23:14:20Z\n",
+            "cargo test\n",
+            "##[error]Process completed with exit code 101.\n",
+        )
+    );
+}
+
+#[test]
+fn gh_run_view_keeps_the_file_and_line_of_annotations() {
+    let view = concat!(
+        "X main CI · 123\n\nJOBS\nX lint in 3s (ID 9)\n\nANNOTATIONS\n",
+        "X unused variable\nlint: src/main.rs#14\n\n",
+        "X unused variable\nlint: src/lib.rs#2\n\n",
+        "- Runners are busy.\nlint: .github#1\n\n",
+    );
+    let argv = [&b"gh"[..], b"run", b"view", b"123"];
+    let output = infra::dispatch_streams_argv(&argv, view.as_bytes(), b"", 0, false).unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "X main CI · 123\nJOBS\nX lint in 3s (ID 9)\nANNOTATIONS\n",
+            "X unused variable  [×2: lint: src/main.rs#14, lint: src/lib.rs#2]\n",
+            "- Runners are busy.  [lint: .github#1]\n",
+        )
+    );
+}
+
 #[test]
 fn gh_extended_list_and_json_routes_keep_actionable_facts() {
     let search = fixture("gh_search_repos.txt");
