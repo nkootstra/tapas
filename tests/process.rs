@@ -1928,16 +1928,14 @@ fn python_module_pip_list_preserves_package_row() {
         "python",
         b"#!/bin/sh\nprintf 'Package   Version\\n--------- -------\\npackage   1.0\\n'\n",
     );
-    let args = [
-        python.path().as_os_str().to_owned(),
-        "-m".into(),
-        "pip".into(),
-        "list".into(),
-    ];
-    let mut stdout = Vec::new();
-    let report = run(&args, &mut stdout, &mut Vec::new(), RunOptions::default()).unwrap();
-    assert_eq!(report.exit_code, 0);
-    assert_eq!(stdout, b"package 1.0\n");
+    for options in [&[][..], &["-u"], &["-I", "-W", "ignore"]] {
+        let mut args = vec![python.path().as_os_str().to_owned()];
+        args.extend(options.iter().chain(&["-m", "pip", "list"]).map(Into::into));
+        let mut stdout = Vec::new();
+        let report = run(&args, &mut stdout, &mut Vec::new(), RunOptions::default()).unwrap();
+        assert_eq!(report.exit_code, 0);
+        assert_eq!(stdout, b"package 1.0\n", "{options:?}");
+    }
 }
 
 #[test]

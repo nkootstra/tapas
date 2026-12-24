@@ -83,8 +83,10 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
     let command = basename(&argv[0]);
     let inner = if command == b"uv" && equals_at(argv, 1, b"run") {
         unwrap_direct(argv, 2, UV_VALUE, UV_BOOLEAN, b"")
-    } else if is_python(command) && equals_at(argv, 1, b"-m") {
-        python_module(argv)
+    } else if is_python(command)
+        && let Some(module) = unwrap_subcommand(argv, 1, b"-m", PYTHON_VALUE, PYTHON_BOOLEAN)
+    {
+        Some(module)
     } else if command == b"uvx" {
         unwrap_direct(argv, 1, UVX_VALUE, UV_BOOLEAN, b"")
     } else if command == b"poetry" {
@@ -120,13 +122,8 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
     inner.map_or(RunnerStep::Ambiguous, RunnerStep::Unwrapped)
 }
 
-// `python -m <module> ...` runs `<module>` as the tool. Python options before
-// `-m` are not recognised, so such forms stay ambiguous-free and unwrapped.
-fn python_module(argv: &[OsString]) -> Option<&[OsString]> {
-    let module = bytes(argv.get(2)?);
-    (!module.is_empty() && !module.starts_with(b"-")).then_some(&argv[2..])
-}
-
+// `python -m <module> ...` runs `<module>` as the tool. `python script.py` and
+// unknown options before `-m` are plain programs.
 fn is_python(command: &[u8]) -> bool {
     command == b"python"
         || command.strip_prefix(b"python3").is_some_and(|minor| {
@@ -485,6 +482,6 @@ mod runners;
 use policy::{exact_output_reason, has_follow_arg, is_follow_logs};
 pub use policy::{is_raw_curl, requests_exact_output};
 use runners::{
-    UV_BOOLEAN, UV_VALUE, UVX_VALUE, basename, bytes, equals_at, has_any_arg, has_arg, is_any,
-    is_any_ascii_case, unwrap_direct, unwrap_subcommand,
+    PYTHON_BOOLEAN, PYTHON_VALUE, UV_BOOLEAN, UV_VALUE, UVX_VALUE, basename, bytes, equals_at,
+    has_any_arg, has_arg, is_any, is_any_ascii_case, unwrap_direct, unwrap_subcommand,
 };
