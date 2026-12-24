@@ -37,6 +37,7 @@ const NEEDLES: &[(&[u8], u32)] = &[
     (b"ok  \t", GO_TEST),
     (b"passed in ", PYTEST),
     (b"packages installed", NPM_INSTALL),
+    (b"short test summary info", PYTEST),
     (b"success Saved ", NPM_INSTALL),
     (b"test", CARGO_TEST),
     (b"test session starts", PYTEST),

@@ -184,6 +184,15 @@ pub(crate) fn dispatch_streams_decision(
         if !stream_matches(stdout, stderr, matches_pytest) {
             return Ok(StreamFilterDecision::Unchanged);
         }
+        if exit_code != 0 && !stderr.is_empty() && matches_pytest(stdout) {
+            // Plugins and the interpreter write warnings beside the report.
+            return Ok(match apply_pytest(stdout, b"") {
+                Some(bytes) if bytes != b"all tests passed\n" => StreamFilterDecision::Applied(
+                    StreamFilterOutput::new(bytes, stderr.to_vec(), EvidenceClass::FactComplete),
+                ),
+                _ => StreamFilterDecision::Passthrough,
+            });
+        }
         // Preserve the full report when there is no safe pytest summary.
         return Ok(
             match apply_test_compaction(stdout, stderr, exit_code, matches_pytest, apply_pytest) {

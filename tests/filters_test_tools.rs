@@ -555,7 +555,7 @@ fn pytest_preserves_trailing_equals_in_exception_messages() {
     let output = test_tools::apply_matched(input).unwrap();
     assert_eq!(
         String::from_utf8(output.bytes).unwrap(),
-        "E       ValueError: expected prefix=\ntest_sum.py:2: ValueError\nFAILED test_sum.py::test_token - ValueError: expected prefix=\n1 failed in 0.01s\n"
+        "E       ValueError: expected prefix=\ntest_sum.py:2: ValueError\nFAILED test_sum.py::test_token\n1 failed in 0.01s\n"
     );
 }
 
@@ -564,7 +564,6 @@ fn pytest_keeps_failure_locations_after_blank_lines() {
     let mut input = fixture("pytest_failing.txt");
     input.extend_from_slice(b"\nlib.py:7: DeprecationWarning: obsolete API\n");
     let expected = concat!(
-        "test session starts\n",
         "platform darwin -- Python 3.12.0, pytest-8.0.0, pluggy-1.4.0\n",
         "rootdir: /Users/x/proj\n",
         "configfile: pyproject.toml\n",
@@ -580,9 +579,10 @@ fn pytest_keeps_failure_locations_after_blank_lines() {
         "E       assert False\n",
         "E        +  where False = <bound method Limiter.is_throttled of <RateLimiter>>()\n",
         "tests/test_api.py:48: AssertionError\n",
-        "FAILED tests/test_api.py::test_login_flow - assert 401 == 200\n",
-        "FAILED tests/test_api.py::test_rate_limit - assert False\n",
+        "FAILED tests/test_api.py::test_login_flow\n",
+        "FAILED tests/test_api.py::test_rate_limit\n",
         "2 failed, 6 passed in 0.43s\n",
+        "lib.py:7: DeprecationWarning: obsolete API\n",
     );
 
     assert_eq!(
@@ -792,20 +792,6 @@ fn stderr_only_test_output_stays_on_stderr() {
             EvidenceClass::FactComplete,
         ),
     );
-}
-
-#[test]
-fn test_truncation_notice_names_tapas_raw_mode() {
-    let mut input = b"===== test session starts =====\n".to_vec();
-    for index in 0..201 {
-        input.extend_from_slice(format!("FAILED test_a.py::test_{index} - boom\n").as_bytes());
-    }
-    input.extend_from_slice(b"===== 201 failed in 0.1s =====\n");
-
-    let output = test_tools::apply_matched(&input).unwrap();
-
-    assert!(contains(&output.bytes, b"(tapas: omitted "));
-    assert!(contains(&output.bytes, b"rerun with tapas --raw"));
 }
 
 #[test]
@@ -1592,7 +1578,7 @@ fn pytest_does_not_consume_warning_text_as_a_color_code() {
 }
 
 #[test]
-fn pytest_preserves_duration_reports_even_when_configured_outside_argv() {
+fn pytest_keeps_duration_reports_even_when_configured_outside_argv() {
     for (heading, summary, exit) in [
         ("slowest 1 durations", "1 passed in 0.06s", 0),
         ("slowest durations", "1 failed in 0.06s", 1),
@@ -1602,7 +1588,11 @@ fn pytest_preserves_duration_reports_even_when_configured_outside_argv() {
         let output =
             test_tools::dispatch_streams_argv(&[b"pytest"], report.as_bytes(), b"", exit, false)
                 .unwrap();
-        assert_eq!(output.stdout, report.as_bytes());
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            text.contains(heading) && text.contains("0.05s call     test_fast.py::test_slow\n")
+        );
+        assert!(text.ends_with(&format!("{summary}\n")));
     }
 }
 
@@ -1846,5 +1836,120 @@ fn pytest_keeps_ambiguous_quiet_progress() {
         )
         .unwrap();
         assert_eq!(output.stdout, report.as_bytes(), "{rows}");
+    }
+}
+
+#[test]
+fn pytest_failures_keep_arguments_printed_output_and_the_chain_of_causes() {
+    // Cut from pytest 9.2 runs of the same tests.
+    let report = r#"============================= test session starts ==============================
+platform linux -- Python 3.12.11, pytest-9.2.0, pluggy-1.7.0
+cachedir: .pytest_cache
+collected 4 items
+
+test_cart.py::test_ok PASSED                                             [ 25%]
+test_cart.py::test_nested FAILED                                         [ 50%]
+test_cart.py::test_other FAILED                                          [ 75%]
+test_cart.py::test_skip SKIPPED (later)                                  [100%]
+
+=================================== FAILURES ===================================
+_________________________________ test_nested __________________________________
+
+    def test_nested():
+        print("loading")
+        try:
+>           load("bad")
+
+test_cart.py:26: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+kind = 'bad'
+
+    def load(kind):
+        if kind == "bad":
+>           raise ValueError("first line")
+E           ValueError: first line
+E           
+E             second detail
+
+test_cart.py:10: ValueError
+
+The above exception was the direct cause of the following exception:
+
+    def test_nested():
+        except ValueError as e:
+>           raise KeyError("config") from e
+E           KeyError: 'config'
+
+test_cart.py:28: KeyError
+----------------------------- Captured stdout call -----------------------------
+loading
+    indented output
+>   printed by the test
+=========================== short test summary info ============================
+FAILED test_cart.py::test_nested - KeyError: 'config'
+FAILED test_cart.py::test_other - a reason shown nowhere else
+==================== 2 failed, 1 passed, 1 skipped in 0.01s ====================
+"#;
+    let shown = r#"platform linux -- Python 3.12.11, pytest-9.2.0, pluggy-1.7.0
+collected 4 items
+test_cart.py::test_skip SKIPPED (later)                                  [100%]
+test_nested
+>           load("bad")
+test_cart.py:26:
+kind = 'bad'
+>           raise ValueError("first line")
+E           ValueError: first line
+E             second detail
+test_cart.py:10: ValueError
+The above exception was the direct cause of the following exception:
+>           raise KeyError("config") from e
+E           KeyError: 'config'
+test_cart.py:28: KeyError
+Captured stdout call
+loading
+    indented output
+>   printed by the test
+FAILED test_cart.py::test_nested
+FAILED test_cart.py::test_other - a reason shown nowhere else
+2 failed, 1 passed, 1 skipped in 0.01s
+"#;
+    let quiet = r#".F                                                                       [100%]
+=================================== FAILURES ===================================
+__________________________________ test_total __________________________________
+test_cart.py:19: in test_total
+    total = load("bad")
+            ^^^^^^^^^^^
+test_cart.py:10: in load
+    return price(kind) + tax(kind)
+           ^^^^^^^^^^^
+E   ValueError: no price
+=========================== short test summary info ============================
+FAILED test_cart.py::test_total - ValueError: no price
+1 failed, 1 passed, 1 warning in 0.01s
+"#;
+    let quiet_shown = r#"test_total
+test_cart.py:19: in test_total
+    total = load("bad")
+test_cart.py:10: in load
+    return price(kind) + tax(kind)
+           ^^^^^^^^^^^
+E   ValueError: no price
+FAILED test_cart.py::test_total
+1 failed, 1 passed, 1 warning in 0.01s
+"#;
+    for (report, shown) in [(report, shown), (quiet, quiet_shown)] {
+        for stderr in [b"".as_slice(), b"plugin warning\n"] {
+            let output = test_tools::dispatch_streams_argv(
+                &[b"pytest"],
+                report.as_bytes(),
+                stderr,
+                1,
+                false,
+            )
+            .unwrap();
+            assert_eq!(String::from_utf8(output.stdout).unwrap(), shown);
+            assert_eq!(output.stderr, stderr);
+        }
     }
 }

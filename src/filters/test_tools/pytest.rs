@@ -4,6 +4,7 @@ pub(super) fn matches_pytest(input: &[u8]) -> bool {
     if find_subslice(input, b"test session starts").is_some()
         || find_subslice(input, b"passed in ").is_some()
         || find_subslice(input, b"failed in ").is_some()
+        || find_subslice(input, b"short test summary info").is_some()
     {
         return true;
     }
@@ -16,11 +17,13 @@ pub(super) fn matches_pytest(input: &[u8]) -> bool {
 }
 
 pub(super) fn apply_pytest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
-    let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    scan_pytest(stdout, &mut output)?;
-    scan_pytest(stderr, &mut output)?;
+    if quiet_has_details(stdout) || quiet_has_details(stderr) {
+        return None;
+    }
+    let mut output = compact_failures(stdout);
+    output.extend(compact_failures(stderr));
     if has_pytest_failure(&output) {
-        Some(head_tail(output, 120, 80))
+        Some(output)
     } else if has_pytest_success(stdout) || has_pytest_success(stderr) {
         Some(b"all tests passed\n".to_vec())
     } else {
@@ -303,85 +306,143 @@ fn quiet_has_details(input: &[u8]) -> bool {
     dots != 0 && std::str::from_utf8(count).ok().and_then(|n| n.parse().ok()) != Some(dots)
 }
 
-fn scan_pytest(input: &[u8], output: &mut Vec<u8>) -> Option<()> {
-    if quiet_has_details(input) {
-        return None;
+/// Shortens a report line by line. Dropped are blank lines, frames, progress
+/// that the summary repeats, the source above a failing line, underlines of a
+/// whole expression, the link to pytest's manual, and reasons in the summary that the details already show.
+/// Everything else stays, including what the tests printed.
+fn compact_failures(input: &[u8]) -> Vec<u8> {
+    let text = strip_ansi(input);
+    let mut reported = Vec::new();
+    let mut reasons = Vec::new();
+    for line in text.split(is_newline) {
+        if let Some((test, _)) = summary_entry(line) {
+            reported.push(test);
+        } else if let Some(reason) = line.strip_prefix(b"E   ") {
+            reasons.push(reason.trim_ascii());
+        }
     }
-    let mut in_error_context = false;
-    let mut after_diagnostic = false;
-    let mut running = false;
-    for raw in input.split(is_newline) {
-        let stripped = strip_ansi(raw);
-        let line = stripped.trim_ascii();
-        if line.is_empty() {
-            in_error_context = false;
+    reported.sort_unstable();
+    reasons.sort_unstable();
+
+    let mut output = Vec::with_capacity(text.len());
+    let mut running = true;
+    let mut captured = false;
+    let mut summary = false;
+    // Where the source above a possible failing line starts in the output.
+    let mut source = None;
+    let mut previous: &[u8] = b"";
+    for line in text.split(is_newline) {
+        let line = line.trim_ascii_end();
+        if line.is_empty() || line.starts_with(b"_ _ _") && line.iter().all(|b| b"_ ".contains(b)) {
             continue;
         }
-        // Configuration can request timings without --durations in argv.
-        if line.starts_with(b"=")
-            && framed_title(line, b"=").is_some_and(|title| {
-                title.starts_with(b"slowest ") && title.ends_with(b" durations")
-            })
-        {
-            return None;
-        }
-        if collection_line(line) {
-            running = true;
-        } else if line.starts_with(b"====") || line.starts_with(b"___") {
-            running = false;
-        } else if running && passing_progress(line) {
-            continue;
-        }
-        let location = after_diagnostic && is_traceback_location(line);
-        after_diagnostic = line.starts_with(b"E   ") || line.starts_with(b">   ");
-        if let Some(title) = framed_title(line, b"___") {
-            in_error_context |= should_keep_pytest(title);
-            append_line(output, title);
-            continue;
-        }
-        if should_keep_pytest(line) {
-            in_error_context = true;
-            if let Some(title) = framed_title(line, b"=") {
-                if !matches!(title, b"FAILURES" | b"short test summary info") {
-                    append_line(output, title);
-                }
-            } else {
-                append_line(output, line);
+        if let Some(title) = wide_title(line, b"==").or_else(|| wide_title(line, b"__")) {
+            running = title == b"test session starts";
+            captured = false;
+            summary = title == b"short test summary info";
+            source = None;
+            if !(running || summary || matches!(title, b"FAILURES" | b"ERRORS")) {
+                append_line(&mut output, title);
             }
-        } else if in_error_context || location {
-            append_line(output, line);
+            continue;
+        }
+        if let Some(title) = framed_title(line, b"---") {
+            captured |= title.starts_with(b"Captured ");
+            source = None;
+            append_line(&mut output, title);
+            continue;
+        }
+        if captured {
+            append_line(&mut output, line);
+            continue;
+        }
+        if running && (line.starts_with(b"cachedir: ") || is_repeated_progress(line, &reported)) {
+            continue;
+        }
+        if line == b"E"
+            || line.starts_with(b"-- Docs: https://docs.pytest.org/")
+            || is_whole_underline(line, previous)
+        {
+            continue;
+        }
+        if line.starts_with(b">   ") {
+            if let Some(start) = source.take() {
+                output.truncate(start);
+            }
+        } else if line.starts_with(b"    ") {
+            source.get_or_insert(output.len());
+        } else {
+            source = None;
+        }
+        previous = line;
+        match summary_entry(line) {
+            Some((_, reason)) if summary && is_shown(reason, &reasons) => {
+                append_line(&mut output, &line[..line.len() - reason.len() - 3]);
+            }
+            _ => append_line(&mut output, line),
         }
     }
-    Some(())
+    output
 }
 
-// A blank line separates the assertion from its location. Keep the location
-// without opening a new block that would pull in the next test's source.
-fn is_traceback_location(line: &[u8]) -> bool {
-    let Some(offset) = find_subslice(line, b".py:") else {
-        return false;
+/// The title of a frame. Pytest keeps one frame character on each side of a
+/// title that fills the line.
+fn wide_title<'a>(line: &'a [u8], frame: &[u8]) -> Option<&'a [u8]> {
+    let frame = if line.len() < 76 { frame } else { &frame[..1] };
+    framed_title(line, frame)
+}
+
+/// Splits `FAILED test.py::name - reason` into the test and the reason.
+fn summary_entry(line: &[u8]) -> Option<(&[u8], &[u8])> {
+    let entry = line
+        .strip_prefix(b"FAILED ")
+        .or_else(|| line.strip_prefix(b"ERROR "))?;
+    let end = find_subslice(entry, b" - ")?;
+    Some((&entry[..end], &entry[end + 3..]))
+}
+
+fn is_shown(reason: &[u8], reasons: &[&[u8]]) -> bool {
+    let start = reason.strip_suffix(b"...").unwrap_or(reason);
+    let index = reasons.partition_point(|shown| *shown < start);
+    !start.is_empty()
+        && reasons
+            .get(index)
+            .is_some_and(|shown| *shown == reason || start != reason && shown.starts_with(start))
+}
+
+/// Progress of passing tests, and of failing tests that the summary lists.
+fn is_repeated_progress(line: &[u8], reported: &[&[u8]]) -> bool {
+    if passing_progress(line) {
+        return true;
+    }
+    // The classic progress style has no percentages.
+    let body = progress_body(line).unwrap_or(line);
+    if let Some(test) = body
+        .strip_suffix(b" FAILED")
+        .or_else(|| body.strip_suffix(b" ERROR"))
+    {
+        return reported.binary_search(&test).is_ok();
+    }
+    let marks = match body.iter().position(|b| b.is_ascii_whitespace()) {
+        Some(space) if body[..space].ends_with(b".py") => &body[space + 1..],
+        Some(_) => return false,
+        None => body,
     };
-    let suffix = &line[offset + 4..];
-    let digits = suffix.iter().take_while(|b| b.is_ascii_digit()).count();
-    digits > 0 && suffix[digits..].starts_with(b":")
+    marks.iter().all(|b| b".FEsxX".contains(b))
 }
 
-fn should_keep_pytest(line: &[u8]) -> bool {
-    contains_any(
-        line,
-        &[
-            b"FAILED".as_slice(),
-            b"ERROR",
-            b"failed",
-            b"error",
-            b"assert",
-            b"collected",
-            b"short test summary",
-            b"==== ",
-            b">   ",
-            b"E   ",
-        ],
-    )
+/// Whether a `^^^^` line marks all of the code above it, or all of the value
+/// it assigns, returns or raises.
+fn is_whole_underline(line: &[u8], code: &[u8]) -> bool {
+    let marks = line.trim_ascii_start();
+    if !marks.iter().all(|b| *b == b'^') || line.len() != code.len() {
+        return false;
+    }
+    let before = code[..line.len() - marks.len()].trim_ascii();
+    matches!(before, b"" | b">" | b"E")
+        || [b" =".as_slice(), b"return", b"raise", b"assert"]
+            .iter()
+            .any(|word| before.ends_with(word))
 }
 
 fn has_pytest_failure(input: &[u8]) -> bool {
@@ -403,6 +464,5 @@ fn trim_bytes(input: &[u8], predicate: impl Fn(u8) -> bool) -> &[u8] {
         .map_or(start, |position| position + 1);
     &input[start..end]
 }
-use super::cargo::head_tail;
 use super::jest::nonzero_count_before;
 use super::{append_line, contains_any, find_subslice, strip_ansi};
