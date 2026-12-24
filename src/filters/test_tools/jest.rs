@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 
 use crate::filters::{is_newline, starts_with_any};
 
@@ -128,13 +129,18 @@ fn repeated_reports(lines: &[Cow<'_, [u8]>], reported: &[&[u8]]) -> Option<usize
     let length = lines
         .iter()
         .position(|line| line.starts_with(b"Test Suites:"))?;
+    let reported: BTreeSet<_> = reported.iter().copied().collect();
     lines[..length]
         .iter()
         .map(|line| line.trim_ascii())
         .filter(|line| line.starts_with("\u{25cf} ".as_bytes()))
-        .all(|line| reported.contains(&line))
+        .all(|line| reported.contains(line))
         .then_some(length)
 }
+
+/// Longer than any excerpt jest or vitest prints. Without a limit, a long table
+/// that looks like source would be read again from each of its lines.
+const MAX_FRAME_LINES: usize = 32;
 
 /// Reads the source excerpt that starts at `lines[0]`. Returns its length and
 /// the line its caret points at; the rest can be read from the file, whose
@@ -142,7 +148,11 @@ fn repeated_reports(lines: &[Cow<'_, [u8]>], reported: &[&[u8]]) -> Option<usize
 fn code_frame<'a>(lines: &'a [Cow<'_, [u8]>]) -> Option<(usize, &'a [u8])> {
     let mut pointed = None;
     let mut length = 0;
-    for line in lines.iter().map(|line| line.trim_ascii()) {
+    for line in lines
+        .iter()
+        .take(MAX_FRAME_LINES)
+        .map(|line| line.trim_ascii())
+    {
         if line
             .strip_prefix(b"|")
             .is_some_and(|rest| rest.trim_ascii().starts_with(b"^"))

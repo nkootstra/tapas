@@ -127,7 +127,10 @@ fn compact_node_test(input: &[u8]) -> Vec<u8> {
             if details
                 .first()
                 .is_some_and(|line| line.trim_ascii() == b"---")
-                && let Some(end) = details.iter().position(|line| line.trim_ascii() == b"...")
+                && let Some(end) = details
+                    .iter()
+                    .take_while(|line| !line.trim_ascii().starts_with(b"ok "))
+                    .position(|line| line.trim_ascii() == b"...")
             {
                 index += end + 1;
             }
