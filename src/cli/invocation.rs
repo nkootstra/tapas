@@ -13,6 +13,7 @@ pub(super) enum Invocation<'a> {
     Discover(super::discover::Options),
     RawInput,
     GroupHits,
+    FilterOutput(&'a [OsString]),
     Process {
         command: &'a [OsString],
         mode: ProcessMode,
@@ -65,6 +66,10 @@ pub(super) fn parse(args: &[OsString]) -> Invocation<'_> {
         Some(spec::Mode::GroupHits) if args.len() == 1 => Invocation::GroupHits,
         Some(spec::Mode::GroupHits) => {
             Invocation::UsageError(b"--group-hits does not accept arguments")
+        }
+        Some(spec::Mode::FilterOutput) if args.len() > 1 => Invocation::FilterOutput(&args[1..]),
+        Some(spec::Mode::FilterOutput) => {
+            Invocation::UsageError(b"--filter-output requires a command")
         }
         Some(spec::Mode::HookEval) => parse_hook(&args[1..]),
         Some(mode @ (spec::Mode::Setup | spec::Mode::Unsetup)) => parse_setup(mode, args),
