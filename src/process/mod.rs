@@ -568,6 +568,8 @@ fn filter_captured_output_with_filters<'a>(
         }
     } else if should_content_redispatch(argv) {
         crate::pipeline::filter(&captured.stdout)
+    } else if prints_exact_text(&argv_bytes) {
+        return passthrough_streams(captured);
     } else if crate::filters::generic::matches(&captured.stdout) {
         match crate::filters::generic::apply_matched(&captured.stdout) {
             Ok(output) => crate::pipeline::DispatchResult {
@@ -603,6 +605,38 @@ fn passthrough_streams(captured: &capture::CapturedOutput) -> FilteredStreams<'_
         filter_name: "passthrough",
         evidence: EvidenceClass::ByteExact,
     }
+}
+
+/// Whether the command shows file text or stored values, where all spacing matters:
+/// `gh pr diff`, `sqlite3`, or a reader started elsewhere, such as `ssh host 'cat file'`.
+fn prints_exact_text(argv: &[&[u8]]) -> bool {
+    let Some((program, args)) = argv.split_first() else {
+        return false;
+    };
+    let subcommand = args.first().copied().unwrap_or_default();
+    let action = args.get(1).copied().unwrap_or_default();
+    let exact = match crate::catalog::command_basename_bytes(program) {
+        b"gh" => {
+            subcommand == b"api"
+                || matches!((subcommand, action), (b"pr", b"diff") | (b"gist", b"view"))
+        }
+        b"helm" => matches!(subcommand, b"template" | b"show" | b"get"),
+        b"kubectl" => subcommand == b"describe",
+        b"sqlite3" | b"psql" => true,
+        _ => false,
+    };
+    let is_reader = |word: &[u8]| {
+        matches!(
+            crate::catalog::command_basename_bytes(word),
+            b"cat" | b"sed" | b"awk" | b"head" | b"tail" | b"bat" | b"diff"
+        )
+    };
+    exact
+        || args.iter().any(|argument| {
+            argument
+                .split(|byte| byte.is_ascii_whitespace() || b";|&('\"".contains(byte))
+                .any(is_reader)
+        })
 }
 
 fn command_is(argv: &[OsString], expected: &[u8]) -> bool {

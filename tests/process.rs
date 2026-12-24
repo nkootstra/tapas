@@ -1791,6 +1791,27 @@ fn ripgrep_shortens_only_confirmed_filenames_and_keeps_match_whitespace() {
 }
 
 #[test]
+fn printed_files_and_stored_values_keep_their_spacing() {
+    let file = "-        uses: \tcheckout  # pinned\n- }\n- }\n".repeat(150);
+    let script = format!("#!/bin/sh\ncat <<'END'\n{file}END\n");
+    for (name, args) in [
+        ("gh", &["pr", "diff", "12"][..]),
+        ("gh", &["api", "repos/o/r/contents/ci.yml"]),
+        ("ssh", &["host", "cd app; cat ci.yml"]),
+        ("docker", &["exec", "web", "/bin/cat", "ci.yml"]),
+        ("kubectl", &["describe", "pod", "web"]),
+        ("helm", &["template", "chart"]),
+        ("sqlite3", &["app.db", "select body from posts"]),
+        ("rg", &["uses", "ci.yml"]),
+    ] {
+        let command = FakeCommand::new(name, script.as_bytes());
+        let args = [&[command.path().to_str().unwrap()], args].concat();
+        let output = tapas(&args, b"", &[("RIPGREP_CONFIG_PATH", "")]);
+        assert_eq!(output.stdout, file.as_bytes(), "{args:?}");
+    }
+}
+
+#[test]
 fn single_file_ripgrep_requires_a_filename_flag_before_the_terminator() {
     // The same bytes can be filename-prefixed output or literal match text.
     let mut input = String::new();
