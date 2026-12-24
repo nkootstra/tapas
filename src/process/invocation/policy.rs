@@ -31,13 +31,13 @@ pub(super) fn is_follow_logs(command: &[u8], argv: &[OsString]) -> bool {
             || equals_at(argv, 1, b"compose") && equals_at(argv, 2, b"logs"))
         || command == b"docker-compose" && equals_at(argv, 1, b"logs")
         || command == b"kubectl" && equals_at(argv, 1, b"logs")
-        || is_any(command, &[b"tail", b"journalctl"])
+        || is_any(command, b"tail journalctl")
 }
 
 pub(super) fn has_follow_arg(argv: &[OsString]) -> bool {
     argv.iter().any(|argument| {
         let argument = bytes(argument);
-        if is_any(argument, &[b"--follow", b"-f"]) {
+        if is_any(argument, b"--follow -f") {
             return true;
         }
         let Some(value) = argument.strip_prefix(b"--follow=") else {

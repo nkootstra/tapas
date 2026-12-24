@@ -69,7 +69,7 @@ pub(super) fn split_location(line: &[u8], require_column: bool) -> Option<(&[u8]
 }
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
-    crate::catalog::filter_family_handles(argv, crate::catalog::DIAGNOSTICS_FILTER_COMMANDS)
+    crate::catalog::family_handles!(argv, crate::catalog::DIAGNOSTICS_FILTER_COMMANDS)
 }
 
 pub fn dispatch_streams_argv(
@@ -102,56 +102,30 @@ pub(crate) fn dispatch_streams_decision(
         return Ok(StreamFilterDecision::Passthrough);
     }
 
-    match command {
-        b"mypy" => {
-            return Ok(strict_route(
-                stdout,
-                stderr,
-                exit_code,
-                false,
-                classify_mypy,
-            ));
-        }
-        b"ruff" => {
-            return Ok(strict_route(
-                stdout,
-                stderr,
-                exit_code,
-                false,
-                classify_ruff,
-            ));
-        }
+    // These rewrite a report only when every line of it is understood. The
+    // flag marks a tool whose silent success means nothing was found.
+    type Classify = fn(&[u8]) -> Option<RecognizedStream>;
+    let strict: Option<(bool, Classify)> = match command {
+        b"mypy" => Some((false, classify_mypy)),
+        b"ruff" => Some((false, classify_ruff)),
         b"golangci-lint" if argv.get(1).copied() == Some(b"run") => {
-            return Ok(strict_route(
-                stdout,
-                stderr,
-                exit_code,
-                true,
-                classify_golangci_lint,
-            ));
+            Some((true, classify_golangci_lint))
         }
         b"golangci-lint" => return Ok(StreamFilterDecision::Passthrough),
-        b"biome" if biome_default_report(argv) => {
-            return Ok(strict_route(
-                stdout,
-                stderr,
-                exit_code,
-                false,
-                classify_biome,
-            ));
-        }
+        b"biome" if biome_default_report(argv) => Some((false, classify_biome)),
         // Biome never prints eslint's stylish format; other reporters stay exact.
         b"biome" => return Ok(StreamFilterDecision::Passthrough),
-        b"rubocop" => {
-            return Ok(strict_route(
-                stdout,
-                stderr,
-                exit_code,
-                false,
-                classify_rubocop,
-            ));
-        }
-        _ => {}
+        b"rubocop" => Some((false, classify_rubocop)),
+        _ => None,
+    };
+    if let Some((empty_success_is_clean, classify)) = strict {
+        return Ok(strict_route(
+            stdout,
+            stderr,
+            exit_code,
+            empty_success_is_clean,
+            classify,
+        ));
     }
 
     type Compact = fn(&[u8], &[u8]) -> Vec<u8>;
@@ -185,7 +159,7 @@ pub(crate) fn dispatch_streams_decision(
     Ok(output.map_or_else(
         || StreamFilterDecision::Unchanged,
         |(compact, evidence)| {
-            StreamFilterDecision::compact_single_stream(stdout, stderr, evidence, compact)
+            StreamFilterDecision::compact_single_stream(stdout, stderr, evidence, &compact)
         },
     ))
 }

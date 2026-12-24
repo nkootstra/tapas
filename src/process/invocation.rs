@@ -62,23 +62,9 @@ pub fn is_supported(argv: &[OsString]) -> bool {
 
 const MAX_RUNNER_LAYERS: usize = 4;
 
-const PNPM_VALUE: &[&[u8]] = &[
-    b"-C",
-    b"--dir",
-    b"-F",
-    b"--filter",
-    b"--workspace-concurrency",
-];
-const PNPM_BOOLEAN: &[&[u8]] = &[
-    b"-r",
-    b"--recursive",
-    b"-w",
-    b"--workspace-root",
-    b"--parallel",
-    b"--stream",
-    b"--aggregate-output",
-    b"--use-stderr",
-];
+const PNPM_VALUE: &[u8] = b"-C --dir -F --filter --workspace-concurrency";
+const PNPM_BOOLEAN: &[u8] =
+    b"-r --recursive -w --workspace-root --parallel --stream --aggregate-output --use-stderr";
 
 enum RunnerStep<'a> {
     NotRunner,
@@ -96,18 +82,18 @@ fn ambiguous_invocation(argv: &[OsString]) -> Invocation<'_> {
 fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
     let command = basename(&argv[0]);
     let inner = if command == b"uv" && equals_at(argv, 1, b"run") {
-        unwrap_direct(argv, 2, UV_VALUE, UV_BOOLEAN, &[])
+        unwrap_direct(argv, 2, UV_VALUE, UV_BOOLEAN, b"")
     } else if is_python(command) && equals_at(argv, 1, b"-m") {
         python_module(argv)
     } else if command == b"uvx" {
-        unwrap_direct(argv, 1, UVX_VALUE, UV_BOOLEAN, &[])
+        unwrap_direct(argv, 1, UVX_VALUE, UV_BOOLEAN, b"")
     } else if command == b"poetry" {
         unwrap_subcommand(
             argv,
             1,
             b"run",
-            &[b"-C", b"--directory", b"-P", b"--project"],
-            &[b"--no-interaction", b"--no-ansi", b"-q", b"--quiet"],
+            b"-C --directory -P --project",
+            b"--no-interaction --no-ansi -q --quiet",
         )
     } else if command == b"pnpm" && pnpm_exec_candidate(argv) {
         unwrap_subcommand(argv, 1, b"exec", PNPM_VALUE, PNPM_BOOLEAN)
@@ -115,37 +101,18 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
         unwrap_direct(
             argv,
             1,
-            &[
-                b"-p",
-                b"--package",
-                b"-w",
-                b"--workspace",
-                b"--allow-scripts",
-            ],
-            &[
-                b"-y",
-                b"--yes",
-                b"--no",
-                b"--workspaces",
-                b"--include-workspace-root",
-                b"--strict-allow-scripts",
-                b"--dangerously-allow-all-scripts",
-            ],
-            &[b"-c", b"--call"],
+            b"-p --package -w --workspace --allow-scripts",
+            b"-y --yes --no --workspaces --include-workspace-root --strict-allow-scripts \
+                --dangerously-allow-all-scripts",
+            b"-c --call",
         )
     } else if command == b"bunx" {
         unwrap_direct(
             argv,
             1,
-            &[b"--package", b"--cwd"],
-            &[
-                b"--bun",
-                b"--no-install",
-                b"--silent",
-                b"--help",
-                b"--version",
-            ],
-            &[],
+            b"--package --cwd",
+            b"--bun --no-install --silent --help --version",
+            b"",
         )
     } else {
         return RunnerStep::NotRunner;
@@ -182,9 +149,8 @@ pub fn classify_stream(argv: &[OsString]) -> StreamDecision {
         return decision;
     }
     if is_follow_logs(command, argv)
-        || (command == b"tsc" && has_any_arg(argv, &[b"--watch", b"-w"]))
-        || (is_any(command, &[b"jest", b"vitest"])
-            && has_any_arg(argv, &[b"--watch", b"--watchAll", b"-w"]))
+        || (command == b"tsc" && has_any_arg(argv, b"--watch -w"))
+        || (is_any(command, b"jest vitest") && has_any_arg(argv, b"--watch --watchAll -w"))
         || (command == b"gh" && equals_at(argv, 1, b"run") && equals_at(argv, 2, b"watch"))
     {
         return StreamDecision::StreamFilter;
@@ -194,16 +160,10 @@ pub fn classify_stream(argv: &[OsString]) -> StreamDecision {
         return StreamDecision::Inherit;
     }
 
-    let watch_capable = is_any(
-        command,
-        &[b"jest", b"vitest", b"tsc", b"webpack", b"nodemon"],
-    );
-    let js_runner = is_any(
-        command,
-        &[b"npm", b"pnpm", b"yarn", b"bun", b"bunx", b"deno"],
-    );
-    let dev_server = is_any(command, &[b"vite", b"next", b"nuxt", b"webpack"]);
-    if has_any_arg(argv, &[b"--watch", b"--watchAll"]) && (watch_capable || js_runner || dev_server)
+    let watch_capable = is_any(command, b"jest vitest tsc webpack nodemon");
+    let js_runner = is_any(command, b"npm pnpm yarn bun bunx deno");
+    let dev_server = is_any(command, b"vite next nuxt webpack");
+    if has_any_arg(argv, b"--watch --watchAll") && (watch_capable || js_runner || dev_server)
         || (has_arg(argv, b"-w") && watch_capable)
     {
         return StreamDecision::Inherit;
@@ -215,7 +175,7 @@ pub fn classify_stream(argv: &[OsString]) -> StreamDecision {
         if command == b"go" && subcommand == b"run" {
             return StreamDecision::Inherit;
         }
-        if is_any(subcommand, &[b"dev", b"serve", b"start"]) && (js_runner || dev_server) {
+        if is_any(subcommand, b"dev serve start") && (js_runner || dev_server) {
             return StreamDecision::Inherit;
         }
     }
@@ -224,18 +184,18 @@ pub fn classify_stream(argv: &[OsString]) -> StreamDecision {
             .iter()
             .skip(1)
             .map(bytes)
-            .any(|argument| is_any(argument, &[b"dev", b"serve", b"start", b"watch"]))
+            .any(|argument| is_any(argument, b"dev serve start watch"))
     {
         return StreamDecision::Inherit;
     }
     if argv.len() >= 3
         && js_runner
-        && is_any(bytes(&argv[1]), &[b"run", b"exec", b"task"])
-        && is_any(bytes(&argv[2]), &[b"dev", b"serve", b"start", b"watch"])
+        && is_any(bytes(&argv[1]), b"run exec task")
+        && is_any(bytes(&argv[2]), b"dev serve start watch")
     {
         return StreamDecision::Inherit;
     }
-    if is_any(command, &[b"nodemon", b"watchman"]) {
+    if is_any(command, b"nodemon watchman") {
         StreamDecision::Inherit
     } else {
         StreamDecision::Capture
@@ -247,57 +207,34 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
         return argv
             .windows(2)
             .take_while(|pair| bytes(&pair[0]) != b"--")
-            .any(|pair| {
-                bytes(&pair[0]) == b"migrate" && is_any(bytes(&pair[1]), &[b"dev", b"reset"])
-            });
+            .any(|pair| bytes(&pair[0]) == b"migrate" && is_any(bytes(&pair[1]), b"dev reset"));
     }
     if command == b"rspec" {
         return long_option_enabled(argv, b"--bisect");
     }
     if command == b"rubocop" {
-        return has_enabled_option(argv, &[b"--lsp", b"--mcp", b"--server"]);
+        return has_enabled_option(argv, b"--lsp --mcp --server");
     }
     if command == b"psql" {
         return !psql_is_non_interactive(argv);
     }
     if command == b"nextest" || command == b"cargo" && equals_at(argv, 1, b"nextest") {
-        return has_enabled_option(argv, &[b"--debugger", b"--no-capture", b"--nocapture"])
+        return has_enabled_option(argv, b"--debugger --no-capture --nocapture")
             || option_value(argv, b"--stress-count").is_some_and(|value| value == b"infinite");
     }
-    if is_any(command, &[b"gt", b"graphite"]) {
+    if is_any(command, b"gt graphite") {
         return long_option_enabled(argv, b"--interactive");
     }
     if command == b"vite" {
-        if has_any_arg(argv, &[b"--help", b"-h", b"--version", b"-v"]) {
+        if has_any_arg(argv, b"--help -h --version -v") {
             return false;
         }
         return match scan_subcommand(
             argv,
             1,
-            &[
-                b"--host",
-                b"--port",
-                b"--open",
-                b"-c",
-                b"--config",
-                b"--base",
-                b"-l",
-                b"--logLevel",
-                b"--configLoader",
-                b"-d",
-                b"--debug",
-                b"-f",
-                b"--filter",
-                b"-m",
-                b"--mode",
-            ],
-            &[
-                b"--https",
-                b"--cors",
-                b"--strictPort",
-                b"--force",
-                b"--clearScreen",
-            ],
+            b"--host --port --open -c --config --base -l --logLevel --configLoader -d \
+                --debug -f --filter -m --mode",
+            b"--https --cors --strictPort --force --clearScreen",
         ) {
             SubcommandScan::Found(index) => match bytes(&argv[index]) {
                 b"build" => long_option_enabled(argv, b"--watch"),
@@ -311,10 +248,11 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
         return long_option_enabled(argv, b"--watch") || long_option_enabled(argv, b"--serve");
     }
     if command == b"playwright" {
-        return has_enabled_option(argv, &[b"--ui", b"--debug", b"--headed"])
-            || argv.get(1).map(bytes).is_some_and(|subcommand| {
-                is_any(subcommand, &[b"show-report", b"show-trace", b"codegen"])
-            });
+        return has_enabled_option(argv, b"--ui --debug --headed")
+            || argv
+                .get(1)
+                .map(bytes)
+                .is_some_and(|subcommand| is_any(subcommand, b"show-report show-trace codegen"));
     }
     if command == b"docker" {
         if equals_at(argv, 1, b"run") {
@@ -324,11 +262,11 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
             || (equals_at(argv, 1, b"container") && equals_at(argv, 2, b"stats"))
         {
             // Docker also accepts Go's single-letter false spellings.
-            return has_any_arg(argv, &[b"--no-stream=f", b"--no-stream=F"])
+            return has_any_arg(argv, b"--no-stream=f --no-stream=F")
                 || !boolean_option_enabled(argv, b"--no-stream", None).unwrap_or(false);
         }
     }
-    if is_any(command, &[b"bat", b"batcat"]) {
+    if is_any(command, b"bat batcat") {
         return option_value(argv, b"--paging").is_some_and(|value| value == b"always");
     }
     command == b"ctest" && option_value(argv, b"--repeat").is_some()
@@ -450,8 +388,8 @@ enum SubcommandScan {
 fn scan_subcommand(
     argv: &[OsString],
     mut index: usize,
-    values: &[&[u8]],
-    booleans: &[&[u8]],
+    values: &[u8],
+    booleans: &[u8],
 ) -> SubcommandScan {
     while index < argv.len() {
         let argument = bytes(&argv[index]);
@@ -476,10 +414,8 @@ fn scan_subcommand(
     SubcommandScan::Missing
 }
 
-fn has_enabled_option(argv: &[OsString], options: &[&[u8]]) -> bool {
-    options
-        .iter()
-        .any(|option| long_option_enabled(argv, option))
+fn has_enabled_option(argv: &[OsString], options: &[u8]) -> bool {
+    crate::catalog::words(options).any(|option| long_option_enabled(argv, option))
 }
 
 fn long_option_enabled(argv: &[OsString], option: &[u8]) -> bool {

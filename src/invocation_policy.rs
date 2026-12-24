@@ -1,111 +1,33 @@
-const QUERY_SHORT_FLAG_COMMANDS: &[&[u8]] = &[
-    b"make",
-    b"ninja",
-    b"cargo",
-    b"go",
-    b"zig",
-    b"npm",
-    b"pnpm",
-    b"yarn",
-    b"bun",
-    b"webpack",
-    b"turbo",
-    b"next",
-    b"dotnet",
-    b"gradle",
-    b"gradlew",
-    b"mvn",
-    b"mvnw",
-    b"swift",
-    b"xcodebuild",
-    b"uv",
-    b"uvx",
-    b"vite",
-    b"esbuild",
-    b"cmake",
-    b"ctest",
-    b"playwright",
-    b"poetry",
-    b"npx",
-    b"composer",
-    b"pip",
-    b"pip3",
-    b"mypy",
-    b"ruff",
-    b"eslint",
-    b"biome",
-    b"pre-commit",
-    b"prettier",
-    b"terraform",
-    b"tofu",
-    b"curl",
-    b"docker",
-    b"docker-compose",
-    b"kubectl",
-    b"gh",
-    b"acli",
-    b"helm",
-    b"pytest",
-    b"jq",
-];
+use crate::catalog::{is_word, words};
 
-pub(crate) const COMPOSE_VALUE_OPTIONS: &[&[u8]] = &[
-    b"--ansi",
-    b"--env-file",
-    b"-f",
-    b"--file",
-    b"--parallel",
-    b"--profile",
-    b"--progress",
-    b"--project-directory",
-    b"-p",
-    b"--project-name",
-];
-pub(crate) const COMPOSE_BOOLEAN_OPTIONS: &[&[u8]] =
-    &[b"--all-resources", b"--compatibility", b"--dry-run"];
+const QUERY_SHORT_FLAG_COMMANDS: &[u8] =
+    b"make ninja cargo go zig npm pnpm yarn bun webpack turbo next dotnet gradle gradlew mvn \
+    mvnw swift xcodebuild uv uvx vite esbuild cmake ctest playwright poetry npx composer \
+    pip pip3 mypy ruff eslint biome pre-commit prettier terraform tofu curl docker \
+    docker-compose kubectl gh acli helm pytest jq";
+
+pub(crate) const COMPOSE_VALUE_OPTIONS: &[u8] =
+    b"--ansi --env-file -f --file --parallel --profile --progress --project-directory -p \
+    --project-name";
+pub(crate) const COMPOSE_BOOLEAN_OPTIONS: &[u8] = b"--all-resources --compatibility --dry-run";
 
 /// kubectl global flags that take a value and can precede the subcommand.
-pub(crate) const KUBECTL_VALUE_OPTIONS: &[&[u8]] = &[
-    b"--as",
-    b"--as-group",
-    b"--as-uid",
-    b"--cache-dir",
-    b"--certificate-authority",
-    b"--client-certificate",
-    b"--client-key",
-    b"--cluster",
-    b"--context",
-    b"--kubeconfig",
-    b"-n",
-    b"--namespace",
-    b"--password",
-    b"--profile",
-    b"--profile-output",
-    b"--request-timeout",
-    b"-s",
-    b"--server",
-    b"--tls-server-name",
-    b"--token",
-    b"--user",
-    b"--username",
-    b"-v",
-    b"--v",
-    b"--vmodule",
-];
-pub(crate) const KUBECTL_BOOLEAN_OPTIONS: &[&[u8]] = &[
-    b"--disable-compression",
-    b"--insecure-skip-tls-verify",
-    b"--match-server-version",
-    b"--warnings-as-errors",
-];
+pub(crate) const KUBECTL_VALUE_OPTIONS: &[u8] =
+    b"--as --as-group --as-uid --cache-dir --certificate-authority --client-certificate \
+    --client-key --cluster --context --kubeconfig -n --namespace --password --profile \
+    --profile-output --request-timeout -s --server --tls-server-name --token --user \
+    --username -v --v --vmodule";
+pub(crate) const KUBECTL_BOOLEAN_OPTIONS: &[u8] =
+    b"--disable-compression --insecure-skip-tls-verify --match-server-version \
+    --warnings-as-errors";
 
-pub(crate) fn option_consumption(argument: &[u8], options: &[&[u8]]) -> Option<usize> {
-    options.iter().find_map(|option| {
-        if argument == *option {
+pub(crate) fn option_consumption(argument: &[u8], options: &[u8]) -> Option<usize> {
+    words(options).find_map(|option| {
+        if argument == option {
             Some(2)
         } else if option.len() > 2
             && argument
-                .strip_prefix(*option)
+                .strip_prefix(option)
                 .is_some_and(|rest| rest.starts_with(b"="))
             || option.len() == 2 && argument.len() > 2 && argument.starts_with(option)
         {
@@ -127,7 +49,7 @@ pub(crate) fn requests_query(argv: &[&[u8]]) -> bool {
     let arguments = options(argv);
     if arguments.iter().any(|argument| {
         matches!(*argument, b"--help" | b"--version")
-            || matches!(*argument, b"-h" | b"-V") && QUERY_SHORT_FLAG_COMMANDS.contains(&command)
+            || matches!(*argument, b"-h" | b"-V") && is_word(QUERY_SHORT_FLAG_COMMANDS, command)
     }) || matches!(argv.get(1), Some(&b"help") | Some(&b"version"))
     {
         return true;
@@ -136,14 +58,8 @@ pub(crate) fn requests_query(argv: &[&[u8]]) -> bool {
     command == b"pytest"
         && has_any(
             arguments,
-            &[
-                b"--collect-only",
-                b"--co",
-                b"--fixtures",
-                b"--fixtures-per-test",
-                b"--markers",
-                b"--trace-config",
-            ],
+            b"--collect-only --co --fixtures --fixtures-per-test --markers \
+                --trace-config",
         )
         || command == b"ruff"
             && argv.get(1).is_some_and(|argument| {
@@ -155,61 +71,35 @@ pub(crate) fn requests_query(argv: &[&[u8]]) -> bool {
         || command == b"prettier"
             && has_any(
                 arguments,
-                &[b"--support-info", b"--find-config-path", b"--file-info"],
+                b"--support-info --find-config-path --file-info",
             )
-        || command == b"tsc" && has_any(arguments, &[b"--showConfig", b"--listFilesOnly"])
+        || command == b"tsc" && has_any(arguments, b"--showConfig --listFilesOnly")
         || is_diagnostics(command)
-            && arguments.iter().any(|argument| {
-                long_option(argument, b"--format")
-                    || long_option(argument, b"--output")
-                    || long_option(argument, b"--json")
-            })
+            && has_long(arguments, b"--format --output --json")
         // eslint's short forms: `-f json` / `-fjson` and `-o report.txt`.
         || command == b"eslint"
-            && (has_option(arguments, b"", b"-f", true) || has_option(arguments, b"", b"-o", true))
+            && (has_option(arguments, b"", b"-f") || has_option(arguments, b"", b"-o"))
         || command == b"dotnet" && arguments.iter().any(|argument| is_dotnet_query(argument))
 }
 
 fn rg_machine_output(arguments: &[&[u8]]) -> bool {
-    const OUTPUT_FLAGS: &[&[u8]] = &[
-        b"--json",
-        b"--vimgrep",
-        b"--count",
-        b"--count-matches",
-        b"--files-with-matches",
-        b"--files-without-match",
-        b"--files",
-        b"--type-list",
-        b"--null",
-        b"--null-data",
-        b"--only-matching",
-        b"--passthru",
-        b"--stats",
-    ];
+    const OUTPUT_FLAGS: &[u8] = b"--json --vimgrep --count --count-matches --files-with-matches \
+        --files-without-match --files --type-list --null --null-data --only-matching \
+        --passthru --stats";
 
     // These options can consume a flag-shaped value, including a literal --.
-    const VALUE_FLAGS: &[&[u8]] = &[
-        b"--regexp",
-        b"--glob",
-        b"--glob-not",
-        b"--file",
-        b"--iglob",
-        b"--context-separator",
-        b"--field-context-separator",
-        b"--field-match-separator",
-        b"--path-separator",
-        b"--pre-glob",
-        b"--ignore-file",
-    ];
+    const VALUE_FLAGS: &[u8] = b"--regexp --glob --glob-not --file --iglob --context-separator \
+        --field-context-separator --field-match-separator --path-separator --pre-glob \
+        --ignore-file";
 
     let mut args = arguments.iter().copied();
     while let Some(arg) = args.next() {
         match arg {
             b"--" => break,
             [b'-', b'-', ..] => {
-                if VALUE_FLAGS.contains(&arg) {
+                if is_word(VALUE_FLAGS, arg) {
                     args.next();
-                } else if long_option(arg, b"--replace") || OUTPUT_FLAGS.contains(&arg) {
+                } else if long_option(arg, b"--replace") || is_word(OUTPUT_FLAGS, arg) {
                     return true;
                 }
             }
@@ -241,99 +131,63 @@ pub(crate) fn requests_machine_output(argv: &[&[u8]]) -> bool {
     match command {
         b"rg" => rg_machine_output(&argv[1..]),
         b"kubectl" => {
-            has_option(arguments, b"--output", b"-o", true)
-                || has_option(arguments, b"--template", b"", false)
-                || has_option(arguments, b"--label-columns", b"-L", true)
-                || has_option(arguments, b"--sort-by", b"", false)
+            has_option(arguments, b"--output", b"-o")
+                || has_option(arguments, b"--label-columns", b"-L")
+                || has_long(arguments, b"--template --sort-by")
                 || has_any(
                     arguments,
-                    &[
-                        b"--raw",
-                        b"--no-headers",
-                        b"--show-labels",
-                        b"--output-watch-events",
-                        b"--timestamps",
-                        b"--prefix",
-                        b"--json",
-                        b"--jq",
-                    ],
+                    b"--raw --no-headers --show-labels --output-watch-events \
+                        --timestamps --prefix --json --jq",
                 )
         }
         b"helm" => {
-            has_option(arguments, b"--output", b"-o", true)
+            has_option(arguments, b"--output", b"-o")
                 || argv.get(1).is_some_and(|subcommand| *subcommand == b"get")
         }
         b"docker" | b"docker-compose" => {
-            has_option(arguments, b"--format", b"", false)
+            has_long(arguments, b"--format")
                 || arguments
                     .iter()
                     .any(|argument| *argument == b"--progress=rawjson")
                 || arguments
                     .windows(2)
                     .any(|pair| pair[0] == b"--progress" && pair[1] == b"rawjson")
-                || has_any(arguments, &[b"-q", b"--quiet", b"--no-trunc"])
+                || has_any(arguments, b"-q --quiet --no-trunc")
                 || command == b"docker-compose" && equals_at(argv, 1, b"config")
                 || command == b"docker" && equals_at(argv, 1, b"inspect")
                 || command == b"docker"
                     && equals_at(argv, 2, b"inspect")
                     && argv.get(1).is_some_and(|object| {
-                        [
-                            b"container".as_slice(),
-                            b"image",
-                            b"network",
-                            b"node",
-                            b"plugin",
-                            b"secret",
-                            b"service",
-                            b"volume",
-                            b"manifest",
-                            b"context",
-                        ]
-                        .contains(object)
+                        is_word(
+                            b"container image network node plugin secret service volume \
+                            manifest context",
+                            object,
+                        )
                     })
                 || command == b"docker"
                     && equals_at(argv, 1, b"compose")
                     && equals_at(argv, 2, b"config")
         }
-        b"aws" => [
-            b"--output".as_slice(),
-            b"--query",
-            b"--cli-binary-format",
-            b"--generate-cli-skeleton",
-        ]
-        .iter()
-        .any(|option| has_option(arguments, option, b"", false)),
+        b"aws" => has_long(
+            arguments,
+            b"--output --query --cli-binary-format --generate-cli-skeleton",
+        ),
         b"jq" => true,
         b"ps" => {
-            has_option(arguments, b"--format", b"-o", true)
-                || has_option(arguments, b"", b"-O", true)
-                || has_option(arguments, b"--cols", b"", false)
-                || has_option(arguments, b"--columns", b"", false)
-                || has_option(arguments, b"--width", b"", false)
-                || has_any(arguments, &[b"--headers", b"--no-headers", b"-w", b"-ww"])
+            has_option(arguments, b"--format", b"-o")
+                || has_option(arguments, b"", b"-O")
+                || has_long(arguments, b"--cols --columns --width")
+                || has_any(arguments, b"--headers --no-headers -w -ww")
         }
         b"psql" => {
             has_any(
                 arguments,
-                &[
-                    b"-A",
-                    b"--no-align",
-                    b"-t",
-                    b"--tuples-only",
-                    b"-z",
-                    b"--field-separator-zero",
-                    b"-0",
-                    b"--record-separator-zero",
-                    b"--csv",
-                    b"-H",
-                    b"--html",
-                    b"-x",
-                    b"--expanded",
-                ],
+                b"-A --no-align -t --tuples-only -z --field-separator-zero -0 \
+                    --record-separator-zero --csv -H --html -x --expanded",
             ) || short_bundle_contains(arguments, b"Atz0Hx")
-                || has_option(arguments, b"--field-separator", b"-F", true)
-                || has_option(arguments, b"--record-separator", b"-R", true)
-                || has_option(arguments, b"--pset", b"-P", true)
+                || has_option(arguments, b"--field-separator", b"-F")
+                || has_option(arguments, b"--record-separator", b"-R")
+                || has_option(arguments, b"--pset", b"-P")
         }
         b"systemctl" => {
             argv.get(1).is_some_and(|subcommand| {
@@ -341,60 +195,26 @@ pub(crate) fn requests_machine_output(argv: &[&[u8]]) -> bool {
                     *subcommand,
                     b"show" | b"is-active" | b"is-enabled" | b"is-failed"
                 )
-            }) || has_option(arguments, b"--property", b"-p", true)
+            }) || has_option(arguments, b"--property", b"-p")
                 || has_any(
                     arguments,
-                    &[
-                        b"--value",
-                        b"--no-legend",
-                        b"--plain",
-                        b"--full",
-                        b"--show-types",
-                    ],
+                    b"--value --no-legend --plain --full --show-types",
                 )
-                || has_option(arguments, b"--output", b"-o", true)
+                || has_option(arguments, b"--output", b"-o")
         }
         b"npm" | b"pnpm" | b"yarn" | b"bun" | b"composer" | b"pip" | b"pip3" | b"uv" | b"uvx" => {
-            arguments.iter().any(|argument| {
-                matches!(
-                    *argument,
-                    b"--json"
-                        | b"--ndjson"
-                        | b"--parseable"
-                        | b"--porcelain"
-                        | b"--json-stream"
-                        | b"--format"
-                        | b"--reporter"
-                ) || long_option(argument, b"--json")
-                    || long_option(argument, b"--format")
-                    || long_option(argument, b"--reporter")
-            })
+            has_any(arguments, b"--ndjson --parseable --porcelain --json-stream")
+                || has_long(arguments, b"--json --format --reporter")
         }
         // `gh --jq` and `gh --template` emit caller-shaped output that must
         // stay byte-exact; plain `--json` is compacted by the gh filter.
-        b"gh" => {
-            has_any(arguments, &[b"--jq", b"--template"])
-                || has_option(arguments, b"--jq", b"", true)
-                || has_option(arguments, b"--template", b"", true)
-        }
+        b"gh" => has_long(arguments, b"--jq --template"),
         b"sqlite3" => {
             has_any(
                 arguments,
-                &[
-                    b"-csv",
-                    b"-html",
-                    b"-json",
-                    b"-line",
-                    b"-list",
-                    b"-markdown",
-                    b"-noheader",
-                    b"-nullvalue",
-                    b"-quote",
-                    b"-separator",
-                    b"-tabs",
-                ],
-            ) || has_option(arguments, b"-separator", b"", true)
-                || has_option(arguments, b"-nullvalue", b"", true)
+                b"-csv -html -json -line -list -markdown -noheader -nullvalue -quote \
+                    -separator -tabs",
+            ) || has_long(arguments, b"-separator -nullvalue")
         }
         _ => false,
     }
@@ -403,10 +223,8 @@ pub(crate) fn requests_machine_output(argv: &[&[u8]]) -> bool {
 pub(crate) fn log_metadata_option(arg: &[u8]) -> bool {
     arg == b"-t"
         || short_bundle_contains(&[arg], b"t")
-        || long_option(arg, b"--timestamps")
-        || long_option(arg, b"--details")
-        || long_option(arg, b"--no-log-prefix")
-        || long_option(arg, b"--prefix")
+        || words(b"--timestamps --details --no-log-prefix --prefix")
+            .any(|option| long_option(arg, option))
 }
 
 pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
@@ -420,19 +238,19 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
             .skip_while(|arg| **arg != b"logs")
             .any(|arg| log_metadata_option(arg)),
         b"cargo" => {
-            has_any(arguments, &[b"--json"])
+            has_any(arguments, b"--json")
                 || option_values(arguments, b"--message-format", b"")
                     .any(|value| value.starts_with(b"json") || value.starts_with(b"libtest-json"))
         }
         b"nextest" => option_values(arguments, b"--message-format", b"")
             .any(|value| value.starts_with(b"json") || value.starts_with(b"libtest-json")),
         b"go" => {
-            has_any(arguments, &[b"-json"])
+            has_any(arguments, b"-json")
                 || option_values(arguments, b"-json", b"").any(|value| value != b"false")
         }
         b"jest" | b"vitest" => {
-            has_any(arguments, &[b"--json"])
-                || has_option(arguments, b"--outputFile", b"", false)
+            has_any(arguments, b"--json")
+                || has_long(arguments, b"--outputFile")
                 || option_values(arguments, b"--reporter", b"")
                     .chain(option_values(arguments, b"--reporters", b""))
                     .any(is_custom_reporter)
@@ -441,115 +259,72 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
             matches!(*subcommand, b"freeze" | b"show" | b"check" | b"inspect")
         }),
         b"ctest" => {
-            has_any(
-                arguments,
-                &[b"-N", b"--print-labels", b"-D", b"-M", b"-T", b"-S"],
-            ) || has_option(arguments, b"--show-only", b"", false)
-                || has_option(arguments, b"--output-junit", b"", false)
+            has_any(arguments, b"-N --print-labels -D -M -T -S")
+                || has_long(arguments, b"--show-only --output-junit")
         }
         b"playwright" => {
-            has_any(options(argv), &[b"--list"])
+            has_any(options(argv), b"--list")
                 || option_values(arguments, b"--reporter", b"").any(is_custom_reporter)
-                || has_option(arguments, b"--output", b"", false)
+                || has_long(arguments, b"--output")
         }
         b"prisma" => {
             arguments.contains(&b"migrate".as_slice())
-                && (has_any(arguments, &[b"--script"])
-                    || has_option(arguments, b"--output", b"-o", true))
+                && (has_any(arguments, b"--script") || has_option(arguments, b"--output", b"-o"))
         }
         b"rspec" => {
             option_values(arguments, b"--format", b"-f").any(is_custom_rspec_formatter)
-                || has_option(arguments, b"--out", b"-o", true)
+                || has_option(arguments, b"--out", b"-o")
         }
         b"rubocop" => {
             option_values(arguments, b"--format", b"-f").any(is_custom_reporter)
-                || has_option(arguments, b"--out", b"-o", true)
+                || has_option(arguments, b"--out", b"-o")
         }
         b"golangci-lint" => arguments.iter().any(|argument| {
             long_option(argument, b"--out-format") || argument.starts_with(b"--output.")
         }),
         b"dotnet" => {
-            has_option(arguments, b"--logger", b"-l", true)
-                || has_option(arguments, b"--results-directory", b"", false)
-                || has_option(arguments, b"--output", b"-o", true)
-                || has_option(arguments, b"--artifacts-path", b"", false)
-                || has_option(arguments, b"--report", b"", false)
-                || has_option(arguments, b"--report-formats", b"", false)
+            has_option(arguments, b"--logger", b"-l")
+                || has_option(arguments, b"--output", b"-o")
+                || has_long(
+                    arguments,
+                    b"--results-directory --artifacts-path --report --report-formats",
+                )
         }
-        b"gt" | b"graphite" => {
-            has_any(arguments, &[b"--json"]) || has_option(arguments, b"--format", b"", false)
-        }
+        b"gt" | b"graphite" => has_any(arguments, b"--json") || has_long(arguments, b"--format"),
         b"diff" => diff_requests_exact(arguments),
         b"head" | b"tail" => {
             has_any(
                 arguments,
-                &[
-                    b"-q",
-                    b"--quiet",
-                    b"--silent",
-                    b"-v",
-                    b"--verbose",
-                    b"-z",
-                    b"--zero-terminated",
-                ],
-            ) || has_option(arguments, b"--bytes", b"-c", true)
-                || has_option(arguments, b"--lines", b"-n", true)
+                b"-q --quiet --silent -v --verbose -z --zero-terminated",
+            ) || has_option(arguments, b"--bytes", b"-c")
+                || has_option(arguments, b"--lines", b"-n")
         }
         b"psql" => {
-            has_option(arguments, b"--output", b"-o", true)
-                || has_option(arguments, b"--log-file", b"-L", true)
+            has_option(arguments, b"--output", b"-o")
+                || has_option(arguments, b"--log-file", b"-L")
                 || has_any(
                     arguments,
-                    &[
-                        b"--echo-all",
-                        b"--echo-errors",
-                        b"--echo-hidden",
-                        b"--single-line",
-                    ],
+                    b"--echo-all --echo-errors --echo-hidden --single-line",
                 )
                 || option_values(arguments, b"--command", b"-c").any(psql_copy_command)
                 || requests_machine_output(argv)
         }
         b"curl" => {
             repeated_curl_verbose(arguments)
-                || has_option(arguments, b"--trace", b"", false)
-                || has_option(arguments, b"--trace-ascii", b"", false)
-                || has_option(arguments, b"--trace-config", b"", false)
-                || has_option(arguments, b"--write-out", b"-w", true)
-                || has_option(arguments, b"--config", b"-K", true)
-                || has_option(arguments, b"--stderr", b"", false)
+                || has_long(arguments, b"--trace --trace-ascii --trace-config --stderr")
+                || has_option(arguments, b"--write-out", b"-w")
+                || has_option(arguments, b"--config", b"-K")
         }
         b"cat" | b"bat" | b"batcat" => arguments.iter().any(|argument| argument.starts_with(b"-")),
         b"grep" => grep_requests_exact(argv, arguments),
         b"find" => has_any(
             arguments,
-            &[
-                b"-ls",
-                b"-fls",
-                b"-printf",
-                b"-fprintf",
-                b"-print0",
-                b"-fprint0",
-                b"-exec",
-                b"-execdir",
-                b"-ok",
-                b"-okdir",
-                b"-delete",
-                b"-D",
-            ],
+            b"-ls -fls -printf -fprintf -print0 -fprint0 -exec -execdir -ok -okdir \
+                -delete -D",
         ),
         b"tree" => arguments.iter().any(|argument| {
-            const SUPPORTED: &[&[u8]] = &[
-                b"-a",
-                b"-d",
-                b"-L",
-                b"-I",
-                b"-P",
-                b"--dirsfirst",
-                b"--noreport",
-                b"--prune",
-            ];
-            argument.len() >= 2 && argument[0] == b'-' && !SUPPORTED.contains(argument)
+            const SUPPORTED: &[u8] = b"-a -d -L -I -P --dirsfirst --noreport --prune";
+            argument.len() >= 2 && argument[0] == b'-' && !is_word(SUPPORTED, argument)
         }),
         b"ls" => ls_requests_exact(arguments),
         b"git" => arguments.iter().any(|argument| {
@@ -574,16 +349,27 @@ fn command<'a>(argv: &'a [&'a [u8]]) -> Option<&'a [u8]> {
         .map(|command| crate::catalog::command_basename_bytes(command))
 }
 
-fn has_any(arguments: &[&[u8]], needles: &[&[u8]]) -> bool {
-    arguments.iter().any(|argument| needles.contains(argument))
+fn has_any(arguments: &[&[u8]], needles: &[u8]) -> bool {
+    arguments.iter().any(|argument| is_word(needles, argument))
 }
 
-fn has_option(arguments: &[&[u8]], long: &[u8], short: &[u8], joined_short: bool) -> bool {
+/// Whether any of the long options in `options` is present, with or without
+/// an `=value`.
+fn has_long(arguments: &[&[u8]], options: &[u8]) -> bool {
+    words(options).any(|option| {
+        arguments
+            .iter()
+            .any(|argument| long_option(argument, option))
+    })
+}
+
+/// Whether an argument is the long option, with or without `=value`, or starts
+/// with the short one, so that a joined value such as `-ofile` counts. Use
+/// [`has_long`] for an option without a short form.
+fn has_option(arguments: &[&[u8]], long: &[u8], short: &[u8]) -> bool {
+    debug_assert!(!short.is_empty());
     arguments.iter().any(|argument| {
-        !long.is_empty() && long_option(argument, long)
-            || !short.is_empty()
-                && (*argument == short
-                    || joined_short && argument.starts_with(short) && argument.len() > short.len())
+        !long.is_empty() && long_option(argument, long) || argument.starts_with(short)
     })
 }
 
@@ -628,92 +414,36 @@ fn short_option_joined(argument: &[u8], option: &[u8]) -> bool {
 }
 
 fn grep_requests_exact(argv: &[&[u8]], arguments: &[&[u8]]) -> bool {
-    const GREP_FLAGS: &[&[u8]] = &[
-        b"-c",
-        b"--count",
-        b"-l",
-        b"--files-with-matches",
-        b"-L",
-        b"--files-without-match",
-        b"-o",
-        b"--only-matching",
-        b"-q",
-        b"--quiet",
-        b"-b",
-        b"--byte-offset",
-        b"-z",
-        b"--null-data",
-        b"-Z",
-        b"--null",
-        b"-a",
-        b"--text",
-        b"-I",
-        b"--binary-files",
-    ];
+    const GREP_FLAGS: &[u8] =
+        b"-c --count -l --files-with-matches -L --files-without-match -o --only-matching -q \
+        --quiet -b --byte-offset -z --null-data -Z --null -a --text -I --binary-files";
 
     arguments.iter().any(|argument| {
         if !argument.starts_with(b"-") {
             return false;
         }
-        GREP_FLAGS.contains(argument)
-            || crate::filters::starts_with_any(
-                argument,
-                &[
-                    b"-A".as_slice(),
-                    b"-B",
-                    b"-C",
-                    b"--after-context",
-                    b"--before-context",
-                    b"--context",
-                ],
-            ) && !crate::filters::listing::groups_grep_hits(argv)
+        is_word(GREP_FLAGS, argument)
+            || words(b"-A -B -C --after-context --before-context --context")
+                .any(|prefix| argument.starts_with(prefix))
+                && !crate::filters::listing::groups_grep_hits(argv)
     })
 }
 
 fn diff_requests_exact(arguments: &[&[u8]]) -> bool {
-    const DIFF_FLAGS: &[&[u8]] = &[
-        b"-c",
-        b"--context",
-        b"-C",
-        b"-u",
-        b"--unified",
-        b"-U",
-        b"-e",
-        b"--ed",
-        b"-f",
-        b"--forward-ed",
-        b"-n",
-        b"--rcs",
-        b"-y",
-        b"--side-by-side",
-        b"--left-column",
-        b"--suppress-common-lines",
-        b"-q",
-        b"--brief",
-        b"--normal",
-        b"--color",
-        b"--expand-tabs",
-        b"-t",
-        b"--initial-tab",
-        b"-T",
-        b"--strip-trailing-cr",
-        b"-D",
-        b"--ifdef",
-    ];
+    const DIFF_FLAGS: &[u8] =
+        b"-c --context -C -u --unified -U -e --ed -f --forward-ed -n --rcs -y --side-by-side \
+        --left-column --suppress-common-lines -q --brief --normal --color --expand-tabs -t \
+        --initial-tab -T --strip-trailing-cr -D --ifdef";
     arguments.iter().any(|argument| {
         if !argument.starts_with(b"-") {
             return false;
         }
-        DIFF_FLAGS.contains(argument)
-            || long_option(argument, b"--context")
-            || long_option(argument, b"--unified")
-            || long_option(argument, b"--color")
-            || long_option(argument, b"--palette")
-            || long_option(argument, b"--tabsize")
-            || long_option(argument, b"--line-format")
-            || long_option(argument, b"--old-line-format")
-            || long_option(argument, b"--new-line-format")
-            || long_option(argument, b"--unchanged-line-format")
+        is_word(DIFF_FLAGS, argument)
+            || words(
+                b"--context --unified --color --palette --tabsize --line-format \
+                --old-line-format --new-line-format --unchanged-line-format",
+            )
+            .any(|option| long_option(argument, option))
             || short_option_joined(argument, b"-C")
             || short_option_joined(argument, b"-U")
             || short_option_joined(argument, b"-D")
@@ -769,16 +499,9 @@ fn equals_at(argv: &[&[u8]], index: usize, expected: &[u8]) -> bool {
 }
 
 fn is_diagnostics(command: &[u8]) -> bool {
-    matches!(
+    is_word(
+        b"mypy ruff eslint biome pre-commit prettier terraform tofu",
         command,
-        b"mypy"
-            | b"ruff"
-            | b"eslint"
-            | b"biome"
-            | b"pre-commit"
-            | b"prettier"
-            | b"terraform"
-            | b"tofu"
     )
 }
 

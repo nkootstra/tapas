@@ -14,6 +14,9 @@ struct Search<'a> {
     with_filename: bool,
 }
 
+const KNOWN_LONG_OPTIONS: &[u8] = b"--extended-regexp --fixed-strings --basic-regexp \
+    --ignore-case --word-regexp --line-regexp --invert-match";
+
 fn route<'a>(argv: &[&'a [u8]]) -> Option<Search<'a>> {
     let mut with_filename = false;
     let mut format = Format::Plain;
@@ -28,16 +31,7 @@ fn route<'a>(argv: &[&'a [u8]]) -> Option<Search<'a>> {
                 format = Format::Numbered;
             } else if *argument == b"--with-filename" {
                 with_filename = true;
-            } else if !matches!(
-                *argument,
-                b"--extended-regexp"
-                    | b"--fixed-strings"
-                    | b"--basic-regexp"
-                    | b"--ignore-case"
-                    | b"--word-regexp"
-                    | b"--line-regexp"
-                    | b"--invert-match"
-            ) {
+            } else if !crate::catalog::is_word(KNOWN_LONG_OPTIONS, argument) {
                 return None;
             }
         } else if !after_terminator && argument.starts_with(b"-") && argument.len() > 1 {

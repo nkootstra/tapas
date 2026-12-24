@@ -273,18 +273,18 @@ impl Report {
     }
 
     fn ranked_by(&self, savings: fn(&Bucket) -> u64) -> Vec<(&str, &Bucket)> {
-        let mut ranked: Vec<_> = self
-            .groups
-            .iter()
-            .filter(|(name, row)| (!self.options.by_filter || *name != UNKNOWN) && savings(row) > 0)
-            .map(|(name, command)| (name.as_str(), command))
-            .collect();
-        ranked.sort_unstable_by(|left, right| {
-            savings(right.1)
-                .cmp(&savings(left.1))
-                .then_with(|| left.0.cmp(right.0))
-        });
-        ranked.truncate(TOP_ROWS);
+        // Keep only the top rows while reading the groups, which arrive in name
+        // order, so equal savings stay alphabetical without a general sort.
+        let mut ranked: Vec<(&str, &Bucket)> = Vec::new();
+        for (name, row) in &self.groups {
+            let saved = savings(row);
+            if saved == 0 || self.options.by_filter && name == UNKNOWN {
+                continue;
+            }
+            let at = ranked.partition_point(|(_, above)| savings(above) >= saved);
+            ranked.insert(at, (name, row));
+            ranked.truncate(TOP_ROWS);
+        }
         ranked
     }
 }

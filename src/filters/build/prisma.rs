@@ -1,5 +1,6 @@
 use super::exact::trim_ascii;
 use super::find_subslice;
+use crate::catalog::{is_word, words};
 use crate::filters::is_newline;
 
 #[derive(Clone, Copy)]
@@ -13,7 +14,7 @@ pub(super) enum Route {
 pub(super) fn route(argv: &[&[u8]]) -> Option<Route> {
     let mut index = 1;
     while index < argv.len() && argv[index] != b"migrate" {
-        index += option_len(argv, index, &[b"--schema", b"--config"])?;
+        index += option_len(argv, index, b"--schema --config")?;
     }
     if argv.get(index).copied()? != b"migrate" {
         return None;
@@ -21,42 +22,21 @@ pub(super) fn route(argv: &[&[u8]]) -> Option<Route> {
     let subcommand = argv.get(index + 1).copied()?;
     let arguments = &argv[index + 2..];
     match subcommand {
-        b"status" if consume_options(arguments, &[b"--schema", b"--config"], &[]) => {
-            Some(Route::Status)
-        }
-        b"deploy" if consume_options(arguments, &[b"--schema", b"--config"], &[]) => {
-            Some(Route::Deploy)
-        }
+        b"status" if consume_options(arguments, b"--schema --config", b"") => Some(Route::Status),
+        b"deploy" if consume_options(arguments, b"--schema --config", b"") => Some(Route::Deploy),
         b"resolve"
-            if consume_options(
-                arguments,
-                &[b"--schema", b"--config", b"--applied", b"--rolled-back"],
-                &[],
-            ) && resolve_action_count(arguments) == 1 =>
+            if consume_options(arguments, b"--schema --config --applied --rolled-back", b"")
+                && resolve_action_count(arguments) == 1 =>
         {
             Some(Route::Resolve)
         }
         b"diff"
             if consume_options(
                 arguments,
-                &[
-                    b"--from-url",
-                    b"--to-url",
-                    b"--from-schema",
-                    b"--to-schema",
-                    b"--from-schema-datamodel",
-                    b"--to-schema-datamodel",
-                    b"--from-migrations",
-                    b"--to-migrations",
-                    b"--shadow-database-url",
-                ],
-                &[
-                    b"--from-empty",
-                    b"--to-empty",
-                    b"--from-local-d1",
-                    b"--to-local-d1",
-                    b"--exit-code",
-                ],
+                b"--from-url --to-url --from-schema --to-schema --from-schema-datamodel \
+                    --to-schema-datamodel --from-migrations --to-migrations \
+                    --shadow-database-url",
+                b"--from-empty --to-empty --from-local-d1 --to-local-d1 --exit-code",
             ) && has_diff_side(arguments, b"--from-")
                 && has_diff_side(arguments, b"--to-") =>
         {
@@ -83,14 +63,14 @@ fn has_diff_side(arguments: &[&[u8]], prefix: &[u8]) -> bool {
         .any(|argument| argument.starts_with(prefix))
 }
 
-fn consume_options(arguments: &[&[u8]], values: &[&[u8]], switches: &[&[u8]]) -> bool {
+fn consume_options(arguments: &[&[u8]], values: &[u8], switches: &[u8]) -> bool {
     let mut index = 0;
     while index < arguments.len() {
         if arguments[index] == b"--" {
             return false;
         }
         let Some(len) = option_len(arguments, index, values) else {
-            if switches.contains(&arguments[index]) {
+            if is_word(switches, arguments[index]) {
                 index += 1;
                 continue;
             }
@@ -101,17 +81,17 @@ fn consume_options(arguments: &[&[u8]], values: &[&[u8]], switches: &[&[u8]]) ->
     true
 }
 
-fn option_len(arguments: &[&[u8]], index: usize, values: &[&[u8]]) -> Option<usize> {
+fn option_len(arguments: &[&[u8]], index: usize, values: &[u8]) -> Option<usize> {
     let argument = *arguments.get(index)?;
-    for option in values {
-        if argument == *option {
+    for option in words(values) {
+        if argument == option {
             return arguments
                 .get(index + 1)
                 .filter(|value| !value.is_empty())
                 .map(|_| 2);
         }
         if argument
-            .strip_prefix(*option)
+            .strip_prefix(option)
             .is_some_and(|rest| rest.starts_with(b"=") && rest.len() > 1)
         {
             return Some(1);

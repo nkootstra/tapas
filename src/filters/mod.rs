@@ -22,7 +22,7 @@ pub(crate) fn is_newline(byte: &u8) -> bool {
     *byte == b'\n'
 }
 
-fn is_space(byte: &u8) -> bool {
+pub(crate) fn is_space(byte: &u8) -> bool {
     *byte == b' '
 }
 
@@ -33,6 +33,10 @@ fn is_blank(byte: &u8) -> bool {
 fn is_pipe(byte: &u8) -> bool {
     *byte == b'|'
 }
+
+/// Rewrites a command's stdout and stderr into the one stream to show. Passed
+/// by reference so the routing around it is compiled only once.
+pub(crate) type CompactStreams<'a> = dyn Fn(&[u8], &[u8]) -> Vec<u8> + 'a;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EvidenceClass {
@@ -116,13 +120,17 @@ impl StreamFilterOutput {
         stdout: &[u8],
         stderr: &[u8],
         evidence: EvidenceClass,
-        compact: impl FnOnce(&[u8], &[u8]) -> Vec<u8>,
+        compact: &CompactStreams<'_>,
     ) -> Self {
-        match (stdout.is_empty(), stderr.is_empty()) {
-            (false, false) => Self::passthrough(stdout, stderr),
-            (false, true) => Self::new(compact(stdout, b""), Vec::new(), evidence),
-            (true, false) => Self::new(Vec::new(), compact(b"", stderr), evidence),
-            (true, true) => Self::new(compact(b"", b""), Vec::new(), evidence),
+        if !stdout.is_empty() && !stderr.is_empty() {
+            return Self::passthrough(stdout, stderr);
+        }
+        // At most one stream has bytes here; its compacted form replaces it.
+        let compacted = compact(stdout, stderr);
+        if stderr.is_empty() {
+            Self::new(compacted, Vec::new(), evidence)
+        } else {
+            Self::new(Vec::new(), compacted, evidence)
         }
     }
 }
@@ -132,26 +140,28 @@ impl StreamFilterDecision {
         stdout: &[u8],
         stderr: &[u8],
         evidence: EvidenceClass,
-        compact: impl FnOnce(&[u8], &[u8]) -> Vec<u8>,
+        compact: &CompactStreams<'_>,
     ) -> Self {
-        match (stdout.is_empty(), stderr.is_empty()) {
-            (false, false) => Self::Unchanged,
-            (false, true) => Self::Applied(StreamFilterOutput::new(
-                compact(stdout, b""),
-                Vec::new(),
-                evidence,
-            )),
-            (true, false) => Self::Applied(StreamFilterOutput::new(
-                Vec::new(),
-                compact(b"", stderr),
-                evidence,
-            )),
-            (true, true) => Self::Applied(StreamFilterOutput::new(
-                compact(b"", b""),
-                Vec::new(),
-                evidence,
-            )),
+        if !stdout.is_empty() && !stderr.is_empty() {
+            return Self::Unchanged;
         }
+        Self::Applied(StreamFilterOutput::compact_single_stream(
+            stdout, stderr, evidence, compact,
+        ))
+    }
+
+    /// The result of a filter that rewrote stdout and leaves stderr as it was.
+    #[inline(never)]
+    pub(crate) fn compacted(
+        stdout: Vec<u8>,
+        stderr: &[u8],
+        evidence: EvidenceClass,
+    ) -> Result<Self, FilterError> {
+        Ok(Self::Applied(StreamFilterOutput::new(
+            stdout,
+            stderr.to_vec(),
+            evidence,
+        )))
     }
 
     pub(crate) fn into_output(self, stdout: &[u8], stderr: &[u8]) -> StreamFilterOutput {

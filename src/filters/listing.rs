@@ -4,7 +4,7 @@ use super::{
 };
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
-    crate::catalog::filter_family_handles(argv, crate::catalog::LISTING_FILTER_COMMANDS)
+    crate::catalog::family_handles!(argv, crate::catalog::LISTING_FILTER_COMMANDS)
         || argv
             .first()
             .is_some_and(|command| matches!(command_basename(command), b"diff" | b"head" | b"tail"))
@@ -92,11 +92,11 @@ pub(crate) fn dispatch_streams_decision(
     }
     if command == b"find" {
         if matches_find_plain(stdout) {
-            return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+            return StreamFilterDecision::compacted(
                 apply_find_plain(stdout, find_has_type_file(argv)),
-                stderr.to_vec(),
+                stderr,
                 EvidenceClass::PotentiallyLossy,
-            )));
+            );
         }
         return Ok(StreamFilterDecision::Unchanged);
     }
@@ -107,11 +107,7 @@ pub(crate) fn dispatch_streams_decision(
         let Some(compact) = apply_tree_compact(stdout) else {
             return Ok(StreamFilterDecision::Unchanged);
         };
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
-            compact,
-            stderr.to_vec(),
-            EvidenceClass::PotentiallyLossy,
-        )));
+        return StreamFilterDecision::compacted(compact, stderr, EvidenceClass::PotentiallyLossy);
     }
     if command == b"ls" {
         let compact = if matches_ls_long(stdout) {
@@ -122,11 +118,7 @@ pub(crate) fn dispatch_streams_decision(
         let Some(compact) = compact else {
             return Ok(StreamFilterDecision::Unchanged);
         };
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
-            compact,
-            stderr.to_vec(),
-            EvidenceClass::PotentiallyLossy,
-        )));
+        return StreamFilterDecision::compacted(compact, stderr, EvidenceClass::PotentiallyLossy);
     }
     if command == b"du" {
         if du::lists_all_files(argv) {
@@ -145,43 +137,43 @@ pub(crate) fn dispatch_streams_decision(
         if !matches_du(stdout) {
             return Ok(StreamFilterDecision::Unchanged);
         }
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+        return StreamFilterDecision::compacted(
             apply_du(stdout, du_has_summarize(argv)),
-            stderr.to_vec(),
+            stderr,
             EvidenceClass::PotentiallyLossy,
-        )));
+        );
     }
     if command == b"wc" {
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+        return StreamFilterDecision::compacted(
             apply_wc(stdout, b""),
-            stderr.to_vec(),
+            stderr,
             EvidenceClass::FactComplete,
-        )));
+        );
     }
     if command == b"env" && env_is_listing(argv) {
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+        return StreamFilterDecision::compacted(
             apply_env(stdout, b""),
-            stderr.to_vec(),
+            stderr,
             EvidenceClass::PotentiallyLossy,
-        )));
+        );
     }
     if command == b"rg" {
         if rg_is_file_mode(argv) && matches_rg_files(stdout) {
-            return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+            return StreamFilterDecision::compacted(
                 apply_rg_files(stdout),
-                stderr.to_vec(),
+                stderr,
                 EvidenceClass::FactComplete,
-            )));
+            );
         }
         if matches_rg_pattern(stdout) || starts_with_context(stdout) {
             if !rg::numbered_matches(argv) {
                 return Ok(StreamFilterDecision::Passthrough);
             }
-            return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+            return StreamFilterDecision::compacted(
                 apply_rg_pattern(stdout),
-                stderr.to_vec(),
+                stderr,
                 EvidenceClass::FactComplete,
-            )));
+            );
         }
         if exit_code == 0
             && stderr.is_empty()
