@@ -2,127 +2,79 @@ use super::super::{append_line, contains_any, find_subslice, strip_ansi_csi as s
 use crate::filters::is_newline;
 
 pub(super) fn matches_lint(input: &[u8]) -> bool {
-    find_subslice(input, b" problems").is_some()
-        || find_subslice(input, b" problem").is_some()
-        || find_subslice(input, b"lint/").is_some()
+    contains_any(input, &[b" problem".as_slice(), b"lint/"])
         || find_subslice(input, b"error").is_some() && find_subslice(input, b"warning").is_some()
 }
 
 pub(super) fn compact_lint(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
-    let mut state = LintState::default();
-    let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    scan_lint(stdout, &mut output, &mut state);
-    scan_lint(stderr, &mut output, &mut state);
-    if !state.emitted && (!stdout.is_empty() || !stderr.is_empty()) {
-        output.extend_from_slice(b"lint ok\n");
-    }
+    let mut output = compact_lint_rows(stdout);
+    output.extend(compact_lint_rows(stderr));
     output
 }
 
 pub(super) fn lint_reports_findings(stdout: &[u8], stderr: &[u8]) -> bool {
-    let mut state = LintState::default();
-    let mut output = Vec::new();
-    scan_lint(stdout, &mut output, &mut state);
-    scan_lint(stderr, &mut output, &mut state);
-    state.emitted
+    [stdout, stderr].iter().any(|stream| {
+        stream.split(is_newline).any(|line| {
+            let line = strip_ansi(line);
+            is_lint_row(line.trim_ascii()) || find_subslice(&line, b" problem").is_some()
+        })
+    })
 }
 
-#[derive(Default)]
-struct LintState {
-    pending_file: Vec<u8>,
-    pending_emitted: bool,
-    emitted: bool,
+/// Whether a line is eslint's closing count, `✖ 2 problems (1 error, 1 warning)`.
+pub(in crate::filters) fn has_lint_totals(input: &[u8]) -> bool {
+    find_subslice(input, "\u{2716} ".as_bytes()).is_some()
+        && input.split(is_newline).any(|line| {
+            strip_ansi(line)
+                .strip_prefix("\u{2716} ".as_bytes())
+                .is_some_and(|count| find_subslice(count, b" problem").is_some())
+        })
 }
 
-fn scan_lint(input: &[u8], output: &mut Vec<u8>, state: &mut LintState) {
+/// Eslint pads its rows into columns. Drops that padding and blank lines, and
+/// keeps every other line: a message can run over several.
+pub(in crate::filters) fn compact_lint_rows(input: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(input.len());
     for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
-        let line = clean.trim_ascii();
+        let line = clean.trim_ascii_end();
         if line.is_empty() {
             continue;
         }
-        if looks_like_lint_diagnostic(line) {
-            if !state.pending_file.is_empty() && !state.pending_emitted {
-                append_line(output, &state.pending_file);
-                state.pending_emitted = true;
-            }
-            append_collapsed(output, line);
-            state.emitted = true;
-        } else if looks_like_file_header(line) {
-            state.pending_file.clear();
-            state.pending_file.extend_from_slice(line);
-            state.pending_emitted = false;
-        } else if looks_like_lint_summary(line) {
-            append_line(output, line);
-            state.emitted = true;
+        let row = line.trim_ascii_start();
+        if is_lint_row(row) {
+            append_collapsed(&mut output, row);
+        } else {
+            append_line(&mut output, line);
         }
     }
+    output
 }
 
-fn looks_like_file_header(line: &[u8]) -> bool {
-    !line.is_empty()
-        && (line.contains(&b'/')
-            || [
-                b".js".as_slice(),
-                b".jsx",
-                b".ts",
-                b".tsx",
-                b".vue",
-                b".svelte",
-            ]
-            .iter()
-            .any(|suffix| line.ends_with(suffix)))
-}
-
-fn looks_like_lint_diagnostic(line: &[u8]) -> bool {
-    if !contains_any(line, &[b"error".as_slice(), b"warning", b"lint/"]) {
-        return false;
-    }
-    if numeric_location_prefix(line) {
-        return true;
-    }
-    let Some(first) = line.iter().position(|byte| *byte == b':') else {
+/// `3:14  error  message  rule`
+fn is_lint_row(line: &[u8]) -> bool {
+    let digits = |text: &[u8]| text.iter().take_while(|b| b.is_ascii_digit()).count();
+    let row = digits(line);
+    let Some(rest) = line[row..].strip_prefix(b":") else {
         return false;
     };
-    numeric_location_prefix(&line[first + 1..])
-}
-
-fn numeric_location_prefix(line: &[u8]) -> bool {
-    let mut cursor = 0;
-    while line.get(cursor).is_some_and(u8::is_ascii_digit) {
-        cursor += 1;
-    }
-    if cursor == 0 || line.get(cursor) != Some(&b':') {
-        return false;
-    }
-    cursor += 1;
-    let start = cursor;
-    while line.get(cursor).is_some_and(u8::is_ascii_digit) {
-        cursor += 1;
-    }
-    cursor > start && cursor < line.len()
-}
-
-fn looks_like_lint_summary(line: &[u8]) -> bool {
-    find_subslice(line, b" problems").is_some()
-        || find_subslice(line, b" problem").is_some()
-        || line.starts_with(b"Found ")
-        || line.starts_with(b"Checked ")
-        || line.starts_with(b"No lint errors")
+    let column = digits(rest);
+    let severity = rest[column..].trim_ascii_start();
+    row > 0
+        && column > 0
+        && severity.len() < rest.len() - column
+        && [b"error ".as_slice(), b"warning "]
+            .iter()
+            .any(|name| severity.starts_with(name))
 }
 
 fn append_collapsed(output: &mut Vec<u8>, line: &[u8]) {
     let mut previous_space = false;
     for byte in line {
-        if *byte == b' ' {
-            if !previous_space {
-                output.push(b' ');
-            }
-            previous_space = true;
-        } else {
+        if *byte != b' ' || !previous_space {
             output.push(*byte);
-            previous_space = false;
         }
+        previous_space = *byte == b' ';
     }
     output.push(b'\n');
 }
