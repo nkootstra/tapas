@@ -391,6 +391,28 @@ fn cargo_test_compacts_both_streams_and_keeps_whole_failure_reports() {
 }
 
 #[test]
+fn cargo_test_keeps_a_long_report_and_lines_that_only_resemble_progress() {
+    let mut printed = String::from(concat!(
+        "  Running migrations failed\n",
+        "  Downloading fixtures failed: 403\n",
+        "test result: upload rejected\n",
+    ));
+    for index in 0..300 {
+        printed.push_str(&format!("line {index}\n"));
+    }
+    let report = format!(
+        "running 1 test\n{printed}test result: FAILED. 0 passed; 1 failed; finished in 0.01s\n"
+    );
+
+    let output = test_tools::apply_matched(report.as_bytes()).unwrap();
+
+    assert_eq!(
+        String::from_utf8(output.bytes).unwrap(),
+        format!("{printed}res 0p 1f 0.01s\n")
+    );
+}
+
+#[test]
 fn cargo_test_keeps_the_failure_list_when_nothing_else_names_the_tests() {
     let report = concat!(
         "\nrunning 2 tests\n..\n",
@@ -470,16 +492,13 @@ fn stderr_only_test_output_stays_on_stderr() {
 #[test]
 fn test_truncation_notice_names_tapas_raw_mode() {
     let mut input = Vec::new();
-    for index in 0..51 {
-        input.extend_from_slice(format!("error: failure {index}\n").as_bytes());
-        input.extend_from_slice(b"context one\ncontext two\ncontext three\n");
+    for index in 0..201 {
+        input.extend_from_slice(format!("--- FAIL: Test{index} (0.00s)\n").as_bytes());
     }
-    input.extend_from_slice(
-        b"test result: FAILED. 0 passed; 51 failed; 0 ignored; finished in 0.1s\n",
-    );
+    input.extend_from_slice(b"FAIL\texample.com/a\t0.1s\n");
 
     let output =
-        test_tools::dispatch_streams_argv(&[b"cargo", b"test"], &input, b"", 101, false).unwrap();
+        test_tools::dispatch_streams_argv(&[b"go", b"test"], &input, b"", 1, false).unwrap();
 
     assert!(
         output
