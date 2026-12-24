@@ -1,6 +1,6 @@
 use crate::filters::is_newline;
 
-pub(super) fn compact_pnpm(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn compact_install(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     #[derive(Clone, Copy)]
     enum Section {
         None,
@@ -15,72 +15,67 @@ pub(super) fn compact_pnpm(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     let mut dependency_count = 0usize;
     let mut dev_dependencies = Vec::new();
     let mut dev_dependency_count = 0usize;
-    let mut tail = Vec::new();
+    let mut packages = Vec::new();
 
     for input in [stdout, stderr] {
         let mut section = Section::None;
         for raw in input.split(is_newline) {
-            let clean = strip_ansi(raw);
+            let clean = without_thin_spaces(&strip_ansi(raw));
             let line = trim_ascii(&clean);
-            if line.is_empty() {
-                continue;
-            }
-            if line == b"dependencies:" {
-                section = Section::Dependencies;
-                continue;
-            }
-            if line == b"devDependencies:" {
-                section = Section::DevDependencies;
-                continue;
+            match line {
+                b"" => continue,
+                b"dependencies:" => {
+                    section = Section::Dependencies;
+                    continue;
+                }
+                b"devDependencies:" => {
+                    section = Section::DevDependencies;
+                    continue;
+                }
+                _ => {}
             }
             if let Some(rest) = line.strip_prefix(b"+ ") {
-                let entry = pnpm_dependency_entry(rest).to_vec();
+                let entry = || pnpm_dependency_entry(rest).to_vec();
                 match section {
                     Section::Dependencies => {
                         dependency_count += 1;
                         if dependencies.len() < 8 {
-                            dependencies.push(entry);
+                            dependencies.push(entry());
                         }
                     }
                     Section::DevDependencies => {
                         dev_dependency_count += 1;
                         if dev_dependencies.len() < 8 {
-                            dev_dependencies.push(entry);
+                            dev_dependencies.push(entry());
                         }
                     }
-                    Section::None => {}
+                    Section::None => append_line(&mut head, line),
                 }
                 continue;
             }
             section = Section::None;
 
-            if line.starts_with(b"The following dependencies have build scripts that were ignored")
+            if let Some(rest) = line
+                .strip_prefix(b"WARN")
+                .map(trim_ascii)
+                .and_then(|rest| rest.strip_prefix(b"deprecated "))
             {
-                append_line(&mut head, line);
-            } else if line.starts_with(b"WARN") {
-                if let Some(index) = find_subslice(line, b"deprecated ") {
-                    deprecation_count += 1;
-                    if deprecations.len() < 8 {
-                        deprecations.push(
-                            deprecated_package_name(&line[index + b"deprecated ".len()..]).to_vec(),
-                        );
-                    }
-                } else {
-                    append_line(&mut head, line);
+                deprecation_count += 1;
+                if deprecations.len() < 8 {
+                    deprecations.push(deprecated_package_name(rest).to_vec());
                 }
-            } else if line.starts_with(b"ERROR ") {
-                append_line(&mut head, line);
-            } else if line.starts_with(b"added ")
-                || line.starts_with(b"removed ")
-                || line.starts_with(b"changed ")
-                || line.starts_with(b"audited ")
-                || line.starts_with(b"found ")
-            {
-                append_line(&mut tail, line);
+            } else if line.starts_with(b"Packages: ") {
+                packages = line.to_vec();
+            } else if !is_progress(line) {
+                // Peer dependency trees lose their meaning without indentation.
+                append_line(&mut head, trim_end(&clean));
             }
         }
     }
 
+    if dependency_count + dev_dependency_count == 0 && !packages.is_empty() {
+        append_line(&mut head, &packages);
+    }
     let mut output = head;
     write_name_summary(
         &mut output,
@@ -97,8 +92,33 @@ pub(super) fn compact_pnpm(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
         dev_dependency_count,
         &dev_dependencies,
     );
-    output.extend_from_slice(&tail);
     (!output.is_empty()).then_some(output)
+}
+
+/// pnpm pads its `WARN` and error labels with U+2009 thin spaces.
+fn without_thin_spaces(line: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(at) = find_subslice(rest, THIN_SPACE) {
+        output.extend_from_slice(&rest[..at]);
+        rest = &rest[at + THIN_SPACE.len()..];
+    }
+    output.extend_from_slice(rest);
+    output
+}
+
+const THIN_SPACE: &[u8] = "\u{2009}".as_bytes();
+
+fn is_progress(line: &[u8]) -> bool {
+    line.iter().all(|byte| matches!(byte, b'+' | b'-'))
+        || [
+            b"Progress: ".as_slice(),
+            b"Lockfile is up to date",
+            b"Already up to date",
+            b"Done in ",
+        ]
+        .iter()
+        .any(|prefix| line.starts_with(prefix))
 }
 
 fn pnpm_dependency_entry(rest: &[u8]) -> &[u8] {

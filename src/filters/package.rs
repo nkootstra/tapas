@@ -114,6 +114,14 @@ pub(crate) fn dispatch_streams_decision(
             ))
         }));
     }
+    let js_install_route = matches!(command, b"npm" | b"pnpm" | b"yarn" | b"bun")
+        && matches!(arg1, b"install" | b"i" | b"ci" | b"add" | b"remove" | b"rm");
+    if js_install_route
+        && command == b"pnpm"
+        && let Some(stdout) = pnpm::compact_install(stdout, b"")
+    {
+        return StreamFilterDecision::compacted(stdout, stderr, EvidenceClass::PotentiallyLossy);
+    }
     // Searched only when a decision needs it: most successful runs settle on
     // a cheaper install marker first.
     let recognized_error =
@@ -133,8 +141,6 @@ pub(crate) fn dispatch_streams_decision(
         );
     }
 
-    let js_install_route = matches!(command, b"npm" | b"pnpm" | b"yarn" | b"bun")
-        && matches!(arg1, b"install" | b"i" | b"ci" | b"add" | b"remove" | b"rm");
     let composer_route = command == b"composer"
         && matches!(
             arg1,
@@ -146,6 +152,10 @@ pub(crate) fn dispatch_streams_decision(
         // A Composer solver failure states the conflict in `Problem N` blocks
         // that the install allowlist does not retain; keep the stream whole.
         if composer_route && (has_composer_conflict(stdout) || has_composer_conflict(stderr)) {
+            return Ok(StreamFilterDecision::Unchanged);
+        }
+        // These installers explain a failure on lines the summary drops.
+        if exit_code != 0 && js_install_route {
             return Ok(StreamFilterDecision::Unchanged);
         }
         let evidence = if exit_code == 0 {
