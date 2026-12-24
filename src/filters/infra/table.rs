@@ -19,28 +19,6 @@ pub(super) fn collapse_table(input: &[u8]) -> Vec<u8> {
     output
 }
 
-pub(super) fn first_nonempty(input: &[u8]) -> Option<&[u8]> {
-    input.split(is_newline).find(|line| !line.is_empty())
-}
-
-pub(super) fn first_field(line: &[u8]) -> &[u8] {
-    let line = line.trim_ascii_start();
-    &line[..line
-        .iter()
-        .position(|byte| matches!(byte, b' ' | b'\t' | b'\r'))
-        .unwrap_or(line.len())]
-}
-
-pub(super) fn last_field(line: &[u8]) -> &[u8] {
-    let line = line.trim_ascii_end();
-    for index in (2..=line.len()).rev() {
-        if line[index - 2..index] == *b"  " {
-            return &line[index..];
-        }
-    }
-    line
-}
-
 pub(super) fn strip_prefix_ignore_ascii_case<'a>(
     input: &'a [u8],
     prefix: &[u8],

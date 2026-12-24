@@ -1891,7 +1891,7 @@ fn uv_pip_list_protects_large_editable_tables_from_generic_compaction() {
 }
 
 #[test]
-fn docker_stats_preserves_unknown_tables_and_failures() {
+fn failed_docker_stats_keep_their_layout() {
     let docker = FakeCommand::new(
         "docker",
         br#"#!/bin/sh
@@ -1900,7 +1900,15 @@ case "$*" in *broken) echo 'daemon error' >&2; exit 1 ;; esac
 "#,
     );
     for prefix in [vec![], vec!["container"], vec!["compose"]] {
-        for (name, status, warning) in [("api", 0, ""), ("broken", 1, "daemon error\n")] {
+        for (name, status, table, warning) in [
+            ("api", 0, "NAME CUSTOM USAGE\napi 12 34\n", ""),
+            (
+                "broken",
+                1,
+                "NAME     CUSTOM     USAGE\napi      12         34\n",
+                "daemon error\n",
+            ),
+        ] {
             let mut args = vec![docker.path().as_os_str().to_owned()];
             args.extend(prefix.iter().map(OsString::from));
             args.extend(["stats", "--no-stream", name].map(OsString::from));
@@ -1908,10 +1916,7 @@ case "$*" in *broken) echo 'daemon error' >&2; exit 1 ;; esac
             let mut stderr = Vec::new();
             let report = run(&args, &mut stdout, &mut stderr, RunOptions::default()).unwrap();
             assert_eq!(report.exit_code, status);
-            assert_eq!(
-                stdout,
-                b"NAME     CUSTOM     USAGE\napi      12         34\n"
-            );
+            assert_eq!(stdout, table.as_bytes());
             assert_eq!(stderr, warning.as_bytes());
         }
     }

@@ -1,6 +1,6 @@
 use super::{
-    EvidenceClass, FilterError, StreamFilterDecision, StreamFilterInput, StreamFilterOutput,
-    command_basename, find_subslice, strip_ansi,
+    EvidenceClass, FilterError, FilterOutput, StreamFilterDecision, StreamFilterInput,
+    StreamFilterOutput, command_basename, find_subslice, is_newline, strip_ansi,
 };
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
@@ -103,10 +103,7 @@ pub(crate) fn dispatch_streams_decision(
         );
     }
 
-    if is_columnar_command(command)
-        && !(command == b"bun" && bun_runs_code(argv))
-        && matches_columnar(stdout)
-    {
+    if is_columnar_command(argv) && matches_columnar(stdout) {
         return StreamFilterDecision::compacted(
             compact_columnar(stdout),
             stderr,
@@ -117,19 +114,25 @@ pub(crate) fn dispatch_streams_decision(
     Ok(StreamFilterDecision::Unchanged)
 }
 
-/// `bun -e`, `bun run file` and `bun file` print program output (often
-/// indented `console.log` objects), not package-manager tables.
-fn bun_runs_code(argv: &[&[u8]]) -> bool {
-    argv.get(1..).unwrap_or_default().iter().any(|argument| {
-        matches!(*argument, b"-e" | b"--eval" | b"-p" | b"--print")
-            || argument.starts_with(b"--eval=")
-            || argument.starts_with(b"--print=")
-    }) || argv
-        .get(1..)
-        .unwrap_or_default()
-        .iter()
-        .find(|argument| !argument.starts_with(b"-"))
-        .is_some_and(|first| *first == b"run" || first.contains(&b'/') || first.contains(&b'.'))
+/// Tables of `docker ps`, `docker images`, `docker compose ps` and
+/// `kubectl get`, recognised by their header alone.
+pub fn matches_container_pipe(input: &[u8]) -> bool {
+    matches_columnar(input)
+        && input
+            .split(is_newline)
+            .find(|line| !line.trim_ascii().is_empty())
+            .is_some_and(|header| {
+                header.starts_with(b"CONTAINER ID ")
+                    || header.starts_with(b"REPOSITORY ")
+                    || header.starts_with(b"NAME ") && find_subslice(header, b" STATUS").is_some()
+            })
+}
+
+pub fn apply_container_pipe(input: &[u8]) -> Result<FilterOutput, FilterError> {
+    Ok(FilterOutput::new(
+        compact_columnar(input),
+        EvidenceClass::PotentiallyLossy,
+    ))
 }
 
 /// Environment flag that opts `cat`, `bat` and `batcat` into function-body

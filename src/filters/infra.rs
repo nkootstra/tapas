@@ -45,28 +45,13 @@ pub(crate) fn dispatch_streams_decision(
         && exit_code == 0
         && stderr.is_empty()
         && std::str::from_utf8(stdout).is_ok()
-        && let Some(stdout) = helm::compact(argv, stdout)
+        && is_helm_table(argv)
     {
         return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
-            stdout,
+            collapse_table(stdout),
             Vec::new(),
             EvidenceClass::PotentiallyLossy,
         )));
-    }
-    if matches!(command, b"docker" | b"docker-compose") && stats::route(command, argv) {
-        if exit_code == 0
-            && stderr.is_empty()
-            && std::str::from_utf8(stdout).is_ok()
-            && let Some(stdout) = stats::compact(stdout)
-        {
-            return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
-                stdout,
-                Vec::new(),
-                EvidenceClass::PotentiallyLossy,
-            )));
-        }
-        // Keep unfamiliar columns aligned even when generic folding would apply.
-        return Ok(StreamFilterDecision::Passthrough);
     }
 
     let gh_pending_checks = command == b"gh"
@@ -108,12 +93,6 @@ pub(crate) fn dispatch_streams_decision(
             .any(|argument| *argument == b"--json" || argument.starts_with(b"--json="))
     {
         compact_json(stdout)
-    } else if is_docker_ps(command, argv) && matches_docker_ps(stdout) {
-        Some(compact_docker_ps(stdout))
-    } else if is_docker_images(command, argv) && matches_docker_images(stdout) {
-        Some(compact_docker_images(stdout))
-    } else if command == b"kubectl" && matches_kubectl(stdout) {
-        Some(compact_kubectl(stdout))
     } else if command == b"gh" && std::str::from_utf8(stdout).is_ok() {
         compact_gh(argv, stdout)
     } else if command == b"acli" {
@@ -134,19 +113,10 @@ pub(crate) fn dispatch_streams_decision(
     ))
 }
 
-pub fn matches_container_pipe(input: &[u8]) -> bool {
-    matches_kubectl(input) || matches_docker_ps(input)
-}
-
-pub fn apply_container_pipe(input: &[u8]) -> Result<FilterOutput, FilterError> {
-    let bytes = if matches_kubectl(input) {
-        compact_kubectl(input)
-    } else if matches_docker_ps(input) {
-        compact_docker_ps(input)
-    } else {
-        return Err(FilterError::InvalidInput);
-    };
-    Ok(FilterOutput::new(bytes, EvidenceClass::FactComplete))
+/// `helm list` and `helm history <release>` without options that change the
+/// columns.
+fn is_helm_table(argv: &[&[u8]]) -> bool {
+    matches!(argv, [_, b"list"] | [_, b"history", _])
 }
 
 pub fn matches_curl_pipe(input: &[u8]) -> bool {
@@ -164,21 +134,15 @@ pub fn apply_curl_pipe(input: &[u8]) -> Result<FilterOutput, FilterError> {
 }
 
 mod atlassian;
-mod containers;
 mod curl;
 mod github;
-mod helm;
 mod logs;
-mod stats;
 mod table;
 
 use atlassian::compact_acli;
-use containers::{
-    compact_docker_images, compact_docker_ps, compact_kubectl, is_docker_images,
-    matches_docker_images, matches_kubectl,
-};
 use curl::{
     compact_curl, compact_curl_trace, is_single_verbose_invocation, matches_classic_verbose_trace,
 };
 use github::compact_gh;
-use logs::{compact_logs, is_docker_ps, is_logs_invocation, matches_docker_ps};
+use logs::{compact_logs, is_logs_invocation};
+use table::collapse_table;

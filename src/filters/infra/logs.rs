@@ -64,22 +64,4 @@ fn flush_log(output: &mut Vec<u8>, pending: &mut Vec<u8>, repeats: &mut usize) {
     *repeats = 0;
 }
 
-pub(super) fn is_docker_ps(command: &[u8], argv: &[&[u8]]) -> bool {
-    command == b"docker" && argv.get(1).copied() == Some(b"ps")
-        || command == b"docker-compose" && argv.get(1).copied() == Some(b"ps")
-        || command == b"docker"
-            && argv.get(1).copied() == Some(b"compose")
-            && argv.get(2).copied() == Some(b"ps")
-}
-
-pub(super) fn matches_docker_ps(input: &[u8]) -> bool {
-    first_nonempty(input).is_some_and(|header| {
-        header.starts_with(b"CONTAINER ID")
-            || header.starts_with(b"NAME")
-                && find_subslice(header, b"IMAGE").is_some()
-                && find_subslice(header, b"SERVICE").is_some()
-                && find_subslice(header, b"STATUS").is_some()
-    })
-}
-use super::table::first_nonempty;
-use super::{find_subslice, normalize_log_line, strip_ansi, timestamp_end};
+use super::{normalize_log_line, strip_ansi, timestamp_end};
