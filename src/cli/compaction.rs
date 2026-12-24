@@ -42,18 +42,19 @@ pub(crate) fn record_if_enabled(report: &RunReport) {
 
 /// Whether this process was started by an agent hook rewrite.
 ///
-/// Every hook target (Claude Code, Codex, OpenCode) rewrites a command to the
+/// Every hook target (Claude Code, Codex, Gemini CLI, OpenCode) rewrites a command to the
 /// shell-quoted absolute path of the tapas executable followed by the original
 /// command, so the shell passes that absolute path as `argv[0]`. A command
 /// typed by a person or an agent says `tapas`, which the shell passes as the
 /// bare name. Reading `argv[0]` needs no change to the rewritten command, so
-/// a permission classifier reviewing that command sees nothing new.
+/// a permission classifier reviewing that command sees nothing new. Agents that
+/// start Tapas as `tapas-read` pass the path of that link instead.
 fn launched_by_hook_rewrite(argv0: Option<&OsStr>, current_exe: Option<&Path>) -> bool {
     let (Some(argv0), Some(current_exe)) = (argv0, current_exe) else {
         return false;
     };
     let argv0 = Path::new(argv0);
-    argv0.is_absolute() && argv0 == current_exe
+    argv0.is_absolute() && (argv0 == current_exe || argv0.ends_with("tapas-read"))
 }
 
 /// The metrics file `--stats` reads: the explicit path when set, otherwise the
@@ -315,6 +316,10 @@ mod tests {
     fn hook_rewrite_is_the_absolute_executable_path_as_argv0() {
         let exe = Path::new(EXE);
         assert!(launched_by_hook_rewrite(Some(OsStr::new(EXE)), Some(exe)));
+        assert!(launched_by_hook_rewrite(
+            Some(OsStr::new("/home/me/.tapas/bin/tapas-read")),
+            Some(exe)
+        ));
         assert!(!launched_by_hook_rewrite(
             Some(OsStr::new("tapas")),
             Some(exe)

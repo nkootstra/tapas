@@ -9,7 +9,7 @@ import { LLMock } from "@copilotkit/aimock";
 import { createRunner } from "./run.mjs";
 
 const harness = process.env.TAPAS_HARNESS;
-assert.match(harness ?? "", /^(claude|codex|opencode|opencode2)$/, "set TAPAS_HARNESS");
+assert.match(harness ?? "", /^(claude|codex|gemini|opencode|opencode2)$/, "set TAPAS_HARNESS");
 
 const testRoot = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(testRoot, "../..");
@@ -178,6 +178,8 @@ function createHarnessAdapter(name) {
       return createClaudeAdapter();
     case "codex":
       return createCodexAdapter();
+    case "gemini":
+      return createGeminiAdapter();
     case "opencode":
       return createOpenCodeAdapter();
     case "opencode2":
@@ -251,6 +253,38 @@ stream_max_retries = 0
       [join(codexHome, "hooks.json"), "hooks.json"],
       [join(codexHome, "config.toml"), "config.toml"],
     ],
+  };
+}
+
+function createGeminiAdapter() {
+  return {
+    binary: join(binaries, "gemini"),
+    shellToolNames: ["run_shell_command"],
+    configure: async () => {
+      environment.GOOGLE_GEMINI_BASE_URL = mock.url;
+      environment.GEMINI_API_KEY = "tapas-mock-key";
+      await mkdir(join(home, ".gemini"), { recursive: true });
+      await writeFile(
+        join(home, ".gemini/settings.json"),
+        `${JSON.stringify({
+          security: { auth: { selectedType: "gemini-api-key" } },
+          privacy: { usageStatisticsEnabled: false },
+          general: { enableAutoUpdate: false },
+        })}\n`,
+      );
+    },
+    invocation: () => [
+      "--prompt",
+      prompt,
+      "--model",
+      "gemini-2.5-flash",
+      "--output-format",
+      "stream-json",
+      "--approval-mode",
+      "yolo",
+      "--skip-trust",
+    ],
+    artifactPaths: () => [[join(home, ".gemini/settings.json"), "settings.json"]],
   };
 }
 

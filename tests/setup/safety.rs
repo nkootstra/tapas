@@ -8,6 +8,7 @@ fn unsetup_preserves_unrelated_edits_made_after_setup() {
     for (target, config_suffix) in [
         ("claude", ".claude/settings.json"),
         ("codex", ".codex/hooks.json"),
+        ("gemini", ".gemini/settings.json"),
     ] {
         let home = TestHome::new();
         let setup = tapas(&home, &["--setup", target], b"");
@@ -80,6 +81,7 @@ fn setup_refuses_symlinked_configuration_for_each_target() {
     for (target_name, config_suffix) in [
         ("claude", ".claude/settings.json"),
         ("codex", ".codex/hooks.json"),
+        ("gemini", ".gemini/settings.json"),
     ] {
         let home = TestHome::new();
         fs::create_dir_all(home.path(config_suffix).parent().unwrap()).unwrap();
@@ -108,6 +110,7 @@ fn unsetup_refuses_symlinked_configuration_for_each_target() {
     for (target_name, config_suffix) in [
         ("claude", ".claude/settings.json"),
         ("codex", ".codex/hooks.json"),
+        ("gemini", ".gemini/settings.json"),
     ] {
         let home = TestHome::new();
         let setup = tapas(&home, &["--setup", target_name], b"");

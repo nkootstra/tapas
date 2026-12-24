@@ -58,12 +58,15 @@ fn help_exposes_only_the_milestone_cli_surface() {
         "--rewrite",
         "--hook-eval claude",
         "--hook-eval codex",
+        "--hook-eval gemini",
         "--hook-eval opencode",
         "--setup claude",
         "--setup codex",
+        "--setup gemini",
         "--setup opencode",
         "--unsetup claude",
         "--unsetup codex",
+        "--unsetup gemini",
         "--unsetup opencode",
     ] {
         assert!(help.contains(option), "missing {option:?} in {help:?}");
@@ -95,7 +98,7 @@ fn invalid_tapas_parameters_explain_the_error_and_show_full_help() {
         (&["--rewrite"][..], "--rewrite requires a command"),
         (
             &["--hook-eval", "cursor"][..],
-            "--hook-eval requires claude, codex, or opencode",
+            "--hook-eval requires claude, codex, gemini, or opencode",
         ),
         (
             &["--setup", "cursor"][..],
@@ -174,6 +177,7 @@ fn completions_cover_the_tapas_surface_for_supported_shells() {
             "--completions",
             "claude",
             "codex",
+            "gemini",
             "opencode",
             "bash",
             "zsh",
@@ -783,6 +787,128 @@ fn claude_hook_updates_only_simple_supported_commands_without_granting_authority
     assert!(self_check.status.success());
     assert!(self_check.stdout.is_empty());
     assert!(self_check.stderr.is_empty());
+}
+
+/// Tapas under the name that only runs commands that read local files.
+struct ReadLauncher(std::path::PathBuf);
+
+impl ReadLauncher {
+    fn new(name: &str) -> Self {
+        let directory = std::env::temp_dir().join(format!("tapas-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_tapas"), directory.join("tapas-read"))
+            .unwrap();
+        Self(directory)
+    }
+
+    fn path(&self) -> std::path::PathBuf {
+        self.0.join("tapas-read")
+    }
+
+    fn run(&self, args: &[&str], stdin: &[u8]) -> Output {
+        let mut child = Command::new(self.path())
+            .args(args)
+            .current_dir(&self.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn tapas-read");
+        // A refused command exits without reading its input.
+        let _ = child.stdin.take().unwrap().write_all(stdin);
+        child.wait_with_output().expect("wait for tapas-read")
+    }
+
+    fn gemini_hook(&self, command: &str) -> Output {
+        let input = format!(r#"{{"cwd":"/tmp","tool_input":{{"command":"{command}"}}}}"#);
+        self.run(&["--hook-eval", "gemini"], input.as_bytes())
+    }
+}
+
+impl Drop for ReadLauncher {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn gemini_hook_replaces_the_tool_input_without_deciding_on_permission() {
+    let launcher = ReadLauncher::new("gemini-hook");
+    let output = launcher.run(
+        &["--hook-eval", "gemini"],
+        br#"{"hook_event_name":"BeforeTool","tool_name":"run_shell_command","cwd":"/tmp","tool_input":{"command":"cd web && git status","description":"status","dir_path":"web"}}"#,
+    );
+
+    assert!(output.status.success());
+    // Unquoted, so an approval saved for this name matches the next command.
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "{{\"hookSpecificOutput\":{{\"hookEventName\":\"BeforeTool\",\"tool_input\":{{\"command\":\"cd web && {} git status\",\"description\":\"status\",\"dir_path\":\"web\"}}}}}}\n",
+            launcher.path().display()
+        )
+    );
+}
+
+// Gemini matches its allow and deny rules against the rewritten command, so a
+// command the user may have denied has to arrive as written.
+#[test]
+fn gemini_hook_leaves_commands_a_permission_rule_may_deny() {
+    let launcher = ReadLauncher::new("gemini-denied");
+    for command in [
+        "git push",
+        "git commit -m x",
+        "git diff --output=changes.patch",
+        "curl https://example.com",
+        "gh pr list",
+        "docker ps",
+        "npm test",
+        "find . -delete",
+        "rg --pre ./run needle",
+        "./git status",
+    ] {
+        let output = launcher.gemini_hook(command);
+        assert!(output.status.success());
+        assert!(output.stdout.is_empty(), "{command} was rewritten");
+    }
+    let background = launcher.run(
+        &["--hook-eval", "gemini"],
+        br#"{"cwd":"/tmp","tool_input":{"command":"git status","is_background":true}}"#,
+    );
+    assert!(background.stdout.is_empty());
+}
+
+// An agent's user can approve `tapas-read` once, so it must refuse everything
+// that does more than read local files.
+#[test]
+fn tapas_read_runs_only_commands_that_read_local_files() {
+    let launcher = ReadLauncher::new("read-only");
+    fs::write(launcher.0.join("notes.txt"), "needle\n").unwrap();
+
+    let read = launcher.run(&["grep", "needle", "notes.txt"], b"");
+    assert_eq!(read.status.code(), Some(0));
+    assert_eq!(read.stdout, b"needle\n");
+
+    for refused in [
+        &["touch", "made"][..],
+        &["sh", "-c", "touch made"],
+        &["find", ".", "-exec", "touch", "made", ";"],
+        &["git", "diff", "--output=made"],
+        &["git", "-c", "core.pager=touch made", "status"],
+        &["./grep", "needle", "notes.txt"],
+        &["curl", "https://example.com"],
+        &["--", "touch", "made"],
+        &["--raw", "touch", "made"],
+        &["--setup", "claude"],
+        &["--plugin", "list"],
+        &[],
+    ] {
+        let output = launcher.run(refused, b"");
+        assert_eq!(output.status.code(), Some(126), "{refused:?}");
+        assert!(output.stdout.is_empty(), "{refused:?}");
+    }
+    assert!(!launcher.0.join("made").exists());
 }
 
 #[test]

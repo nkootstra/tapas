@@ -26,6 +26,7 @@ jobs:
         harness:
           - claude
           - codex
+          - gemini
           - opencode
     steps:
       - name: Check out the default branch
@@ -61,6 +62,7 @@ jobs:
           case "$HARNESS" in
             claude) package='@anthropic-ai/claude-code@latest' ;;
             codex) package='@openai/codex@latest' ;;
+            gemini) package='@google/gemini-cli@latest' ;;
             opencode) package='opencode-ai@latest' ;;
           esac
           npm install --no-save --package-lock=false "$package"

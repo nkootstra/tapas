@@ -16,6 +16,7 @@ pub enum Action {
 }
 
 pub use evaluator::{hook_eval, hook_eval_for_target};
+pub(crate) use evaluator::{read_launcher, read_launcher_permits};
 pub use target::Target;
 
 pub fn configure(
@@ -124,7 +125,7 @@ use storage::{read_optional, write_atomic};
 
 #[cfg(test)]
 mod tests {
-    use super::{Value, eligible, ensure_hook, hook_entry, remove_hook};
+    use super::{Target, Value, eligible, ensure_hook, hook_entry, remove_hook};
 
     #[test]
     fn hook_eligibility_accepts_simple_commands_and_rejects_shell_authority() {
@@ -167,7 +168,7 @@ mod tests {
         ]);
         assert!(!ensure_hook(&mut root, b"tapas-hook").unwrap());
         assert!(ensure_hook(&mut root, b"tapas-hook").unwrap());
-        assert!(remove_hook(&mut root, &hook_entry(b"tapas-hook")).unwrap());
+        assert!(remove_hook(&mut root, &hook_entry(Target::Claude, b"tapas-hook")).unwrap());
         assert_eq!(root.get(b"theme"), Some(&Value::String(b"dark".to_vec())));
         let Value::Array(entries) = root
             .get(b"hooks")

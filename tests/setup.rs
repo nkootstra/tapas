@@ -7,6 +7,8 @@ mod claude;
 #[path = "setup/codex.rs"]
 mod codex;
 mod common;
+#[path = "setup/gemini.rs"]
+mod gemini;
 #[path = "setup/opencode.rs"]
 mod opencode;
 #[path = "setup/safety.rs"]

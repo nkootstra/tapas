@@ -58,17 +58,10 @@ impl SetupContext {
             return Ok(ContextResolution::MissingHome);
         };
         let executable = std::env::current_exe()?;
-        let (codex_home, xdg_config_home) = match request.target {
-            Target::Claude => (None, None),
-            Target::Codex => (nonempty_env("CODEX_HOME"), None),
-            Target::OpenCode => (None, nonempty_env("XDG_CONFIG_HOME")),
-        };
+        let moved = request.target.home_variable().and_then(nonempty_env);
         let home = PathBuf::from(home);
         let ownership_path = home.join(format!(".tapas/setup/{}.owned", request.target.name()));
-        let resolved_path =
-            request
-                .target
-                .install_path(&home, codex_home.as_deref(), xdg_config_home.as_deref());
+        let resolved_path = request.target.install_path(&home, moved.as_deref());
         let config_path = if request.action == Action::Unsetup {
             match read_ownership(&ownership_path)? {
                 Ownership::Valid(value) => match recorded_path(&value) {

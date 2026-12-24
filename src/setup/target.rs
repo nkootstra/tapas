@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 pub enum Target {
     Claude,
     Codex,
+    Gemini,
     OpenCode,
 }
 
 impl Target {
-    pub(crate) const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::OpenCode];
+    pub(crate) const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Gemini, Self::OpenCode];
 
     pub fn parse(value: &OsStr) -> Option<Self> {
         Self::parse_bytes(value.as_encoded_bytes())
@@ -19,6 +20,7 @@ impl Target {
         match value {
             b"claude" => Some(Self::Claude),
             b"codex" => Some(Self::Codex),
+            b"gemini" => Some(Self::Gemini),
             b"opencode" => Some(Self::OpenCode),
             _ => None,
         }
@@ -28,13 +30,14 @@ impl Target {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Gemini => "gemini",
             Self::OpenCode => "opencode",
         }
     }
 
     pub(super) const fn config_name(self) -> &'static str {
         match self {
-            Self::Claude => "settings.json",
+            Self::Claude | Self::Gemini => "settings.json",
             Self::Codex => "hooks.json",
             Self::OpenCode => "tapas.js",
         }
@@ -48,22 +51,62 @@ impl Target {
         matches!(self, Self::Codex)
     }
 
-    pub(super) fn install_path(
-        self,
-        home: &Path,
-        codex_home: Option<&Path>,
-        xdg_config_home: Option<&Path>,
-    ) -> PathBuf {
+    /// The event that runs before a tool call, as named in the agent's
+    /// configuration and in the hook's output.
+    pub(super) const fn hook_event(self) -> &'static [u8] {
         match self {
-            Self::Claude => home.join(".claude").join(self.config_name()),
-            Self::Codex => codex_home
-                .map_or_else(|| home.join(".codex"), Path::to_path_buf)
-                .join(self.config_name()),
-            Self::OpenCode => xdg_config_home
-                .map_or_else(|| home.join(".config"), Path::to_path_buf)
-                .join("opencode/plugins")
-                .join(self.config_name()),
+            Self::Gemini => b"BeforeTool",
+            _ => b"PreToolUse",
         }
+    }
+
+    /// The matcher for the agent's shell tool, and ten seconds in the unit the
+    /// agent uses for hook timeouts.
+    pub(super) const fn hook_matcher_and_timeout(self) -> (&'static [u8], &'static [u8]) {
+        match self {
+            Self::Gemini => (b"^run_shell_command$", b"10000"),
+            _ => (b"Bash", b"10"),
+        }
+    }
+
+    /// These agents match their permission rules against the rewritten command.
+    /// A rule that denies `git push` or `curl` would not match it behind the
+    /// launcher, so only commands that read local files are rewritten, and the
+    /// launcher is `tapas-read`, which runs nothing else.
+    pub(super) const fn rewrites_local_reads_only(self) -> bool {
+        matches!(self, Self::Gemini)
+    }
+
+    /// Project files, relative to the working directory, that can hold hooks.
+    pub(super) const fn project_configs(self) -> &'static [&'static str] {
+        match self {
+            Self::Claude => &[".claude/settings.json", ".claude/settings.local.json"],
+            Self::Gemini => &[".gemini/settings.json"],
+            Self::Codex | Self::OpenCode => &[],
+        }
+    }
+
+    /// The variable that moves the agent's configuration directory.
+    pub(super) const fn home_variable(self) -> Option<&'static str> {
+        match self {
+            Self::Claude => None,
+            Self::Codex => Some("CODEX_HOME"),
+            Self::Gemini => Some("GEMINI_CLI_HOME"),
+            Self::OpenCode => Some("XDG_CONFIG_HOME"),
+        }
+    }
+
+    /// `moved` is the value of [`Self::home_variable`].
+    pub(super) fn install_path(self, home: &Path, moved: Option<&Path>) -> PathBuf {
+        let directory = match self {
+            Self::Claude => home.join(".claude"),
+            Self::Codex => moved.map_or_else(|| home.join(".codex"), Path::to_path_buf),
+            Self::Gemini => moved.unwrap_or(home).join(".gemini"),
+            Self::OpenCode => moved
+                .map_or_else(|| home.join(".config"), Path::to_path_buf)
+                .join("opencode/plugins"),
+        };
+        directory.join(self.config_name())
     }
 }
 
@@ -76,25 +119,35 @@ mod tests {
     #[test]
     fn target_install_paths_preserve_harness_conventions() {
         let home = Path::new("/home/tester");
-        assert_eq!(
-            Target::Claude.install_path(home, None, None),
-            Path::new("/home/tester/.claude/settings.json")
-        );
-        assert_eq!(
-            Target::Codex.install_path(home, None, None),
-            Path::new("/home/tester/.codex/hooks.json")
-        );
-        assert_eq!(
-            Target::Codex.install_path(home, Some(Path::new("/client/codex")), None),
-            Path::new("/client/codex/hooks.json")
-        );
-        assert_eq!(
-            Target::OpenCode.install_path(home, None, None),
-            Path::new("/home/tester/.config/opencode/plugins/tapas.js")
-        );
-        assert_eq!(
-            Target::OpenCode.install_path(home, None, Some(Path::new("/client/config"))),
-            Path::new("/client/config/opencode/plugins/tapas.js")
-        );
+        for (target, moved, expected) in [
+            (Target::Claude, None, "/home/tester/.claude/settings.json"),
+            (Target::Codex, None, "/home/tester/.codex/hooks.json"),
+            (
+                Target::Codex,
+                Some("/client/codex"),
+                "/client/codex/hooks.json",
+            ),
+            (Target::Gemini, None, "/home/tester/.gemini/settings.json"),
+            (
+                Target::Gemini,
+                Some("/client"),
+                "/client/.gemini/settings.json",
+            ),
+            (
+                Target::OpenCode,
+                None,
+                "/home/tester/.config/opencode/plugins/tapas.js",
+            ),
+            (
+                Target::OpenCode,
+                Some("/client/config"),
+                "/client/config/opencode/plugins/tapas.js",
+            ),
+        ] {
+            assert_eq!(
+                target.install_path(home, moved.map(Path::new)),
+                Path::new(expected)
+            );
+        }
     }
 }

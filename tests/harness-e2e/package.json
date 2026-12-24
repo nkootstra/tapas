@@ -8,8 +8,9 @@
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.222",
     "@copilotkit/aimock": "1.38.0",
+    "@google/gemini-cli": "0.74.1",
     "@openai/codex": "0.146.0",
-    "opencode-ai": "1.18.13",
-    "@opencode-ai/cli": "0.0.0-beta-17823"
+    "@opencode-ai/cli": "0.0.0-beta-17823",
+    "opencode-ai": "1.18.13"
   }
 }
