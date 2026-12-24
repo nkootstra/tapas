@@ -224,6 +224,7 @@ Install a user-level integration for a supported coding agent:
 ```sh
 tapas --setup claude
 tapas --setup codex
+tapas --setup gemini
 tapas --setup opencode
 ```
 
@@ -234,6 +235,8 @@ tapas --setup claude --dry-run
 tapas --unsetup claude
 tapas --setup codex --dry-run
 tapas --unsetup codex
+tapas --setup gemini --dry-run
+tapas --unsetup gemini
 tapas --setup opencode --dry-run
 tapas --unsetup opencode
 ```
@@ -245,13 +248,36 @@ CODEX_HOME=/path/to/codex-home tapas --setup codex
 CODEX_HOME=/another/codex-home tapas --setup codex
 ```
 
-Setup preserves the original bytes, ordering, formatting, number spellings, escapes, unrelated settings, and unrelated handlers in Claude and Codex JSON files. It rejects ambiguous JSON, symbolic links, non-regular managed files, duplicate keys, and unowned Tapas-looking hooks. Changes are written atomically with non-overwriting private backups and path-bound ownership under `~/.tapas/setup`. Unsetup restores the exact pre-install file when it is unchanged apart from Tapas; after unrelated user edits it removes only the uniquely owned hook.
+Setup preserves the original bytes, ordering, formatting, number spellings, escapes, unrelated settings, and unrelated handlers in Claude, Codex and Gemini JSON files. It rejects ambiguous JSON, symbolic links, non-regular managed files, duplicate keys, and unowned Tapas-looking hooks. Changes are written atomically with non-overwriting private backups and path-bound ownership under `~/.tapas/setup`. Unsetup restores the exact pre-install file when it is unchanged apart from Tapas; after unrelated user edits it removes only the uniquely owned hook.
 
 Running `--setup codex` from a development build points Codex at that exact executable. If it replaces a different Tapas-owned hook, Tapas prints a warning naming the active development version and executable path.
 
 The Claude integration writes `~/.claude/settings.json` and provides rewrite guidance without granting command permission. Git commands run from a Claude Code worktree under `.claude/worktrees/` are left untouched, because Claude Code refuses git behind a launcher in a worktree-isolated session. Calls made with `run_in_background` are also left untouched, so a background server's output reaches its task output file as it is printed rather than at exit. When the hook event reports `permission_mode` `auto`, Tapas rewrites only read-only command forms: `grep`, `rg`, `find` without `-delete` or `-exec`, `ls`, `tree`, `du`, `df`, `diff`, `jq`, `ps`, `lsof`, `git status/diff/log/show/blame`, `gh` view, list, status, checks, diff and search commands, `gh api` without a method or fields, `curl` without output, upload, data or method options, and `docker`/`docker compose` inspection commands such as `ps` and `logs`. Everything else, including `cat`, `git push`, `git commit`, `gh pr create`, `curl -o` and `docker run`, runs unchanged, because the auto-mode classifier denies such commands when they arrive behind the Tapas launcher. Other permission modes keep the full catalog. The Codex integration writes `${CODEX_HOME:-$HOME/.codex}/hooks.json`; after setup, open `/hooks` to review and trust the exact hook that was added. Review other matching hooks from every active user, project, profile, and plugin layer at the same time. Codex requires an allow decision when a hook supplies updated input, so Tapas limits Codex rewrites to unqualified, local read-only command forms resolved through absolute executable search paths outside the session workspace. The executable and all its path ancestors must not be group- or world-writable; unsafe candidates are skipped in favor of a later trusted candidate. Tapas disables supported tools' configuration-driven helper execution before running them. Mutating flags, commands that run project code, network tools, shell operators, substitutions, multiline commands, unsupported commands, and already wrapped commands are left untouched.
 
-Claude and OpenCode also wrap each supported command in a list joined with
+The Gemini CLI integration adds a `BeforeTool` hook to `~/.gemini/settings.json`, or
+to `.gemini/settings.json` under `GEMINI_CLI_HOME`. It needs a Gemini CLI release
+with hooks. Setup refuses a settings file that contains comments.
+
+Gemini CLI checks its allow and deny rules after the hook has run, so they see the
+rewritten command. Tapas therefore rewrites only commands that read local files:
+`grep`, `rg`, `find`, `ls`, `tree`, `du`, `df`, `diff`, `jq`, `ps` and
+`git status/diff/log/show/blame`, without options that write files or run other
+programs. Everything else, including tests, builds and network commands, reaches
+Gemini CLI as written. Prefix such a command with `tapas` yourself to compact it.
+
+The rewritten commands start with `~/.tapas/bin/tapas-read`, a link that setup creates
+and `--unsetup` removes. Under that name Tapas refuses to run anything but the commands
+above, so approving it once does not approve anything else. What this means for your
+own rules:
+
+- A rule that allows `git status` does not match the rewritten command. Gemini CLI asks
+  for approval once more, and denies the command when it runs without a terminal to
+  ask in. Choose to always allow it, or allow the full path of `tapas-read` in your
+  Gemini CLI policy. Tapas never answers that question for you.
+- A rule that denies one of the commands above, such as `git log`, does not match the
+  rewritten command. Do not set up Tapas for Gemini CLI if you depend on such a rule.
+
+Claude, Gemini and OpenCode also wrap each supported command in a list joined with
 `&&`, `||`, `;` or newlines. In `cd web && cargo test; git status`, Tapas wraps
 `cargo test` and `git status` and leaves the rest byte-for-byte as written, so
 the operators still decide what runs. A supported command may end in `2>&1` or
@@ -259,7 +285,7 @@ the operators still decide what runs. A supported command may end in `2>&1` or
 with it. `2>/dev/null` also hides Tapas's own diagnostics. Commands with other
 redirects stay unwrapped, and so do pipelines, with one exception. When `grep -n`
 or `rg -n` feeds `head`, as in `grep -rn foo src | head -50`, Tapas adds
-`| tapas --group-hits` after `head`. `head` still picks the same lines and the
+`| tapas --group-hits` after `head` (`tapas-read` for Gemini CLI). `head` still picks the same lines and the
 search can still stop early; only paths that repeat the previous line's path are
 dropped. `--stats` does not count these calls.
 Arguments the shell expands, such as `src/*.rs`, `--include=*.rs`, `~/src` and
@@ -422,7 +448,7 @@ aimock locally and do not require provider credentials:
 ```sh
 cargo build --locked
 npm --prefix tests/harness-e2e ci
-for harness in claude codex opencode opencode2; do
+for harness in claude codex gemini opencode opencode2; do
   TAPAS_HARNESS="$harness" npm --prefix tests/harness-e2e test
 done
 ```
@@ -465,7 +491,7 @@ below `--minimum`. Totals count normalized invocations. Each recognized segment
 of a pipeline or chain counts separately.
 
 Measure how many bytes compaction actually saved. Commands that an agent hook
-rewrote (Claude Code, Codex, or OpenCode) are recorded by default to
+rewrote (Claude Code, Codex, Gemini CLI, or OpenCode) are recorded by default to
 `~/.tapas/metrics.jsonl`:
 
 ```sh
@@ -567,7 +593,7 @@ The command catalog in `src/catalog.rs` is tapas-owned and audited for internal 
 
 ## Current scope
 
-Tapas covers command, pipe, process, streaming, and user-level integrations for Claude, Codex, and OpenCode (V1 and the V2 beta). History, discovery, failure tee storage, and other agent integrations are intentionally deferred to later Tapas versions.
+Tapas covers command, pipe, process, streaming, and user-level integrations for Claude, Codex, Gemini CLI, and OpenCode (V1 and the V2 beta). History, discovery, failure tee storage, and other agent integrations are intentionally deferred to later Tapas versions.
 
 ## License
 

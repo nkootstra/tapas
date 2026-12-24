@@ -116,6 +116,7 @@ jobs:
         harness:
           - claude
           - codex
+          - gemini
           - opencode
           - opencode2
     steps:

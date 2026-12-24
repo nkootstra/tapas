@@ -45,7 +45,7 @@ pub(super) fn ensure_hook(root: &mut Value, hook_command: &[u8]) -> Result<bool,
     let Value::Array(entries) = hooks.get_mut(b"PreToolUse").ok_or(())? else {
         return Err(());
     };
-    let entry = hook_entry(hook_command);
+    let entry = hook_entry(Target::Claude, hook_command);
     if entries.contains(&entry) {
         return Ok(true);
     }
@@ -53,28 +53,29 @@ pub(super) fn ensure_hook(root: &mut Value, hook_command: &[u8]) -> Result<bool,
     Ok(false)
 }
 
-pub(super) fn hook_entry(hook_command: &[u8]) -> Value {
+pub(super) fn hook_entry(target: Target, hook_command: &[u8]) -> Value {
+    let (matcher, timeout) = target.hook_matcher_and_timeout();
     Value::Object(vec![
-        (b"matcher".to_vec(), Value::String(b"Bash".to_vec())),
+        (b"matcher".to_vec(), Value::String(matcher.to_vec())),
         (
             b"hooks".to_vec(),
             Value::Array(vec![Value::Object(vec![
                 (b"type".to_vec(), Value::String(b"command".to_vec())),
                 (b"command".to_vec(), Value::String(hook_command.to_vec())),
-                (b"timeout".to_vec(), Value::Number(b"10".to_vec())),
+                (b"timeout".to_vec(), Value::Number(timeout.to_vec())),
             ])]),
         ),
     ])
 }
 
-pub(super) fn hook_exists(root: &Value, owned_entry: &Value) -> Result<bool, ()> {
+pub(super) fn hook_exists(root: &Value, target: Target, owned_entry: &Value) -> Result<bool, ()> {
     let Some(hooks) = root.get(b"hooks") else {
         return Ok(false);
     };
     if !matches!(hooks, Value::Object(_)) {
         return Err(());
     }
-    let Some(events) = hooks.get(b"PreToolUse") else {
+    let Some(events) = hooks.get(target.hook_event()) else {
         return Ok(false);
     };
     let Value::Array(entries) = events else {
@@ -190,15 +191,34 @@ pub(super) fn claude_auto_read_only(command: &[u8]) -> bool {
     let Some(words) = shell_words(command) else {
         return false;
     };
-    let program = crate::catalog::command_basename_bytes(&words[0]);
     // A variable can hold any option, so the program may not have one that
     // writes or runs something.
     if words.iter().any(|word| word.contains(&b'$'))
         && literal_words(command).is_none()
-        && !matches!(program, b"diff" | b"du" | b"grep" | b"jq" | b"ls")
+        && !matches!(
+            crate::catalog::command_basename_bytes(&words[0]),
+            b"diff" | b"du" | b"grep" | b"jq" | b"ls"
+        )
     {
         return false;
     }
+    words_read_only(&words)
+}
+
+/// Whether the command only reads local files. `tapas-read` runs nothing else,
+/// so an agent's user can approve that name once. A program given by path could
+/// be anything, and the others here use the network or a daemon.
+pub(super) fn reads_local_files(words: &[Vec<u8>]) -> bool {
+    !words[0].contains(&b'/')
+        && !matches!(
+            words[0].as_slice(),
+            b"curl" | b"docker" | b"docker-compose" | b"gh" | b"lsof"
+        )
+        && words_read_only(words)
+}
+
+fn words_read_only(words: &[Vec<u8>]) -> bool {
+    let program = crate::catalog::command_basename_bytes(&words[0]);
     let form = |form: &str| {
         form.split(' ').enumerate().all(|(index, word)| {
             word.as_bytes()
@@ -634,8 +654,38 @@ pub(super) fn validate_hook(executable: &Path, target: Target) -> io::Result<boo
 pub(super) fn contains_conflicting_integration(input: &[u8]) -> bool {
     match json::parse(input) {
         Ok(value) => json_integration_conflict(&value),
-        Err(_) => toml_hook_conflict(input),
+        // Gemini also reads settings with comments, which are not valid JSON.
+        Err(_) => match json::parse(&without_comments(input)) {
+            Ok(value) => json_integration_conflict(&value),
+            Err(_) => toml_hook_conflict(input),
+        },
     }
+}
+
+/// Removes `//` and `/* */` comments outside JSON strings.
+fn without_comments(input: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(input.len());
+    let mut quoted = false;
+    let mut index = 0;
+    while let Some(&byte) = input.get(index) {
+        let rest = &input[index..];
+        let end: &[u8] = match rest {
+            [b'/', b'/', ..] if !quoted => b"\n",
+            [b'/', b'*', ..] if !quoted => b"*/",
+            _ => {
+                let width = if quoted && byte == b'\\' { 2 } else { 1 };
+                quoted ^= byte == b'"';
+                output.extend(rest.iter().take(width));
+                index += width;
+                continue;
+            }
+        };
+        index += 2 + rest[2..]
+            .windows(end.len())
+            .position(|window| window == end)
+            .map_or(rest.len(), |position| position + end.len());
+    }
+    output
 }
 
 fn json_integration_conflict(value: &Value) -> bool {
@@ -646,7 +696,8 @@ fn json_integration_conflict(value: &Value) -> bool {
         if matches!(key.as_slice(), b"command" | b"plugin" | b"plugins") {
             return integration_value_conflict(value);
         }
-        matches!(key.as_slice(), b"hooks" | b"PreToolUse") && json_integration_conflict(value)
+        matches!(key.as_slice(), b"hooks" | b"PreToolUse" | b"BeforeTool")
+            && json_integration_conflict(value)
             || matches!(value, Value::Array(items) if items.iter().any(json_integration_conflict))
     })
 }

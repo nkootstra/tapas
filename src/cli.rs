@@ -13,6 +13,10 @@ pub fn main_entry() -> i32 {
     let mut stdout = io::stdout().lock();
     let mut stderr = io::stderr().lock();
 
+    if crate::setup::read_launcher().is_some() && !crate::setup::read_launcher_permits(&args) {
+        let _ = stderr.write_all(b"tapas-read: only runs commands that read local files\n");
+        return 126;
+    }
     match run(&args, &mut stdin, &mut stdout, &mut stderr) {
         Ok(status) => status,
         // The reader went away (`tapas … | head`). Rust ignores SIGPIPE, so end

@@ -8,23 +8,28 @@ pub(super) enum RemoveResult {
     Duplicate,
 }
 
-pub(super) fn add_hook(existing: Option<&[u8]>, entry: &Value) -> Result<(Vec<u8>, bool), ()> {
+pub(super) fn add_hook(
+    existing: Option<&[u8]>,
+    target: Target,
+    entry: &Value,
+) -> Result<(Vec<u8>, bool), ()> {
+    let event = target.hook_event();
     let Some(input) = existing else {
-        let mut output = b"{\"hooks\":{\"PreToolUse\":[".to_vec();
-        output.extend_from_slice(&json::serialize(entry));
-        output.extend_from_slice(b"]}}\n");
+        let mut output = b"{".to_vec();
+        output.extend_from_slice(&member_bytes(b"hooks", &event_object(event, entry)));
+        output.extend_from_slice(b"}\n");
         return Ok((output, false));
     };
     validate_document(input)?;
     let root = root_range(input)?;
     let root_object = object_info(input, root)?;
     let Some(hooks) = object_member(&root_object, b"hooks")? else {
-        let addition = member_bytes(b"hooks", &pre_tool_use_object(entry));
+        let addition = member_bytes(b"hooks", &event_object(event, entry));
         return Ok((insert_member(input, &root_object, &addition), false));
     };
     let hooks_object = object_info(input, hooks)?;
-    let Some(events) = object_member(&hooks_object, b"PreToolUse")? else {
-        let addition = member_bytes(b"PreToolUse", &Value::Array(vec![entry.clone()]));
+    let Some(events) = object_member(&hooks_object, event)? else {
+        let addition = member_bytes(event, &Value::Array(vec![entry.clone()]));
         return Ok((insert_member(input, &hooks_object, &addition), false));
     };
     let elements = array_elements(input, events.clone())?;
@@ -47,14 +52,14 @@ pub(super) fn add_hook(existing: Option<&[u8]>, entry: &Value) -> Result<(Vec<u8
     }
 }
 
-pub(super) fn remove_hook(input: &[u8], entry: &Value) -> Result<RemoveResult, ()> {
+pub(super) fn remove_hook(input: &[u8], target: Target, entry: &Value) -> Result<RemoveResult, ()> {
     validate_document(input)?;
     let root = object_info(input, root_range(input)?)?;
     let Some(hooks) = object_member(&root, b"hooks")? else {
         return Ok(RemoveResult::Missing);
     };
     let hooks = object_info(input, hooks)?;
-    let Some(events) = object_member(&hooks, b"PreToolUse")? else {
+    let Some(events) = object_member(&hooks, target.hook_event())? else {
         return Ok(RemoveResult::Missing);
     };
     let elements = array_elements(input, events)?;
@@ -87,7 +92,7 @@ pub(super) fn tapas_hook_count(input: &[u8], target: Target) -> Result<usize, ()
         return Ok(0);
     };
     let hooks = object_info(input, hooks)?;
-    let Some(events) = object_member(&hooks, b"PreToolUse")? else {
+    let Some(events) = object_member(&hooks, target.hook_event())? else {
         return Ok(0);
     };
     let mut count = 0;
@@ -158,11 +163,8 @@ fn validate_document(input: &[u8]) -> Result<(), ()> {
     Ok(())
 }
 
-fn pre_tool_use_object(entry: &Value) -> Value {
-    Value::Object(vec![(
-        b"PreToolUse".to_vec(),
-        Value::Array(vec![entry.clone()]),
-    )])
+fn event_object(event: &[u8], entry: &Value) -> Value {
+    Value::Object(vec![(event.to_vec(), Value::Array(vec![entry.clone()]))])
 }
 
 fn member_bytes(key: &[u8], value: &Value) -> Vec<u8> {

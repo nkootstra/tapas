@@ -1,7 +1,8 @@
 use std::fs;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use super::evaluator::READ_LAUNCHER;
 use super::hooks::{
     contains_conflicting_integration, hook_command, hook_entry, hook_exists, parse_config,
     validate_hook,
@@ -31,12 +32,78 @@ pub(super) fn configure(
     } else {
         Some(SetupLock::acquire(&location.ownership_path)?)
     };
-    match action {
+    if !location.target.rewrites_local_reads_only() {
+        return match action {
+            Action::Setup => {
+                let hook_command = hook_command(executable.as_os_str(), location.target);
+                setup(location, executable, &hook_command, dry_run, stdout, stderr)
+            }
+            Action::Unsetup => unsetup(location, dry_run, stdout, stderr),
+        };
+    }
+    let link = read_launcher_path(location);
+    let result = match action {
         Action::Setup => {
-            let hook_command = hook_command(executable.as_os_str(), location.target);
-            setup(location, executable, &hook_command, dry_run, stdout, stderr)
+            let previous = fs::read_link(&link);
+            if !dry_run {
+                link_read_launcher(&link, executable)?;
+            }
+            let hook_command = hook_command(link.as_os_str(), location.target);
+            let result = setup(location, executable, &hook_command, dry_run, stdout, stderr);
+            // Hooks that are already installed keep the program they had.
+            if let (false, false, Ok(previous)) = (dry_run, matches!(result, Ok(0)), previous) {
+                link_read_launcher(&link, &previous)?;
+            }
+            result
         }
         Action::Unsetup => unsetup(location, dry_run, stdout, stderr),
+    };
+    if !dry_run {
+        remove_unused_read_launcher(&link, location);
+    }
+    result
+}
+
+/// `~/.tapas/bin/tapas-read`, from an ownership file in `~/.tapas/setup`.
+fn read_launcher_path(location: &SetupLocation) -> PathBuf {
+    location
+        .ownership_path
+        .with_file_name("")
+        .with_file_name("bin")
+        .join(READ_LAUNCHER)
+}
+
+fn link_read_launcher(link: &Path, executable: &Path) -> io::Result<()> {
+    if let Some(directory) = link.parent() {
+        fs::create_dir_all(directory)?;
+    }
+    if fs::read_link(link).is_ok_and(|current| current == executable) {
+        return Ok(());
+    }
+    if fs::symlink_metadata(link).is_ok_and(|metadata| !metadata.is_symlink()) {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("{} is not a link made by Tapas", link.display()),
+        ));
+    }
+    // Rename over the old link, so a hook that runs meanwhile finds one.
+    let replacement = link.with_extension("new");
+    let _ = fs::remove_file(&replacement);
+    std::os::unix::fs::symlink(executable, &replacement)?;
+    fs::rename(replacement, link)
+}
+
+/// Removes the link when no agent that needs it is set up.
+fn remove_unused_read_launcher(link: &Path, location: &SetupLocation) {
+    let used = Target::ALL.iter().any(|target| {
+        target.rewrites_local_reads_only()
+            && location
+                .ownership_path
+                .with_file_name(format!("{}.owned", target.name()))
+                .exists()
+    });
+    if !used && fs::symlink_metadata(link).is_ok_and(|metadata| metadata.is_symlink()) {
+        let _ = fs::remove_file(link);
     }
 }
 
@@ -66,26 +133,12 @@ fn setup(
     } else {
         None
     };
-    let project_conflict = if *target == Target::Claude {
-        let cwd = std::env::current_dir()?;
-        let candidates = [
-            cwd.join(".claude/settings.json"),
-            cwd.join(".claude/settings.local.json"),
-        ];
-        let mut conflict = None;
-        for path in candidates {
-            if read_optional(&path, MAX_CONFIG_BYTES)?
-                .as_deref()
-                .is_some_and(contains_conflicting_integration)
-            {
-                conflict = Some(path);
-                break;
-            }
-        }
-        conflict
-    } else {
-        None
-    };
+    let mut project_conflict = false;
+    for path in target.project_configs() {
+        project_conflict |= read_optional(&std::env::current_dir()?.join(path), MAX_CONFIG_BYTES)?
+            .as_deref()
+            .is_some_and(contains_conflicting_integration);
+    }
     let conflict_name = if existing
         .as_deref()
         .is_some_and(contains_conflicting_integration)
@@ -96,7 +149,7 @@ fn setup(
         .is_some_and(contains_conflicting_integration)
     {
         Some("config.toml")
-    } else if project_conflict.is_some() {
+    } else if project_conflict {
         Some("active project settings")
     } else {
         None
@@ -139,7 +192,7 @@ fn setup(
         )?;
         return Ok(1);
     }
-    let expected_entry = hook_entry(hook_command);
+    let expected_entry = hook_entry(*target, hook_command);
     if owned_record
         .as_ref()
         .is_some_and(|record| record.path != *config_path)
@@ -162,7 +215,7 @@ fn setup(
     let legacy_before = if owned_record.is_none() {
         match (owned_entry.as_ref(), existing.as_deref()) {
             (Some(owned), Some(input)) => {
-                match lossless::remove_hook(input, owned) {
+                match lossless::remove_hook(input, *target, owned) {
                     Ok(lossless::RemoveResult::Removed(bytes)) => Some(bytes),
                     Ok(lossless::RemoveResult::Missing | lossless::RemoveResult::Duplicate)
                     | Err(()) => {
@@ -204,7 +257,7 @@ fn setup(
         Some(owned) if owned != &expected_entry => match legacy_before.clone() {
             Some(bytes) => Some(bytes),
             None => match existing.as_deref() {
-                Some(input) => match lossless::remove_hook(input, owned) {
+                Some(input) => match lossless::remove_hook(input, *target, owned) {
                     Ok(lossless::RemoveResult::Removed(bytes)) => Some(bytes),
                     Ok(lossless::RemoveResult::Missing | lossless::RemoveResult::Duplicate)
                     | Err(()) => {
@@ -219,7 +272,7 @@ fn setup(
             },
         },
         Some(owned) => {
-            if !matches!(hook_exists(&root, owned), Ok(true)) {
+            if !matches!(hook_exists(&root, *target, owned), Ok(true)) {
                 stderr.write_all(b"tapas-owned hook entry was modified or removed; configuration left untouched\n")?;
                 return Ok(1);
             }
@@ -227,17 +280,18 @@ fn setup(
         }
         None => existing.clone(),
     };
-    let (rendered, already_installed) = match lossless::add_hook(base.as_deref(), &expected_entry) {
-        Ok(result) => result,
-        Err(()) => {
-            writeln!(
-                stderr,
-                "{}: invalid or ambiguous JSON hook configuration",
-                target.config_name()
-            )?;
-            return Ok(1);
-        }
-    };
+    let (rendered, already_installed) =
+        match lossless::add_hook(base.as_deref(), *target, &expected_entry) {
+            Ok(result) => result,
+            Err(()) => {
+                writeln!(
+                    stderr,
+                    "{}: invalid or ambiguous JSON hook configuration",
+                    target.config_name()
+                )?;
+                return Ok(1);
+            }
+        };
     let changed = existing.as_deref() != Some(rendered.as_slice());
     let replacing = owned_entry
         .as_ref()
@@ -357,7 +411,7 @@ fn relocate_hook_setup(
             (Vec::new(), true)
         }
     } else {
-        match lossless::remove_hook(&old_before, &owned.entry) {
+        match lossless::remove_hook(&old_before, location.target, &owned.entry) {
             Ok(lossless::RemoveResult::Removed(bytes)) => (bytes, false),
             Ok(lossless::RemoveResult::Missing | lossless::RemoveResult::Duplicate) | Err(()) => {
                 stderr.write_all(b"the recorded Tapas hook was modified or duplicated; relocation was not attempted\n")?;
@@ -365,15 +419,16 @@ fn relocate_hook_setup(
             }
         }
     };
-    let (destination_after, _) = match lossless::add_hook(destination_before, expected_entry) {
-        Ok(result) => result,
-        Err(()) => {
-            stderr.write_all(
-                b"the relocation destination has an invalid or ambiguous hook configuration\n",
-            )?;
-            return Ok(1);
-        }
-    };
+    let (destination_after, _) =
+        match lossless::add_hook(destination_before, location.target, expected_entry) {
+            Ok(result) => result,
+            Err(()) => {
+                stderr.write_all(
+                    b"the relocation destination has an invalid or ambiguous hook configuration\n",
+                )?;
+                return Ok(1);
+            }
+        };
     if dry_run {
         writeln!(
             stdout,
@@ -554,7 +609,7 @@ fn unsetup_with_remove(
                 (Vec::new(), true)
             }
         } else {
-            match lossless::remove_hook(&existing, &owned_entry) {
+            match lossless::remove_hook(&existing, *target, &owned_entry) {
                 Ok(lossless::RemoveResult::Removed(bytes)) => (bytes, false),
                 Ok(lossless::RemoveResult::Missing | lossless::RemoveResult::Duplicate)
                 | Err(()) => {
@@ -564,7 +619,7 @@ fn unsetup_with_remove(
             }
         }
     } else {
-        match lossless::remove_hook(&existing, &owned_entry) {
+        match lossless::remove_hook(&existing, *target, &owned_entry) {
             Ok(lossless::RemoveResult::Removed(bytes)) => (bytes, false),
             Ok(lossless::RemoveResult::Missing | lossless::RemoveResult::Duplicate) | Err(()) => {
                 stderr.write_all(b"tapas-owned hook entry was modified or removed; configuration left untouched; restore the exact owned entry or remove the modified hook and ownership record manually\n")?;
@@ -625,8 +680,8 @@ mod tests {
 
     #[test]
     fn codex_setup_warns_when_replacing_an_owned_hook() {
-        let old = hook_entry(b"/old/tapas --hook-eval codex");
-        let expected = hook_entry(b"/new/tapas --hook-eval codex");
+        let old = hook_entry(Target::Codex, b"/old/tapas --hook-eval codex");
+        let expected = hook_entry(Target::Codex, b"/new/tapas --hook-eval codex");
         let mut stderr = Vec::new();
         warn_on_replacement(
             Target::Codex,
@@ -662,7 +717,7 @@ mod tests {
         .as_bytes();
         fs::write(&config_path, original).unwrap();
         fs::set_permissions(&config_path, Permissions::from_mode(0o640)).unwrap();
-        write_ownership(&ownership_path, &hook_entry(b"tapas-hook")).unwrap();
+        write_ownership(&ownership_path, &hook_entry(Target::Codex, b"tapas-hook")).unwrap();
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
 

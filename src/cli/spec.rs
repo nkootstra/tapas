@@ -141,6 +141,7 @@ pub const COMMANDS: &[Command] = &[
         usage: &[
             "tapas --hook-eval claude",
             "tapas --hook-eval codex",
+            "tapas --hook-eval gemini",
             "tapas --hook-eval opencode",
         ],
         description: "Evaluate an agent hook",
@@ -161,6 +162,7 @@ pub const COMMANDS: &[Command] = &[
         usage: &[
             "tapas --setup claude [--dry-run]",
             "tapas --setup codex [--dry-run]",
+            "tapas --setup gemini [--dry-run]",
             "tapas --setup opencode [--dry-run] [--force]",
         ],
         description: "Install an agent integration",
@@ -175,6 +177,7 @@ pub const COMMANDS: &[Command] = &[
         usage: &[
             "tapas --unsetup claude [--dry-run]",
             "tapas --unsetup codex [--dry-run]",
+            "tapas --unsetup gemini [--dry-run]",
             "tapas --unsetup opencode [--dry-run]",
         ],
         description: "Remove an agent integration",

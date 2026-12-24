@@ -61,7 +61,12 @@ fn tapas_in(home: &Path, current_dir: &Path, path: &Path, args: &[&str]) -> Outp
 
 fn hook_in(home: &Path, current_dir: &Path, target: &str, input: &[u8]) -> Output {
     let _guard = TAPAS_PROCESS.lock().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_tapas"))
+    let mut hook = Command::new(env!("CARGO_BIN_EXE_tapas"));
+    if target == "gemini" {
+        // Setup installs this hook under a name that only reads local files.
+        std::os::unix::process::CommandExt::arg0(&mut hook, "tapas-read");
+    }
+    let mut child = hook
         .args(["--hook-eval", target])
         .env("HOME", home)
         .current_dir(current_dir)
@@ -685,7 +690,7 @@ fn resolve_reports_unapproved_invalid_and_ambiguous_project_configuration() {
 }
 
 #[test]
-fn agent_hooks_wrap_only_authorized_dynamic_routes_and_codex_stays_static() {
+fn agent_hooks_wrap_only_authorized_dynamic_routes_and_codex_and_gemini_stay_static() {
     let directory = temp_dir();
     let home = directory.join("home");
     let project = directory.join("project");
@@ -761,11 +766,13 @@ fn agent_hooks_wrap_only_authorized_dynamic_routes_and_codex_stays_static() {
             .is_empty()
         );
     }
-    assert!(
-        hook_in(&home, &project, "codex", event.as_bytes())
-            .stdout
-            .is_empty()
-    );
+    for target in ["codex", "gemini"] {
+        assert!(
+            hook_in(&home, &project, target, event.as_bytes())
+                .stdout
+                .is_empty()
+        );
+    }
 
     assert!(
         tapas(

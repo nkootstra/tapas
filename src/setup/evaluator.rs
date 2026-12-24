@@ -4,12 +4,16 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use super::Target;
 use super::command_list;
 use super::hooks::{
-    claude_auto_read_only, codex_command, codex_read_only, eligible, event_command, shell_escape,
-    shell_words,
+    claude_auto_read_only, codex_command, codex_read_only, eligible, event_command,
+    reads_local_files, shell_escape, shell_words,
 };
 use super::json::{self, Value};
 
 const MAX_HOOK_INPUT: u64 = 64 * 1024;
+
+/// The link to Tapas that setup creates for agents whose permission rules see
+/// the rewritten command. See [`read_launcher_permits`].
+pub(super) const READ_LAUNCHER: &str = "tapas-read";
 
 pub fn hook_eval(
     stdin: &mut dyn Read,
@@ -56,11 +60,11 @@ pub fn hook_eval_for_target(
                 return Ok(0);
             };
             let mut updated = command.environment.to_vec();
-            updated.extend_from_slice(&launcher()?);
+            updated.extend_from_slice(&launcher(target)?);
             updated.extend_from_slice(&command.command);
             updated
         }
-        Target::Claude | Target::OpenCode => {
+        Target::Claude | Target::Gemini | Target::OpenCode => {
             let Some(updated) = wrap_commands(target, command, &value)? else {
                 return Ok(0);
             };
@@ -84,7 +88,7 @@ pub fn hook_eval_for_target(
     let mut hook_output = Vec::with_capacity(2 + usize::from(target.grants_rewrite_permission()));
     hook_output.push((
         b"hookEventName".to_vec(),
-        Value::String(b"PreToolUse".to_vec()),
+        Value::String(target.hook_event().to_vec()),
     ));
     if target.grants_rewrite_permission() {
         hook_output.push((
@@ -92,7 +96,12 @@ pub fn hook_eval_for_target(
             Value::String(b"allow".to_vec()),
         ));
     }
-    hook_output.push((b"updatedInput".to_vec(), updated_input));
+    let input_key = if target == Target::Gemini {
+        &b"tool_input"[..]
+    } else {
+        b"updatedInput"
+    };
+    hook_output.push((input_key.to_vec(), updated_input));
     let output = Value::Object(vec![(
         b"hookSpecificOutput".to_vec(),
         Value::Object(hook_output),
@@ -102,10 +111,43 @@ pub fn hook_eval_for_target(
     Ok(0)
 }
 
-fn launcher() -> io::Result<Vec<u8>> {
-    let mut launcher = shell_escape(std::env::current_exe()?.as_os_str());
+fn launcher(target: Target) -> io::Result<Vec<u8>> {
+    let mut launcher = match read_launcher() {
+        Some(path) if target.rewrites_local_reads_only() => {
+            // Agents save an approval under the name as written and compare it
+            // with the next command, so quote it only when the shell needs it.
+            let plain = |byte: &u8| byte.is_ascii_alphanumeric() || b"/._-".contains(byte);
+            if path.as_encoded_bytes().iter().all(plain) {
+                path.into_encoded_bytes()
+            } else {
+                shell_escape(&path)
+            }
+        }
+        _ => shell_escape(std::env::current_exe()?.as_os_str()),
+    };
     launcher.push(b' ');
     Ok(launcher)
+}
+
+/// The name this process was started with, when that is `tapas-read`.
+pub(crate) fn read_launcher() -> Option<std::ffi::OsString> {
+    std::env::args_os()
+        .next()
+        .filter(|name| std::path::Path::new(name).file_name() == Some(READ_LAUNCHER.as_ref()))
+}
+
+/// Whether `tapas-read` may run with these arguments: as a hook, as the stage
+/// the hook adds after `head`, or for a command that reads local files.
+pub(crate) fn read_launcher_permits(args: &[std::ffi::OsString]) -> bool {
+    args.first()
+        .is_some_and(|first| first == "--hook-eval" || first == "--group-hits")
+        || !args.is_empty()
+            && reads_local_files(
+                &args
+                    .iter()
+                    .map(|arg| arg.as_bytes().to_vec())
+                    .collect::<Vec<_>>(),
+            )
 }
 
 // Puts the launcher in front of each supported command in a shell list and
@@ -114,6 +156,9 @@ fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Optio
     let Some(commands) = command_list::split(call) else {
         return Ok(None);
     };
+    if target.rewrites_local_reads_only() && read_launcher().is_none() {
+        return Ok(None);
+    }
     // The classifier reviews the whole call, so one command it would refuse
     // behind a launcher keeps the others unwrapped too.
     if target == Target::Claude
@@ -128,7 +173,7 @@ fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Optio
     {
         return Ok(None);
     }
-    let launcher = launcher()?;
+    let launcher = launcher(target)?;
     let mut updated = Vec::with_capacity(call.len() + launcher.len());
     let mut copied = 0;
     for span in commands {
@@ -143,7 +188,8 @@ fn wrap_commands(target: Target, call: &[u8], event: &Value) -> io::Result<Optio
             continue;
         }
         if target == Target::Claude && runs_git_in_claude_worktree(command, event)
-            || !accepts_command(target, command) && !plugin_accepts(command, event)
+            || !accepts_command(target, command)
+                && (target.rewrites_local_reads_only() || !plugin_accepts(command, event))
         {
             continue;
         }
@@ -243,7 +289,11 @@ fn plugin_accepts(command: &[u8], event: &Value) -> bool {
 }
 
 fn accepts_command(target: Target, command: &[u8]) -> bool {
-    eligible(command) && (target != Target::Codex || codex_read_only(command))
+    eligible(command)
+        && (target != Target::Codex || codex_read_only(command))
+        && (!target.rewrites_local_reads_only()
+            || claude_auto_read_only(command)
+                && shell_words(command).is_some_and(|words| reads_local_files(&words)))
 }
 
 // Claude Code refuses git behind any launcher in a worktree-isolated session,
@@ -278,12 +328,11 @@ fn in_auto_mode(value: &Value) -> bool {
 // A background call is a server or long job whose output the agent polls
 // while it runs. Tapas would hold that output until exit, so leave it alone.
 fn runs_in_background(value: &Value) -> bool {
-    matches!(
-        value
-            .get(b"tool_input")
-            .and_then(|input| input.get(b"run_in_background")),
-        Some(Value::Bool(true))
-    )
+    value.get(b"tool_input").is_some_and(|input| {
+        [&b"run_in_background"[..], b"is_background"]
+            .iter()
+            .any(|key| input.get(key) == Some(&Value::Bool(true)))
+    })
 }
 
 fn accepts_hook_event(target: Target, value: &Value) -> bool {
