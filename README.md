@@ -196,6 +196,74 @@ tapas my-tool test
 
 See [`examples/plugins/README.md`](examples/plugins/README.md) for the v1 JSON-lines/base64 author protocol, Node and Python examples, multiple bindings, project approval, pinning, updating, and removal. Plugins reduce decoded bytes sent to agents; exact tokenizer reductions are model-dependent.
 
+## Filter rule files
+
+For routine line filtering you do not need a program. A file whose name ends in
+`.rules` describes the filter, with tests:
+
+```text
+version 1
+command acme build
+drop COMPILE *
+collapse
+empty acme build: no diagnostics
+
+test
+< COMPILE core
+< WARN deprecated flag
+< WARN deprecated flag
+> WARN deprecated flag
+> (tapas: omitted lines: 2)
+```
+
+```sh
+tapas --plugin check -- /absolute/path/to/acme.rules    # run the inline tests
+tapas --plugin trust acme -- /absolute/path/to/acme.rules
+tapas --plugin bind --user acme -- acme build
+tapas acme build
+tapas --plugin test acme                                 # run the tests of the trusted file
+tapas --plugin trust acme --replace -- /absolute/path/to/acme.rules   # after an edit
+```
+
+The first line must be `version 1`. Blank lines and lines starting with `#` are
+ignored. Any other line that is not listed here is rejected with its line number.
+
+| Line | Meaning |
+| --- | --- |
+| `command <words>` | Required, once. The rule applies only to commands that start with these words, whatever prefix it is bound to. Words are split on spaces without quoting, and the first one must be the program's file name without a directory. |
+| `keep <pattern>` | Keep only lines that match one of the `keep` patterns. Repeatable. |
+| `drop <pattern>` | Remove matching lines, after `keep`. Repeatable. |
+| `collapse` | Show a run of identical lines once, after `keep` and `drop`. |
+| `head <n>`, `tail <n>` | Then keep the first and last `n` lines. |
+| `empty <text>` | Print this when a successful command has no text left. |
+| `filter-failures` | Also filter the output of a failed command. |
+| `test` | Start a test. `< ` lines are its input and `> ` lines the expected output. |
+
+A pattern matches the whole line, ignoring trailing whitespace. `*` stands for
+any run of characters and there is no escape, so `error*` is a prefix,
+`*failed` a suffix and `*warning*` a substring. When a program redraws a line with
+carriage returns, `keep` needs one version of it to match and `drop` needs all of
+them, so progress can go without taking an error along.
+
+- Stdout and stderr are filtered separately, each with its own limits and its
+  own `(tapas: omitted lines: N)` count. The count sits where `head` and `tail`
+  cut, and otherwise at the end.
+- A failed command's output passes through unchanged. With `filter-failures` it
+  is filtered, but it still passes through unchanged if no text would remain.
+- Output that is not UTF-8, or larger than 16 MiB, passes through unchanged.
+- A rule file is always pinned. After any edit the original output is shown
+  until you trust the file again. A file over 1 MiB is rejected.
+- Rules follow plugin precedence: built-in filters come first, then approved
+  project bindings, then user bindings, longest prefix first. `tapas --plugin
+  resolve -- <cmd...>` shows the outcome.
+
+For a rule file in a repository, each user trusts the file, then `tapas --plugin
+bind --project <id> -- <prefix...>` and `tapas --plugin approve-project`
+activate it there.
+Use an executable plugin when lines must be rewritten, counted or read in
+context. A rule can only remove whole lines. [`acme-build.rules`](examples/plugins/acme-build.rules)
+is the rule form of one reducer in the Node example.
+
 Invalid Tapas options print an explanation followed by the complete help text. Options that appear after a wrapped command belong to that command and pass through unchanged.
 
 ## Shell completions

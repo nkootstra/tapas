@@ -1,0 +1,21 @@
+version 1
+# The `acme build` reducer of the Node example, written as a rule file.
+command acme build
+drop COMPILE *
+collapse
+empty acme build: no diagnostics
+
+test
+< COMPILE core
+< COMPILE cli
+< WARN deprecated flag
+< WARN deprecated flag
+< ERROR widget: missing owner
+> WARN deprecated flag
+> ERROR widget: missing owner
+> (tapas: omitted lines: 3)
+
+test
+< COMPILE core
+> acme build: no diagnostics
+> (tapas: omitted lines: 1)

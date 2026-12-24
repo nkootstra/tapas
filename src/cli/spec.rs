@@ -95,7 +95,7 @@ pub const COMMANDS: &[Command] = &[
             "tapas --plugin revoke-project",
             "tapas --plugin list [--json]",
         ],
-        description: "Manage and inspect process-filter plugins",
+        description: "Manage plugins and filter rule files",
         show_in_options: true,
         completion: Completion::Values(ValueSet::PluginActions),
     },
