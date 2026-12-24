@@ -104,9 +104,15 @@ pub(crate) fn dispatch_streams_decision(
     }
     if matches!(command, b"docker" | b"docker-compose")
         && exit_code == 0
-        && docker::route(command, argv)
         && (stdout.is_empty() != stderr.is_empty())
-        && let Some(compact) = docker::compact(if stdout.is_empty() { stderr } else { stdout })
+        && let output = if stdout.is_empty() { stderr } else { stdout }
+        && let Some(compact) = if docker::route(command, argv) {
+            docker::compact(output)
+        } else if docker::pull_route(command, argv) {
+            docker::compact_pull(output)
+        } else {
+            None
+        }
     {
         let (stdout, stderr) = if stdout.is_empty() {
             (Vec::new(), compact)
