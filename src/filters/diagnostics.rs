@@ -4,6 +4,7 @@ use super::{
 };
 
 mod biome;
+mod concise;
 mod findings;
 mod golangci_lint;
 mod lint;
@@ -16,6 +17,7 @@ mod ruff;
 
 use biome::classify_biome;
 pub(in crate::filters) use biome::{compact_biome_diagnostics, has_biome_report};
+use concise::{classify_concise, classify_pyright, classify_shellcheck};
 use findings::Findings;
 use golangci_lint::classify_golangci_lint;
 use lint::{compact_lint, lint_reports_findings, matches_lint};
@@ -120,6 +122,16 @@ pub(crate) fn dispatch_streams_decision(
         // Biome never prints eslint's stylish format; other reporters stay exact.
         b"biome" => return Ok(StreamFilterDecision::Passthrough),
         b"rubocop" => Some((false, classify_rubocop)),
+        b"flake8" | b"pylint" | b"oxlint" => Some((false, classify_concise)),
+        b"pyright" | b"basedpyright" => Some((false, classify_pyright)),
+        b"shellcheck" => Some((
+            false,
+            if stdout.starts_with(b"\nIn ") || stdout.starts_with(b"\x1b") {
+                classify_shellcheck
+            } else {
+                classify_concise
+            },
+        )),
         _ => None,
     };
     if let Some((empty_success_is_clean, classify)) = strict {
@@ -136,7 +148,7 @@ pub(crate) fn dispatch_streams_decision(
     let output: Option<(Compact, EvidenceClass)> = match command {
         // A failing run with no recognizable findings (a crash or config
         // error) stays as-is rather than collapsing to "lint ok".
-        b"eslint"
+        b"eslint" | b"stylelint"
             if (matches_lint(stdout) || matches_lint(stderr))
                 && (exit_code == 0 || lint_reports_findings(stdout, stderr)) =>
         {

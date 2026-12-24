@@ -51,7 +51,7 @@ pub(in crate::filters) fn compact_lint_rows(input: &[u8]) -> Vec<u8> {
     output
 }
 
-/// `3:14  error  message  rule`
+/// `3:14  error  message  rule`, or stylelint's `3:14  ✖  message  rule`
 fn is_lint_row(line: &[u8]) -> bool {
     let digits = |text: &[u8]| text.iter().take_while(|b| b.is_ascii_digit()).count();
     let row = digits(line);
@@ -63,9 +63,14 @@ fn is_lint_row(line: &[u8]) -> bool {
     row > 0
         && column > 0
         && severity.len() < rest.len() - column
-        && [b"error ".as_slice(), b"warning "]
-            .iter()
-            .any(|name| severity.starts_with(name))
+        && [
+            b"error ".as_slice(),
+            b"warning ",
+            "✖ ".as_bytes(),
+            "⚠ ".as_bytes(),
+        ]
+        .iter()
+        .any(|name| severity.starts_with(name))
 }
 
 fn append_collapsed(output: &mut Vec<u8>, line: &[u8]) {

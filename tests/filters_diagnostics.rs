@@ -702,6 +702,110 @@ fn golangci_lint_keeps_warnings_and_linter_counts() {
     );
 }
 
+#[test]
+fn concise_linter_reports_name_each_file_once() {
+    let (stdout, evidence) = lint_stdout(
+        &[b"pylint", b"app"],
+        concat!(
+            "************* Module app.a\n",
+            "app/a.py:1:0: C0114: Missing module docstring (missing-module-docstring)\n",
+            "app/a.py:6:0: C0116: Missing function docstring (missing-function-docstring)\n",
+            "app/a.py:9:0: C0116: Missing function docstring (missing-function-docstring)\n",
+            "def run():\n",
+            "^\n",
+            "app/a.py:1:0: R0801: Similar lines in 2 files\n",
+            "==app.a:[1:5]\n",
+            "==app.b:[1:5]\n",
+            "import os (duplicate-code)\n",
+            "\n",
+            "------------------------------------------------------------------\n",
+            "Your code has been rated at 0.00/10\n",
+        ),
+    );
+    assert_eq!(evidence, EvidenceClass::FactComplete);
+    assert_eq!(
+        stdout,
+        concat!(
+            "app/a.py\n",
+            "  1:0 C0114: Missing module docstring (missing-module-docstring)\n",
+            "  6:0, 9:0 C0116: Missing function docstring (missing-function-docstring)\n",
+            "  1:0 R0801: Similar lines in 2 files\n",
+            "==app.a:[1:5]\n",
+            "==app.b:[1:5]\n",
+            "import os (duplicate-code)\n",
+            "Your code has been rated at 0.00/10\n",
+        )
+    );
+}
+
+#[test]
+fn pyright_reports_do_not_repeat_the_path() {
+    // Pyright indents explanations with non-breaking spaces.
+    let (stdout, _) = lint_stdout(
+        &[b"pyright"],
+        concat!(
+            "/repo/a.py\n",
+            "  /repo/a.py:7:12 - error: Type \"A\" is not assignable to return type \"B\"\n",
+            "  \u{a0}\u{a0}\"A\" is not assignable to \"B\" (reportReturnType)\n",
+            "  /repo/a.py:9:1 - warning: Expression value is unused (reportUnusedExpression)\n",
+            "/repo/b.py\n",
+            "  /repo/b.py:2:8 - error: Import \"x\" could not be resolved (reportMissingImports)\n",
+            "2 errors, 1 warning, 0 informations\n",
+        ),
+    );
+    assert_eq!(
+        stdout,
+        concat!(
+            "/repo/a.py\n",
+            "  7:12 error: Type \"A\" is not assignable to return type \"B\"\n",
+            "  \u{a0}\u{a0}\"A\" is not assignable to \"B\" (reportReturnType)\n",
+            "  9:1 warning: Expression value is unused (reportUnusedExpression)\n",
+            "/repo/b.py:2:8: error: Import \"x\" could not be resolved (reportMissingImports)\n",
+            "2 errors, 1 warning, 0 informations\n",
+        )
+    );
+}
+
+#[test]
+fn shellcheck_reports_show_columns_instead_of_source() {
+    let (stdout, _) = lint_stdout(
+        &[b"shellcheck", b"run.sh"],
+        concat!(
+            "\nIn run.sh line 3:\n",
+            "\techo $1 $2\n",
+            "             ^-- SC2086 (info): Double quote to prevent globbing and word splitting.\n",
+            "                ^-- SC2086 (info): Double quote to prevent globbing and word splitting.\n",
+            "\nDid you mean:\n",
+            "\techo \"$1\" \"$2\"\n",
+            "\n\nIn run.sh line 6:\n",
+            "cd foo\n",
+            "^----^ SC2164 (warning): Use 'cd ... || exit' in case cd fails.\n",
+            "\nFor more information:\n",
+            "  https://www.shellcheck.net/wiki/SC2086 -- Double quote to prevent globbing ...\n",
+        ),
+    );
+    assert_eq!(
+        stdout,
+        concat!(
+            "run.sh\n",
+            "  3:7, 3:10 SC2086 (info): Double quote to prevent globbing and word splitting.\n",
+            "  6:1 SC2164 (warning): Use 'cd ... || exit' in case cd fails.\n",
+        )
+    );
+}
+
+#[test]
+fn stylelint_rows_lose_only_their_padding() {
+    let report = "\nsrc/a.css\n  1:3   ✖  Too many declarations  declaration-block-max\n  1:12  ✖  Unknown property       property-no-unknown\n\n✖ 2 problems (2 errors, 0 warnings)\n";
+    let argv = [&b"stylelint"[..], b"src/*.css"];
+    let output =
+        diagnostics::dispatch_streams_argv(&argv, b"", report.as_bytes(), 2, false).unwrap();
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "src/a.css\n1:3 ✖ Too many declarations declaration-block-max\n1:12 ✖ Unknown property property-no-unknown\n✖ 2 problems (2 errors, 0 warnings)\n"
+    );
+}
+
 const BIOME_CHECK: &str = "src/blocks/index.ts:28:1 suppressions/unused ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
   ! Suppression comment has no effect. Remove the suppression or make sure you are suppressing the correct rule.
