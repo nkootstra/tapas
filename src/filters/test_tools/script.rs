@@ -1,5 +1,7 @@
 use super::{append_line, compact_js_test, find_subslice, jest, matches_js_test, strip_ansi, tsc};
-use crate::filters::diagnostics::{compact_biome_diagnostics, has_biome_report};
+use crate::filters::diagnostics::{
+    compact_biome_diagnostics, compact_lint_rows, has_biome_report, has_lint_totals,
+};
 use crate::filters::{is_newline, starts_with_any};
 
 /// The tools whose output a package script printed. The script may do more, so
@@ -11,6 +13,7 @@ pub(super) struct Script {
     js_test: bool,
     npm_error: bool,
     biome: bool,
+    eslint: bool,
 }
 
 impl Script {
@@ -25,6 +28,7 @@ impl Script {
             js_test: !jest && any(&matches_js_test),
             npm_error: any(&|stream| find_subslice(stream, NPM_FAILURE).is_some()),
             biome: any(&has_biome_report),
+            eslint: any(&has_lint_totals),
         }
     }
 
@@ -37,6 +41,9 @@ impl Script {
             && let Some(compacted) = compact_biome_diagnostics(&output)
         {
             output = compacted;
+        }
+        if self.eslint {
+            output = compact_lint_rows(&output);
         }
         if self.tsc {
             output = tsc::compact(&output);

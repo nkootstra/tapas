@@ -17,6 +17,7 @@ use biome::classify_biome;
 pub(in crate::filters) use biome::{compact_biome_diagnostics, has_biome_report};
 use golangci_lint::classify_golangci_lint;
 use lint::{compact_lint, lint_reports_findings, matches_lint};
+pub(in crate::filters) use lint::{compact_lint_rows, has_lint_totals};
 use mypy::classify_mypy;
 use plan::{compact_plan, matches_plan};
 use precommit::{compact_precommit, matches_precommit};

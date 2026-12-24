@@ -256,28 +256,41 @@ fn ruff_groups_diagnostics_by_path_without_losing_locations() {
 }
 
 #[test]
-fn eslint_stylish_keeps_file_diagnostics_and_summary() {
-    let input = concat!(
-        "ESLint is running\n\n",
-        "/repo/src/app.ts\n",
+fn eslint_keeps_whole_messages_and_the_fix_hint_directly_and_in_scripts() {
+    let report = concat!(
+        "\n/repo/src/app.ts\n",
         "  1:7   error    'unused' is assigned a value but never used  no-unused-vars\n",
-        "  2:10  warning  Unexpected console statement                no-console\n",
+        "  2:10  \x1b[33mwarning\x1b[39m  Cannot access refs during render\n",
+        "\n",
+        "  > 2 |   ref.current\n",
+        "Pass the value instead  react-hooks/refs\n",
         "\n✖ 2 problems (1 error, 1 warning)\n",
+        "  1 error and 0 warnings potentially fixable with the `--fix` option.\n\n",
+    );
+    let shown = concat!(
+        "/repo/src/app.ts\n",
+        "1:7 error 'unused' is assigned a value but never used no-unused-vars\n",
+        "2:10 warning Cannot access refs during render\n",
+        "  > 2 |   ref.current\n",
+        "Pass the value instead  react-hooks/refs\n",
+        "✖ 2 problems (1 error, 1 warning)\n",
+        "  1 error and 0 warnings potentially fixable with the `--fix` option.\n",
     );
     let output =
-        diagnostics::dispatch_streams_argv(&[b"eslint", b"."], input.as_bytes(), b"", 1, false)
+        diagnostics::dispatch_streams_argv(&[b"eslint", b"."], report.as_bytes(), b"", 1, false)
             .unwrap();
     assert_eq!(output.evidence, EvidenceClass::FactComplete);
-    assert_eq!(
-        output.stdout,
-        concat!(
-            "/repo/src/app.ts\n",
-            "1:7 error 'unused' is assigned a value but never used no-unused-vars\n",
-            "2:10 warning Unexpected console statement no-console\n",
-            "✖ 2 problems (1 error, 1 warning)\n",
-        )
-        .as_bytes(),
-    );
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), shown);
+
+    let script = tapas::filters::test_tools::dispatch_streams_argv(
+        &[b"npm", b"run", b"lint"],
+        report.as_bytes(),
+        b"",
+        1,
+        false,
+    )
+    .unwrap();
+    assert_eq!(String::from_utf8(script.stdout).unwrap(), shown);
 }
 
 #[test]
