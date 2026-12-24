@@ -46,7 +46,11 @@ pub(super) fn compact_list(stdout: &[u8], allow_outdated: bool) -> Option<Vec<u8
         return None;
     }
 
-    let mut output = Vec::new();
+    // Two versions in a row do not tell which one is installed.
+    let mut output = match columns {
+        4 => b"Package Version Latest Type\n".to_vec(),
+        _ => Vec::new(),
+    };
     for line in lines {
         let mut row = fields(line);
         if !row.next()?[0].is_ascii_alphanumeric()

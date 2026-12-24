@@ -367,7 +367,7 @@ fn pip_list_and_outdated_tables_preserve_every_row_fact() {
         )
         .unwrap(),
         StreamFilterOutput::new(
-            b"pip 23.0 24.0 wheel\n".to_vec(),
+            b"Package Version Latest Type\npip 23.0 24.0 wheel\n".to_vec(),
             b"warning from index\n".to_vec(),
             EvidenceClass::FactComplete,
         ),
@@ -385,7 +385,7 @@ fn pip_list_keeps_distributions_named_package() {
         (
             &[b"pip3", b"list", b"--outdated"],
             b"Package Version Latest Type\n------- ------- ------ -----\nPackage 1.0     2.0    wheel\n",
-            b"Package 1.0 2.0 wheel\n",
+            b"Package Version Latest Type\nPackage 1.0 2.0 wheel\n",
         ),
     ] {
         assert_eq!(
