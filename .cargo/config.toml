@@ -4,3 +4,9 @@
 # use a temporary HOME. An explicit TAPAS_COMPACTION_METRICS_PATH still records.
 [env]
 TAPAS_COMPACTION_METRICS = "0"
+
+# At `opt-level = "z"` LLVM moves repeated instructions into tiny shared
+# functions. On Apple Silicon that made filters 20-50% slower on large output,
+# and the compressed binary 2% larger.
+[build]
+rustflags = ["-Cllvm-args=-enable-machine-outliner=never"]
