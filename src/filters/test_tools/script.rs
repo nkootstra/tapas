@@ -1,4 +1,5 @@
 use super::{append_line, compact_js_test, find_subslice, jest, matches_js_test, strip_ansi, tsc};
+use crate::filters::diagnostics::{compact_biome_diagnostics, has_biome_report};
 use crate::filters::{is_newline, starts_with_any};
 
 /// The tools whose output a package script printed. The script may do more, so
@@ -9,6 +10,7 @@ pub(super) struct Script {
     jest: bool,
     js_test: bool,
     npm_error: bool,
+    biome: bool,
 }
 
 impl Script {
@@ -22,6 +24,7 @@ impl Script {
             jest,
             js_test: !jest && any(&matches_js_test),
             npm_error: any(&|stream| find_subslice(stream, NPM_FAILURE).is_some()),
+            biome: any(&has_biome_report),
         }
     }
 
@@ -29,6 +32,11 @@ impl Script {
         let mut output = input.to_vec();
         if self.npm_error {
             output = without_npm_context(&output);
+        }
+        if self.biome
+            && let Some(compacted) = compact_biome_diagnostics(&output)
+        {
+            output = compacted;
         }
         if self.tsc {
             output = tsc::compact(&output);
@@ -76,14 +84,15 @@ pub(super) fn compact_turbo(input: &[u8]) -> Option<Vec<u8>> {
     let mut tasks: Vec<(&[u8], Vec<u8>)> = Vec::new();
     let mut output = Vec::with_capacity(input.len() / 2);
     let mut totals = Vec::new();
-    for line in &lines {
-        let line = line.trim_ascii_end();
+    for raw in &lines {
+        let line = raw.trim_ascii_end();
         if let Some(name) = started_task(line) {
             if !tasks.iter().any(|(task, _)| *task == name) {
                 tasks.push((name, Vec::new()));
             }
         } else if let Some((text, body)) = tasks.iter_mut().find_map(|(name, body)| {
-            let text = line.strip_prefix(*name)?.strip_prefix(b":")?;
+            // Trailing spaces tell a tool's own blank lines from the end of its report.
+            let text = raw.strip_prefix(*name)?.strip_prefix(b":")?;
             Some((text.strip_prefix(b" ").unwrap_or(text), body))
         }) {
             append_line(body, text);

@@ -14,6 +14,7 @@ mod rubocop;
 mod ruff;
 
 use biome::classify_biome;
+pub(in crate::filters) use biome::{compact_biome_diagnostics, has_biome_report};
 use golangci_lint::classify_golangci_lint;
 use lint::{compact_lint, lint_reports_findings, matches_lint};
 use mypy::classify_mypy;
