@@ -130,6 +130,7 @@ fn unsafe_storage_never_changes_child_status_or_writes_through_links() {
 #[test]
 fn skip_unchanged_output_in_changed_mode_and_oversized_failures() {
     let home = Home::new();
+    fs::write(home.0.join("out"), b"unknown\n").unwrap();
     for (mode, data) in [
         ("changed", b"unknown\0".to_vec()),
         ("failures", vec![b'x'; 1024 * 1024 + 1]),

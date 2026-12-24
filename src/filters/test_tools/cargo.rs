@@ -148,25 +148,4 @@ fn first_token(input: &[u8]) -> &[u8] {
     &input[..end]
 }
 
-pub(super) fn head_tail(input: Vec<u8>, head: usize, tail: usize) -> Vec<u8> {
-    let lines: Vec<&[u8]> = input
-        .split(is_newline)
-        .filter(|line| !line.is_empty())
-        .collect();
-    if lines.len() <= head + tail {
-        return input;
-    }
-    let omitted = lines.len() - head - tail;
-    let mut output = Vec::with_capacity(input.len());
-    for line in &lines[..head] {
-        append_line(&mut output, line);
-    }
-    output.extend_from_slice(b"(tapas: omitted ");
-    output.extend_from_slice(omitted.to_string().as_bytes());
-    output.extend_from_slice(b" relevant lines; rerun with tapas --raw)\n");
-    for line in &lines[lines.len() - tail..] {
-        append_line(&mut output, line);
-    }
-    output
-}
 use super::{append_line, find_subslice, strip_ansi};
