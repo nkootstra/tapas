@@ -1005,6 +1005,10 @@ fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
             "cd web 2>/dev/null && @ls -la 2> /dev/null; @git log 2>/dev/null 2>&1\n",
             "git log 2>&1 | head; ls >out 2>&1; ls 2>err; ls 2>&1 >out; @git status",
             "ls a\\ 2>&1; ls a2>&1; @git status",
+            "cat > a <<'EOF'\nit's; git diff\n EOF\nEOF\n@git status",
+            "cat <<\"END\" > a && @git diff\n$(git log\nEND\n\n@git status",
+            "python3 - <<'EOF' &&\ngit diff\nEOF\n@git status",
+            "@git status; cat <<'EOF'\ngit diff\nEOF",
         ] {
             let stdout = hook(&marked.replace('@', ""));
             let expected = marked.replace('@', &format!("'{executable}' "));
@@ -1029,6 +1033,13 @@ fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
             "(cd web; git status; ls) > out",
             "git status; { git diff; } > out",
             "git status; cat <<EOF\ngit diff\nEOF",
+            "git status; cat <<-'EOF'\ngit diff\n\tEOF\ngit log",
+            "git status; cat <<'EOF'x\ngit diff\nEOF\ngit log\nEOFx",
+            "git status; cat <<'A' <<'B'\nA\ngit diff\nB",
+            "git status; cat <<'EOF' |\ngit diff\nEOF\nwc",
+            "git status; cat <<'EOF' 'a\ngit diff\nEOF\nb'",
+            "git status; cat <<'EOF' \\\n> out\ngit diff\nEOF",
+            "git status; cat <<'EOF'\ngit diff",
             "echo x # it's\necho 'a; git diff; b' # it's",
             "eval 'exec > out'; git status",
             "sleep 1 & git status",
