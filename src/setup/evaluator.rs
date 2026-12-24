@@ -195,7 +195,7 @@ fn shortened_result(event: &Value) -> Option<Value> {
     }
     let command = without_stderr_redirects(&call[last.clone()]);
     let input = [output, "\n"].concat().into_bytes();
-    let mut shortened = if numbered_search_into_head(command).is_some() {
+    let mut shortened = if numbered_search_into_head(command) {
         let grouped = crate::filters::listing::group_hits(&input);
         (grouped.len() < input.len()).then_some(grouped)?
     } else {
@@ -354,7 +354,7 @@ fn wrap_commands(
     let mut copied = 0;
     for span in commands {
         let command = without_stderr_redirects(&call[span.clone()]);
-        if numbered_search_into_head(command).is_some() {
+        if numbered_search_into_head(command) {
             let end = span.start + call[span].trim_ascii_end().len();
             updated.extend_from_slice(&call[copied..end]);
             updated.extend_from_slice(b" | ");
@@ -382,34 +382,77 @@ fn wrap_commands(
     Ok(Some(updated))
 }
 
-// Returns the search in `grep … | head`. Shortening paths after `head` keeps
-// the lines it picks and lets the search stop early. Only plain line counts
-// qualify, because those forms of `head` exit 0, as the added stage does.
-fn numbered_search_into_head(command: &[u8]) -> Option<&[u8]> {
-    let pipe = command.iter().rposition(|byte| *byte == b'|')?;
-    let mut head = command[pipe + 1..]
+// Whether this is `grep -n … | head`, also with `tail` or with plain `grep`
+// filters in between. Shortening paths after `head` keeps the lines it picks and
+// lets the search stop early. Only plain line counts qualify, because those
+// forms of `head` and `tail` exit 0, as the added stage does.
+fn numbered_search_into_head(command: &[u8]) -> bool {
+    let Some((mut search, last)) = last_stage(command) else {
+        return false;
+    };
+    let mut head = last
         .split(u8::is_ascii_whitespace)
         .filter(|word| !word.is_empty());
-    if head.next() != Some(b"head") {
-        return None;
+    if !matches!(head.next(), Some(b"head" | b"tail")) {
+        return false;
     }
     let lines = match (head.next(), head.next(), head.next()) {
-        (None, ..) => &b"10"[..],
-        (Some(b"-n"), Some(lines), None) => lines,
+        (None, ..) => Some(&b"10"[..]),
+        (Some(b"-n"), Some(lines), None) => Some(lines),
         (Some(option), None, _) => option
             .strip_prefix(b"-n")
-            .or_else(|| option.strip_prefix(b"-"))?,
-        _ => return None,
+            .or_else(|| option.strip_prefix(b"-")),
+        _ => None,
     };
     // Some versions of `head` fail on a zero or very large count.
-    if !matches!(lines, [b'1'..=b'9', rest @ ..] if rest.len() < 9 && rest.iter().all(u8::is_ascii_digit))
+    if !matches!(lines, Some([b'1'..=b'9', rest @ ..]) if rest.len() < 9 && rest.iter().all(u8::is_ascii_digit))
     {
-        return None;
+        return false;
     }
-    let search = without_stderr_redirects(&command[..pipe]);
-    let words = shell_words(search)?;
-    let argv: Vec<_> = words.iter().map(Vec::as_slice).collect();
-    crate::filters::listing::has_numbered_hits(&argv).then_some(search)
+    loop {
+        search = without_stderr_redirects(search);
+        if let Some(words) = shell_words(search) {
+            let argv: Vec<_> = words.iter().map(Vec::as_slice).collect();
+            return crate::filters::listing::has_numbered_hits(&argv);
+        }
+        match last_stage(search) {
+            Some((earlier, stage)) if keeps_whole_lines(stage) => search = earlier,
+            _ => return false,
+        }
+    }
+}
+
+/// Cuts a pipeline at its last `|` outside quotes.
+fn last_stage(pipeline: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (mut pipe, mut quote, mut escaped) = (None, None, false);
+    for (index, &byte) in pipeline.iter().enumerate() {
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        match byte {
+            b'\\' if quote != Some(b'\'') => escaped = true,
+            b'\'' | b'"' if quote.is_none() => quote = Some(byte),
+            _ if quote == Some(byte) => quote = None,
+            b'|' if quote.is_none() => pipe = Some(index),
+            _ => {}
+        }
+    }
+    pipe.map(|pipe| (&pipeline[..pipe], &pipeline[pipe + 1..]))
+}
+
+/// Whether a stage is `grep` with one pattern and options that only choose
+/// which lines pass.
+fn keeps_whole_lines(stage: &[u8]) -> bool {
+    let Some(words) = literal_words(without_stderr_redirects(stage)) else {
+        return false;
+    };
+    let mut patterns = words[1..].iter().filter(|word| match word.as_slice() {
+        [b'-', flags @ ..] => !flags.iter().all(|flag| b"EFivwx".contains(flag)),
+        _ => true,
+    });
+    words[0] == b"grep"
+        && patterns.next().is_some_and(|word| !word.starts_with(b"-"))
+        && patterns.next().is_none()
 }
 
 // Drops trailing `2>&1` and `2>/dev/null` before a command is recognized. Both
@@ -429,17 +472,13 @@ fn without_stderr_redirects(mut command: &[u8]) -> &[u8] {
     }
 }
 
-/// Whether every stage of a pipeline only reads. A cut inside quotes leaves an
-/// open quote on the left, which no stage accepts.
+/// Whether every stage of a pipeline only reads.
 fn only_reads(command: &[u8]) -> bool {
     let command = without_stderr_redirects(command);
     if claude_auto_read_only(command) || is_plain_reader(command) {
         return true;
     }
-    command
-        .iter()
-        .rposition(|byte| *byte == b'|')
-        .is_some_and(|pipe| only_reads(&command[pipe + 1..]) && only_reads(&command[..pipe]))
+    last_stage(command).is_some_and(|(earlier, last)| only_reads(last) && only_reads(earlier))
 }
 
 /// Readers that may stand beside a rewritten command in auto mode. They are

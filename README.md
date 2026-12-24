@@ -415,9 +415,10 @@ the operators still decide what runs. A supported command may end in `2>&1` or
 `2>/dev/null`. With `2>&1`, stderr text follows stdout instead of interleaving
 with it. `2>/dev/null` also hides Tapas's own diagnostics. Commands with other
 redirects stay unwrapped, and so do pipelines, with one exception. When `grep -n`
-or `rg -n` feeds `head`, as in `grep -rn foo src | head -50`, Tapas adds
-`| tapas --group-hits` after `head` (`tapas-read` for Cursor, Droid and Gemini CLI). `head` still picks the same lines and the
-search can still stop early; only paths that repeat the previous line's path are
+or `rg -n` feeds `head` or `tail`, as in `grep -rn foo src | head -50`, Tapas adds
+`| tapas --group-hits` at the end (`tapas-read` for Cursor, Droid and Gemini CLI). Plain `grep`
+filters may stand in between, as in `grep -rn foo src | grep -v test | head -50`.
+`head` still picks the same lines and the search can still stop early; only paths that repeat the previous line's path are
 dropped. `--stats` does not count these calls.
 Arguments the shell expands, such as `src/*.rs`, `--include=*.rs`, `~/src` and
 `$DIR/a.rs`, are kept as written and expand as usual. A command is left unwrapped
