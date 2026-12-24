@@ -2,6 +2,27 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.34.0](https://github.com/nkootstra/tapas/compare/v0.33.0...v0.34.0) - 2026-12-24
+
+### Minor changes
+
+- check that agents still run their hook ([#383](https://github.com/nkootstra/tapas/pull/383))
+- show which commands printed the most in agent history ([#382](https://github.com/nkootstra/tapas/pull/382))
+- filter output with a small rule file instead of a plugin program ([#378](https://github.com/nkootstra/tapas/pull/378))
+- add Cursor setup ([#377](https://github.com/nkootstra/tapas/pull/377))
+- add Factory Droid setup ([#376](https://github.com/nkootstra/tapas/pull/376))
+- add Copilot CLI setup ([#375](https://github.com/nkootstra/tapas/pull/375))
+- add Gemini CLI setup ([#371](https://github.com/nkootstra/tapas/pull/371))
+
+### Patch changes
+
+- set up Claude Code in the folder it reads when CLAUDE_CONFIG_DIR is set ([#381](https://github.com/nkootstra/tapas/pull/381))
+- make the binary about a quarter smaller ([#380](https://github.com/nkootstra/tapas/pull/380))
+- keep long cargo test reports whole ([#373](https://github.com/nkootstra/tapas/pull/373))
+- shorten cargo test output when run through tapas ([#372](https://github.com/nkootstra/tapas/pull/372))
+- do not treat git and diff options that run programs as read-only ([#370](https://github.com/nkootstra/tapas/pull/370))
+- do not treat tree options that write files as read-only ([#369](https://github.com/nkootstra/tapas/pull/369))
+
 ## [0.33.0](https://github.com/nkootstra/tapas/compare/v0.32.0...v0.33.0) - 2026-12-24
 
 ### Minor changes
