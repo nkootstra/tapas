@@ -147,15 +147,11 @@ pub(crate) fn dispatch_streams_decision(
         if exit_code != 0 && js_install_route {
             return Ok(StreamFilterDecision::Unchanged);
         }
-        let evidence = if exit_code == 0 {
-            EvidenceClass::PotentiallyLossy
-        } else {
-            EvidenceClass::FactComplete
-        };
-        return Ok(StreamFilterDecision::compact_single_stream(
+        return Ok(StreamFilterDecision::compact_report(
             stdout,
             stderr,
-            evidence,
+            exit_code,
+            &matches_npm_install,
             &compact_npm_install,
         ));
     }
@@ -167,15 +163,11 @@ pub(crate) fn dispatch_streams_decision(
     if pip_install_route
         && (looks_like_pip_install(stdout) || looks_like_pip_install(stderr) || *recognized_error)
     {
-        let evidence = if exit_code == 0 {
-            EvidenceClass::PotentiallyLossy
-        } else {
-            EvidenceClass::FactComplete
-        };
-        return Ok(StreamFilterDecision::compact_single_stream(
+        return Ok(StreamFilterDecision::compact_report(
             stdout,
             stderr,
-            evidence,
+            exit_code,
+            &looks_like_pip_install,
             &compact_pip,
         ));
     }
@@ -184,10 +176,11 @@ pub(crate) fn dispatch_streams_decision(
         && (matches!(arg1, b"sync" | b"add" | b"remove" | b"lock")
             || arg1 == b"pip" && matches!(arg2, b"install" | b"sync" | b"compile"));
     if exit_code == 0 && uv_route && matches_uv_output(stdout, stderr) {
-        return Ok(StreamFilterDecision::compact_single_stream(
+        return Ok(StreamFilterDecision::compact_report(
             stdout,
             stderr,
-            EvidenceClass::PotentiallyLossy,
+            exit_code,
+            &|input| matches_uv_output(input, b""),
             &compact_uv,
         ));
     }

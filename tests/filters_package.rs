@@ -492,6 +492,19 @@ fn pip_install_summarizes_progress_and_keeps_the_result() {
 }
 
 #[test]
+fn install_warnings_on_the_other_stream_stay_exact() {
+    let report = b"\nadded 53 packages, and audited 54 packages in 433ms\n\n3 packages are looking for funding\n  run `npm fund` for details\n\nfound 0 vulnerabilities\n";
+    let warnings = b"npm warn deprecated left-pad@1.3.0:  use String.prototype.padStart()\n";
+    let output =
+        package::dispatch_streams_argv(&[b"npm", b"ci"], report, warnings, 0, false).unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "added 53 packages, and audited 54 packages in 433ms\nfound 0 vulnerabilities\n"
+    );
+    assert_eq!(output.stderr, warnings);
+}
+
+#[test]
 fn failed_pip_routes_preserve_both_streams_byte_for_byte() {
     let install_stdout = b"Collecting missing-package==1.0\n";
     let install_stderr =

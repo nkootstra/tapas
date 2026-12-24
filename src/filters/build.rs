@@ -124,10 +124,11 @@ pub(crate) fn dispatch_streams_decision(
             && catalog_routes::vite_route(argv)
             && catalog_routes::matches_vite(stdout, stderr)
         {
-            return Ok(StreamFilterDecision::compact_single_stream(
+            return Ok(StreamFilterDecision::compact_report(
                 stdout,
                 stderr,
-                EvidenceClass::PotentiallyLossy,
+                exit_code,
+                &|input| catalog_routes::matches_vite(input, b""),
                 &compact_build_output,
             ));
         }
@@ -135,10 +136,11 @@ pub(crate) fn dispatch_streams_decision(
             && catalog_routes::esbuild_route(argv)
             && catalog_routes::matches_esbuild(stdout, stderr)
         {
-            return Ok(StreamFilterDecision::compact_single_stream(
+            return Ok(StreamFilterDecision::compact_report(
                 stdout,
                 stderr,
-                EvidenceClass::PotentiallyLossy,
+                exit_code,
+                &|input| catalog_routes::matches_esbuild(input, b""),
                 &catalog_routes::compact_esbuild,
             ));
         }
@@ -146,10 +148,11 @@ pub(crate) fn dispatch_streams_decision(
             && catalog_routes::cmake_route(argv)
             && catalog_routes::matches_cmake(stdout, stderr)
         {
-            return Ok(StreamFilterDecision::compact_single_stream(
+            return Ok(StreamFilterDecision::compact_report(
                 stdout,
                 stderr,
-                EvidenceClass::PotentiallyLossy,
+                exit_code,
+                &|input| catalog_routes::matches_cmake(input, b""),
                 &catalog_routes::compact_cmake,
             ));
         }
@@ -159,10 +162,11 @@ pub(crate) fn dispatch_streams_decision(
         || command == b"go" && arg1 == b"build"
         || command == b"zig" && arg1 == b"build";
     if generic_build_route && matches_build_compact(stdout, stderr) {
-        return Ok(StreamFilterDecision::compact_single_stream(
+        return Ok(StreamFilterDecision::compact_report(
             stdout,
             stderr,
-            compact_evidence(exit_code),
+            exit_code,
+            &|input| matches_build_compact(input, b""),
             &compact_build,
         ));
     }
@@ -175,10 +179,11 @@ pub(crate) fn dispatch_streams_decision(
         || command == b"next" && arg1 == b"build"
         || js_build_route;
     if frontend_build_route && (matches_build_output(stdout) || matches_build_output(stderr)) {
-        return Ok(StreamFilterDecision::compact_single_stream(
+        return Ok(StreamFilterDecision::compact_report(
             stdout,
             stderr,
-            compact_evidence(exit_code),
+            exit_code,
+            &matches_build_output,
             &compact_build_output,
         ));
     }
@@ -199,18 +204,20 @@ pub(crate) fn dispatch_streams_decision(
     if matches!(command, b"gradle" | b"gradlew")
         && (matches_gradle(stdout) || matches_gradle(stderr))
     {
-        return Ok(StreamFilterDecision::compact_single_stream(
+        return Ok(StreamFilterDecision::compact_report(
             stdout,
             stderr,
-            compact_evidence(exit_code),
+            exit_code,
+            &matches_gradle,
             &compact_gradle,
         ));
     }
     if matches!(command, b"mvn" | b"mvnw") && (matches_maven(stdout) || matches_maven(stderr)) {
-        return Ok(StreamFilterDecision::compact_single_stream(
+        return Ok(StreamFilterDecision::compact_report(
             stdout,
             stderr,
-            compact_evidence(exit_code),
+            exit_code,
+            &matches_maven,
             &compact_maven,
         ));
     }

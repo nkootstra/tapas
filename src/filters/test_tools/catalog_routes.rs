@@ -37,44 +37,38 @@ pub(super) fn compact_ctest(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     output
 }
 
+/// Without `--reporter` the output tells whether a text reporter ran.
 pub(super) fn playwright_route(argv: &[&[u8]]) -> bool {
-    argv.get(1) == Some(&b"test".as_slice())
-        && reporter(argv).is_some_and(|reporter| matches!(reporter, b"list" | b"line" | b"dot"))
+    reporter(argv).is_none_or(|reporter| matches!(reporter, b"list" | b"line" | b"dot"))
 }
 
-pub(super) fn matches_playwright(stdout: &[u8], stderr: &[u8]) -> bool {
-    [stdout, stderr].into_iter().any(|input| {
-        let mut lines = input.split(is_newline).map(|line| line.trim_ascii());
-        let has_run = lines.clone().any(playwright_running_line);
-        has_run && lines.any(playwright_summary)
-    })
+pub(super) fn matches_playwright(input: &[u8]) -> bool {
+    let mut lines = input.split(is_newline).map(|line| line.trim_ascii());
+    lines.any(playwright_running_line) && lines.any(playwright_summary)
 }
 
 /// Drops passed tests, progress and the source around a failing line. What the
 /// tests printed, failure blocks and the names in the summary stay.
-pub(super) fn compact_playwright(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
+pub(super) fn compact_playwright(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
-    for input in [stdout, stderr] {
-        let mut in_failure = false;
-        for raw in input.split(is_newline) {
-            let line = raw.trim_ascii_end();
-            let text = line.trim_ascii_start();
-            let title = without_rule(text);
-            if title.len() < text.len() {
-                in_failure = true;
-                let indent = line.len() - text.len();
-                output.extend_from_slice(&line[..indent]);
-                append_line(&mut output, title);
-                continue;
-            }
-            in_failure &= !playwright_summary(text);
-            if !is_dot_reporter_passes(text)
-                && !text.starts_with("✓".as_bytes())
-                && !is_line_reporter_progress(text)
-                && !(in_failure && is_source_context(text))
-            {
-                append_line(&mut output, line);
-            }
+    let mut in_failure = false;
+    for raw in input.split(is_newline) {
+        let line = raw.trim_ascii_end();
+        let text = line.trim_ascii_start();
+        let title = without_rule(text);
+        if title.len() < text.len() {
+            in_failure = true;
+            output.extend_from_slice(&line[..line.len() - text.len()]);
+            append_line(&mut output, title);
+            continue;
+        }
+        in_failure &= !playwright_summary(text);
+        if !is_dot_reporter_passes(text)
+            && !text.starts_with("✓".as_bytes())
+            && !is_line_reporter_progress(text)
+            && !(in_failure && is_source_context(text))
+        {
+            append_line(&mut output, line);
         }
     }
     output

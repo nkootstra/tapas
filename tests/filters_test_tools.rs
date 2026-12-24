@@ -891,14 +891,14 @@ fn ctest_and_playwright_routes_require_known_finite_human_modes() {
     );
 
     let playwright = fixture("playwright_list_success.txt");
-    for reporter in [b"list".as_slice(), b"line", b"dot"] {
-        let argv = [b"playwright".as_slice(), b"test", b"--reporter", reporter];
-        let output = test_tools::dispatch_streams_argv(&argv, &playwright, b"", 0, false).unwrap();
-        assert_eq!(
-            output.evidence,
-            EvidenceClass::PotentiallyLossy,
-            "{reporter:?}"
-        );
+    for argv in [
+        &[b"playwright".as_slice(), b"test"][..],
+        &[b"playwright".as_slice(), b"test", b"--reporter", b"list"][..],
+        &[b"playwright".as_slice(), b"test", b"--reporter", b"line"][..],
+        &[b"playwright".as_slice(), b"test", b"--reporter", b"dot"][..],
+    ] {
+        let output = test_tools::dispatch_streams_argv(argv, &playwright, b"", 0, false).unwrap();
+        assert_eq!(output.evidence, EvidenceClass::FactComplete, "{argv:?}");
         assert_eq!(
             output.stdout,
             b"Running 2 tests using 2 workers\n  2 passed (1.2s)\n"
@@ -908,7 +908,6 @@ fn ctest_and_playwright_routes_require_known_finite_human_modes() {
     for argv in [
         &[b"ctest".as_slice(), b"-N"][..],
         &[b"ctest".as_slice(), b"--output-junit", b"results.xml"][..],
-        &[b"playwright".as_slice(), b"test"][..],
         &[b"playwright".as_slice(), b"test", b"--reporter=json"][..],
         &[b"playwright".as_slice(), b"test", b"--list"][..],
     ] {
@@ -935,7 +934,7 @@ fn ctest_and_playwright_routes_require_known_finite_human_modes() {
         false,
     )
     .unwrap();
-    assert_eq!(terminator.evidence, EvidenceClass::PotentiallyLossy);
+    assert_eq!(terminator.evidence, EvidenceClass::FactComplete);
 
     let failed = b"1) checkout > rejects invalid card\nerror: expected decline\ntrace detail\n";
     let output = test_tools::dispatch_streams_argv(
@@ -983,15 +982,18 @@ fn playwright_keeps_printed_text_and_flaky_tests() {
         "  1 flaky\n    tests/a.spec.js:3:1 › flaky one\n",
         "  1 skipped\n  1 passed (702ms)\n",
     );
-    let output = test_tools::dispatch_streams_argv(
-        &[b"playwright", b"test", b"--reporter=line"],
-        input.as_bytes(),
-        b"",
-        0,
-        false,
-    )
-    .unwrap();
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    for exit_code in [0, 1] {
+        let output = test_tools::dispatch_streams_argv(
+            &[b"playwright", b"test", b"--reporter=line"],
+            input.as_bytes(),
+            b"server warning\n",
+            exit_code,
+            false,
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+        assert_eq!(output.stderr, b"server warning\n");
+    }
 }
 
 #[test]

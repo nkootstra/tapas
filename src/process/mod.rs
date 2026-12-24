@@ -430,7 +430,11 @@ fn filter_finished<'a>(
 ) -> (FilteredStreams<'a>, bool) {
     // A transparent runner's package-install prelude belongs to the runner,
     // not the inner command's formatter.
-    let has_runner_prelude = !std::ptr::eq(logical, argv)
+    let is_runner = !std::ptr::eq(logical, argv);
+    if is_runner && let Some(end) = runner_prelude_end(captured) {
+        return filter_after_prelude(logical, captured, end, lossless);
+    }
+    let has_runner_prelude = is_runner
         && (crate::filters::build::has_package_prelude(&captured.stdout)
             || crate::filters::build::has_package_prelude(&captured.stderr));
     let filter_argv = if has_runner_prelude { argv } else { logical };
@@ -451,6 +455,49 @@ fn filter_finished<'a>(
         return (passthrough_streams(captured), false);
     }
     (filtered, changed)
+}
+
+/// Where stderr's install messages end, when stdout holds the tool's own output.
+fn runner_prelude_end(captured: &capture::CapturedOutput) -> Option<usize> {
+    let has_prelude = crate::filters::build::has_package_prelude;
+    if captured.stdout.is_empty() || has_prelude(&captured.stdout) {
+        return None;
+    }
+    let mut end = None;
+    let mut offset = 0;
+    for line in captured.stderr.split_inclusive(|byte| *byte == b'\n') {
+        offset += line.len();
+        if has_prelude(line) {
+            end = Some(offset);
+        }
+    }
+    end
+}
+
+/// Filters what the tool printed and puts the runner's messages back unchanged.
+fn filter_after_prelude<'a>(
+    logical: &[OsString],
+    captured: &'a capture::CapturedOutput,
+    end: usize,
+    lossless: bool,
+) -> (FilteredStreams<'a>, bool) {
+    let (prelude, stderr) = captured.stderr.split_at(end);
+    let tool = capture::CapturedOutput {
+        stdout: captured.stdout.clone(),
+        stderr: stderr.to_vec(),
+        input_bytes: captured.input_bytes - prelude.len(),
+        ..*captured
+    };
+    let (filtered, changed) = filter_finished(logical, logical, &tool, lossless);
+    if !changed {
+        return (passthrough_streams(captured), false);
+    }
+    let filtered = FilteredStreams {
+        stdout: Cow::Owned(filtered.stdout.into_owned()),
+        stderr: Cow::Owned([prelude, &filtered.stderr].concat()),
+        ..filtered
+    };
+    (filtered, true)
 }
 
 fn filter_captured_output<'a>(
