@@ -336,8 +336,15 @@ impl Parser<'_> {
         self.expect(b'"')?;
         let mut value = Vec::new();
         loop {
-            let byte = self.next().ok_or(Error)?;
-            match byte {
+            // Copy the text up to the next byte that needs a decision at once.
+            let rest = &self.input[self.position..];
+            let plain = rest
+                .iter()
+                .position(|byte| matches!(byte, b'"' | b'\\' | 0x00..=0x1f))
+                .ok_or(Error)?;
+            value.extend_from_slice(&rest[..plain]);
+            self.position += plain;
+            match self.next().ok_or(Error)? {
                 b'"' => {
                     std::str::from_utf8(&value).map_err(|_| Error)?;
                     return Ok(value);
@@ -354,8 +361,7 @@ impl Parser<'_> {
                     b'u' => self.unicode_escape(&mut value)?,
                     _ => return Err(Error),
                 },
-                0x00..=0x1f => return Err(Error),
-                _ => value.push(byte),
+                _ => return Err(Error),
             }
         }
     }
@@ -523,6 +529,7 @@ mod tests {
             b"\"unterminated",
             b"\"\\ud800x\"",
             b"\"\xff\"",
+            b"\"a\nb\"",
             b"{\x0b}",
             b"{\x0c}",
         ] {
