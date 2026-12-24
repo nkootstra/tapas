@@ -196,19 +196,45 @@ pub(crate) fn dispatch_streams_decision(
             Some(cargo::compact(stream))
         }));
     }
-    let compact: Option<(Matcher, Apply)> = if (matches!(command, b"jest" | b"vitest")
-        || script_test)
-        && stream_matches(stdout, stderr, matches_jest)
-    {
+    let jest = (matches!(command, b"jest" | b"vitest") || script_test)
+        && stream_matches(stdout, stderr, matches_jest);
+    let js_test = !jest
+        && (script_test || command == b"mocha" || (command == b"node" && arg1 == b"--test"))
+        && stream_matches(stdout, stderr, matches_js_test);
+    if exit_code != 0 && (jest || js_test) {
+        // Vitest prints its totals on one stream and the failures on the other.
+        let compact = if jest { jest::compact } else { compact_js_test };
+        let output = StreamFilterOutput::new(
+            compact(stdout),
+            compact(stderr),
+            EvidenceClass::FactComplete,
+        );
+        return Ok(if output.stdout == stdout && output.stderr == stderr {
+            StreamFilterDecision::Unchanged
+        } else {
+            StreamFilterDecision::Applied(output)
+        });
+    }
+    if command == b"go" && arg1 == b"test" && matches_go_test(stdout) {
+        // Build errors are on stderr, which stays as it is.
+        return Ok(match apply_go_test(stdout, b"") {
+            Some(bytes) if exit_code == 0 || bytes != b"all tests passed\n" => {
+                StreamFilterDecision::Applied(StreamFilterOutput::new(
+                    bytes,
+                    stderr.to_vec(),
+                    EvidenceClass::FactComplete,
+                ))
+            }
+            _ => StreamFilterDecision::Unchanged,
+        });
+    }
+    let compact: Option<(Matcher, Apply)> = if jest {
         Some((matches_jest, apply_jest))
-    } else if (script_test || command == b"mocha" || (command == b"node" && arg1 == b"--test"))
-        && stream_matches(stdout, stderr, matches_js_test)
-    {
+    } else if js_test {
         Some((matches_js_test, apply_js_test))
     } else if command == b"tsc" && stream_matches(stdout, stderr, matches_tsc) {
         Some((matches_tsc, apply_tsc))
-    } else if command == b"go" && arg1 == b"test" && stream_matches(stdout, stderr, matches_go_test)
-    {
+    } else if command == b"go" && arg1 == b"test" && matches_go_test(stderr) {
         Some((matches_go_test, apply_go_test))
     } else {
         None
@@ -301,7 +327,7 @@ mod tsc;
 
 use cargo::{apply_cargo_test, matches_cargo_test};
 use go::{apply_go_test, matches_go_test};
-use javascript::{apply_js_test, matches_js_test};
+use javascript::{apply_js_test, compact_js_test, matches_js_test};
 use jest::{apply_jest, matches_jest};
 use pytest::{apply_pytest, matches_pytest};
 use tsc::{apply_tsc, matches_tsc};
@@ -324,6 +350,7 @@ mod tests {
             "  3 passing (5ms)",
             "  1 failing",
             "# tests 3\n# pass 3",
+            "\u{2139} tests 3\n\u{2139} pass 3",
             "src/a.ts(1,2): error TS2322: bad",
             "Found 0 errors.",
             "Found 2 errors in 1 file.",

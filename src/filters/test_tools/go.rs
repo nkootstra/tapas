@@ -21,7 +21,7 @@ pub(super) fn apply_go_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     let has_failure = find_subslice(&output, b"--- FAIL:").is_some()
         || find_subslice(&output, b"FAIL\t").is_some();
     if has_benchmark_or_fuzz || has_failure {
-        Some(head_tail(output, 120, 80))
+        Some(output)
     } else if has_go_success(stdout) || has_go_success(stderr) {
         Some(b"all tests passed\n".to_vec())
     } else {
@@ -53,7 +53,8 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
     let mut report = Report::None;
     for raw in input.split(is_newline) {
         let stripped = strip_ansi(raw);
-        let line = stripped.trim_ascii();
+        let text = stripped.trim_ascii_end();
+        let line = text.trim_ascii_start();
         if line.is_empty() {
             continue;
         }
@@ -62,7 +63,7 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
                 if line == RACE_SEPARATOR {
                     report = Report::None;
                 } else {
-                    append_line(output, line);
+                    append_line(output, text);
                 }
                 continue;
             }
@@ -76,7 +77,7 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
                 if is_go_internal_frame(line) {
                     *skip_frame_location = true;
                 } else if !line.starts_with(b"exit status ") {
-                    append_line(output, line);
+                    append_line(output, text);
                 }
                 continue;
             }
@@ -125,25 +126,33 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
         }
         if line.starts_with(b"--- FAIL:") {
             output.append(&mut pending);
-            append_line(output, line);
+            append_line(output, text);
             continue;
         }
         if line.starts_with(b"--- PASS:") || line.starts_with(b"--- SKIP:") {
             pending.clear();
             continue;
         }
+        if let Some(name) = line.strip_prefix(b"=== RUN ") {
+            // What a test printed before its subtests started still counts.
+            if !name.contains(&b'/') {
+                pending.clear();
+            }
+            continue;
+        }
         if line.starts_with(b"=== ") {
-            pending.clear();
             continue;
         }
-        if raw.starts_with(b"    ") || raw.starts_with(b"\t") {
-            append_line(&mut pending, line);
-            continue;
-        }
-        report = Report::None;
-        output.append(&mut pending);
         if is_package_result(line) {
+            report = Report::None;
+            if line.starts_with(b"FAIL") {
+                output.append(&mut pending);
+            }
+            pending.clear();
             append_line(output, line);
+        } else if !matches!(text, b"FAIL" | b"PASS") && !line.starts_with(b"exit status ") {
+            // Printed by a test, so it matters only if that test fails.
+            append_line(&mut pending, text);
         }
     }
     output.extend_from_slice(&last_fuzz_progress);
@@ -186,5 +195,4 @@ fn is_go_diagnostic(line: &[u8]) -> bool {
 fn is_go_benchmark(line: &[u8]) -> bool {
     line.starts_with(b"Benchmark") && line.contains(&b'\t')
 }
-use super::cargo::head_tail;
 use super::{append_line, find_subslice, strip_ansi};
