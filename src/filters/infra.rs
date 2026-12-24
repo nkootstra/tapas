@@ -1,7 +1,7 @@
 use super::{
-    EvidenceClass, FilterError, FilterOutput, StreamFilterDecision, StreamFilterInput,
+    EvidenceClass, FilterError, FilterOutput, LogRun, StreamFilterDecision, StreamFilterInput,
     StreamFilterOutput, append_line, command_basename, data::compact_json, find_subslice,
-    normalize_log_line, strip_ansi_csi as strip_ansi, timestamp_end,
+    strip_ansi_csi as strip_ansi,
 };
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {

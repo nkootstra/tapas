@@ -2,9 +2,8 @@ pub(super) struct LogState {
     compose: bool,
     preserve_metadata: bool,
     raw_passthrough: bool,
-    pending: Vec<u8>,
-    pending_start: usize,
-    repeats: usize,
+    run: LogRun,
+    ended: Vec<u8>,
     startup: bool,
     pending_since: Option<Instant>,
 }
@@ -15,9 +14,8 @@ impl LogState {
             compose,
             preserve_metadata,
             raw_passthrough: false,
-            pending: Vec::new(),
-            pending_start: 0,
-            repeats: 0,
+            run: LogRun::new(compose),
+            ended: Vec::new(),
             startup: true,
             pending_since: None,
         }
@@ -52,23 +50,12 @@ impl LogState {
             writer.write_all(classified)?;
             return writer.write_all(b"\n");
         }
-        let normalized = normalize_log_line(classified, self.compose);
-        let start = if self.compose {
-            0
-        } else {
-            timestamp_end(&normalized)
-        };
-        if self.repeats > 0 && normalized[start..] == self.pending[self.pending_start..] {
+        if self.run.push(classified, &mut self.ended) {
             self.startup = false;
-            self.repeats += 1;
             return Ok(());
         }
-        self.flush(writer)?;
-        self.pending_start = start;
-        self.pending = normalized.into_owned();
-        self.repeats = 1;
         self.pending_since = Some(Instant::now());
-        Ok(())
+        self.write_ended(writer)
     }
 
     pub(super) fn flush_if_due(&mut self, writer: &mut dyn Write, now: Instant) -> io::Result<()> {
@@ -93,21 +80,13 @@ impl LogState {
 
     pub(super) fn flush(&mut self, writer: &mut dyn Write) -> io::Result<()> {
         self.pending_since = None;
-        if self.repeats == 0 {
-            return Ok(());
-        }
-        let start = timestamp_end(&self.pending);
-        writer.write_all(if start > 0 {
-            &self.pending[start..]
-        } else {
-            &self.pending
-        })?;
-        if self.repeats > 1 {
-            write!(writer, " ×{}", self.repeats)?;
-        }
-        writer.write_all(b"\n")?;
-        self.pending.clear();
-        self.repeats = 0;
+        self.run.finish(&mut self.ended);
+        self.write_ended(writer)
+    }
+
+    fn write_ended(&mut self, writer: &mut dyn Write) -> io::Result<()> {
+        writer.write_all(&self.ended)?;
+        self.ended.clear();
         Ok(())
     }
 }
@@ -153,6 +132,6 @@ fn contains_word(line: &[u8], word: &[u8]) -> bool {
     line.windows(word.len() + 1)
         .any(|window| window[0].is_ascii_whitespace() && &window[1..] == word)
 }
-use super::{normalize_log_line, strip_ansi, timestamp_end};
+use super::{LogRun, strip_ansi};
 use std::io::{self, Write};
 use std::time::Instant;

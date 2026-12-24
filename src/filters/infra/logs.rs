@@ -17,51 +17,17 @@ pub(super) fn compact_logs(stdout: &[u8], stderr: &[u8], compose: bool) -> Vec<u
 }
 
 fn scan_logs(input: &[u8], output: &mut Vec<u8>, compose: bool) {
-    let mut pending = Vec::new();
-    let mut pending_start = 0;
-    let mut repeats = 0usize;
+    let mut run = LogRun::new(compose);
     for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = clean.trim_ascii_end();
         if line.is_empty() {
-            flush_log(output, &mut pending, &mut repeats);
-            continue;
-        }
-        let normalized = normalize_log_line(line, compose);
-        let start = if compose {
-            0
+            run.finish(output);
         } else {
-            timestamp_end(&normalized)
-        };
-        if repeats > 0 && normalized[start..] == pending[pending_start..] {
-            repeats += 1;
-            continue;
+            run.push(line, output);
         }
-        flush_log(output, &mut pending, &mut repeats);
-        pending = normalized.into_owned();
-        pending_start = start;
-        repeats = 1;
     }
-    flush_log(output, &mut pending, &mut repeats);
+    run.finish(output);
 }
 
-fn flush_log(output: &mut Vec<u8>, pending: &mut Vec<u8>, repeats: &mut usize) {
-    if *repeats == 0 {
-        return;
-    }
-    let start = timestamp_end(pending);
-    output.extend_from_slice(if start > 0 {
-        &pending[start..]
-    } else {
-        pending
-    });
-    if *repeats > 1 {
-        output.extend_from_slice(" ×".as_bytes());
-        output.extend_from_slice(repeats.to_string().as_bytes());
-    }
-    output.push(b'\n');
-    pending.clear();
-    *repeats = 0;
-}
-
-use super::{normalize_log_line, strip_ansi, timestamp_end};
+use super::{LogRun, strip_ansi};
