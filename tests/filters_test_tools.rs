@@ -348,11 +348,13 @@ fn node_test_pipe_filter_matches_the_pinned_oracle() {
 fn tsc_pipe_filter_matches_the_pinned_oracle() {
     let input = fixture("tsc_errors.txt");
     let expected = concat!(
-        "src/api/client.ts:42:5 TS2322: Type 'string' is not assignable to type 'number'.\n",
-        "src/api/client.ts:58:12 TS2339: Property 'data' does not exist on type 'Response'.\n",
+        "src/api/client.ts\n",
+        "42:5 TS2322: Type 'string' is not assignable to type 'number'.\n",
+        "58:12 TS2339: Property 'data' does not exist on type 'Response'.\n",
         "src/components/Button.tsx:15:7 TS2345: Argument of type 'undefined' is not assignable to parameter of type 'string'.\n",
-        "src/utils/format.ts:8:3 TS7006: Parameter 'x' implicitly has an 'any' type.\n",
-        "src/utils/format.ts:14:10 TS2304: Cannot find name 'Decimal'.\n",
+        "src/utils/format.ts\n",
+        "8:3 TS7006: Parameter 'x' implicitly has an 'any' type.\n",
+        "14:10 TS2304: Cannot find name 'Decimal'.\n",
         "Found 5 errors in 3 files.\n",
     );
 
@@ -363,51 +365,58 @@ fn tsc_pipe_filter_matches_the_pinned_oracle() {
 }
 
 #[test]
-fn tsc_keeps_distinct_messages_with_a_shared_code_and_prefix() {
-    let mut input = Vec::new();
-    for (index, suffix) in ["'alpha'.", "'beta'.", "'gamma'."].iter().enumerate() {
-        input.extend_from_slice(
-            format!(
-                "src/f{index}.ts:1:1 - error TS2322: Type 'VeryLongExampleTypeName' is not assignable to type {suffix}\n"
-            )
-            .as_bytes(),
-        );
-    }
-    input.extend_from_slice(b"Found 3 errors in 3 files.\n");
-
-    let output =
-        test_tools::dispatch_streams_argv(&[b"tsc", b"--noEmit"], &input, b"", 2, false).unwrap();
-    let text = String::from_utf8(output.stdout).expect("UTF-8 tsc output");
-
-    assert!(text.contains("'alpha'."), "{text}");
-    assert!(text.contains("'beta'."), "{text}");
-    assert!(text.contains("'gamma'."), "{text}");
-    assert_eq!(output.evidence, EvidenceClass::FactComplete);
-}
-
-#[test]
-fn tsc_collapses_only_exact_duplicate_diagnostics() {
-    let mut input = Vec::new();
-    for index in 0..3 {
-        input.extend_from_slice(
-            format!(
-                "src/f{index}.ts:1:1 - error TS2322: Type 'string' is not assignable to type 'number'.\n"
-            )
-            .as_bytes(),
-        );
-    }
-    input.extend_from_slice(b"Found 3 errors in 3 files.\n");
-
-    let output =
-        test_tools::dispatch_streams_argv(&[b"tsc", b"--noEmit"], &input, b"", 2, false).unwrap();
-    let text = String::from_utf8(output.stdout).expect("UTF-8 tsc output");
-
-    assert!(text.contains("TS2322 x3"), "{text}");
-    assert_eq!(
-        text.matches("Type 'string' is not assignable").count(),
-        1,
-        "{text}"
+fn tsc_keeps_every_place_and_the_explanation_of_an_error() {
+    let plain = concat!(
+        "src/a.ts(3,7): error TS2322: Type 'User' is not assignable to type 'Admin'.\n",
+        "  Types of property 'zip' are incompatible.\n",
+        "    Type 'number' is not assignable to type 'string'.\n",
+        "src/a.ts(7,13): error TS2304: Cannot find name 'missing'.\n",
+        "src/a.ts(7,22): error TS2304: Cannot find name 'missing'.\n",
+        "src/a.ts(9,1): error TS2304: Cannot find name 'other'.\n",
+        "src/b (1).ts(3,13): error TS2304: Cannot find name 'missing'.\n",
+        "src/c.ts(2,1): error TS2304: Cannot find name 'last'.\n",
+        "error TS5023: Unknown compiler option 'x'.\n",
     );
+    let compacted = concat!(
+        "src/a.ts:7:13, 7:22\n",
+        "src/b (1).ts:3:13 TS2304: Cannot find name 'missing'.\n",
+        "src/a.ts\n",
+        "3:7 TS2322: Type 'User' is not assignable to type 'Admin'.\n",
+        "  Types of property 'zip' are incompatible.\n",
+        "    Type 'number' is not assignable to type 'string'.\n",
+        "9:1 TS2304: Cannot find name 'other'.\n",
+        "src/c.ts:2:1 TS2304: Cannot find name 'last'.\n",
+        "error TS5023: Unknown compiler option 'x'.\n",
+    );
+    let pretty = concat!(
+        "\x1b[96msrc/a.ts\x1b[0m:\x1b[93m3\x1b[0m:\x1b[93m7\x1b[0m - \x1b[91merror\x1b[0m\x1b[90m TS2741: \x1b[0mProperty 'zip' is missing.\n\n",
+        "\x1b[7m3\x1b[0m const v: User = { id: 1 };\n",
+        "\x1b[7m \x1b[0m \x1b[91m      ~\x1b[0m\n\n",
+        "  \x1b[96msrc/b.ts\x1b[0m:\x1b[93m1\x1b[0m:\x1b[93m51\x1b[0m\n",
+        "    \x1b[7m1\x1b[0m export interface User { zip: number }\n",
+        "    \x1b[7m \x1b[0m \x1b[96m                        ~~~\x1b[0m\n",
+        "    'zip' is declared here.\n\n\n",
+        "Found 1 error in src/a.ts:3\n\n",
+        "Errors  Files\n     1  src/a.ts:3\n",
+    );
+    let pretty_compacted = concat!(
+        "src/a.ts:3:7 TS2741: Property 'zip' is missing.\n",
+        "  src/b.ts:1:51\n",
+        "    'zip' is declared here.\n",
+        "Found 1 error in src/a.ts:3\n",
+    );
+
+    for (input, expected) in [(plain, compacted), (pretty, pretty_compacted)] {
+        let output = test_tools::dispatch_streams_argv(
+            &[b"tsc", b"--noEmit"],
+            input.as_bytes(),
+            b"",
+            2,
+            false,
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    }
 }
 
 #[test]

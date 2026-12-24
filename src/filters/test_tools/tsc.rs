@@ -1,123 +1,139 @@
+use super::{append_line, find_subslice, strip_ansi};
 use crate::filters::is_newline;
 
-#[derive(Debug)]
-struct TscDiagnostic {
-    location: Vec<u8>,
-    rest: Vec<u8>,
-    code: Vec<u8>,
+struct Diagnostic {
+    file: Vec<u8>,
+    /// `line:column`
+    position: Vec<u8>,
+    /// From the error code on, with the indented lines that explain it.
     message: Vec<u8>,
 }
 
+pub(super) fn has_errors(input: &[u8]) -> bool {
+    // `--pretty` colours the word and the code apart.
+    find_subslice(input, b"error TS").is_some() || find_subslice(input, b"\x1b[90m TS").is_some()
+}
+
 pub(super) fn matches_tsc(input: &[u8]) -> bool {
-    find_subslice(input, b"error TS").is_some()
+    has_errors(input)
         || find_subslice(input, b"Found 0 errors").is_some()
         || (find_subslice(input, b"Found ").is_some()
             && find_subslice(input, b" errors in ").is_some())
 }
 
 pub(super) fn apply_tsc(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
-    let mut diagnostics = Vec::new();
-    let mut raw_lines = Vec::new();
-    let mut summaries = Vec::new();
-    collect_tsc(stdout, &mut diagnostics, &mut raw_lines, &mut summaries);
-    collect_tsc(stderr, &mut diagnostics, &mut raw_lines, &mut summaries);
-    if diagnostics.is_empty() && raw_lines.is_empty() && summaries.is_empty() {
-        return Some(b"no type errors\n".to_vec());
-    }
-
-    let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    emit_tsc_diagnostics(&diagnostics, &mut output);
-    for line in raw_lines.iter().chain(summaries.iter()) {
-        append_line(&mut output, line);
+    let mut output = compact(stdout);
+    output.extend_from_slice(&compact(stderr));
+    if output.is_empty() {
+        output.extend_from_slice(b"no type errors\n");
     }
     Some(output)
 }
 
-fn collect_tsc(
-    input: &[u8],
-    diagnostics: &mut Vec<TscDiagnostic>,
-    raw_lines: &mut Vec<Vec<u8>>,
-    summaries: &mut Vec<Vec<u8>>,
-) {
-    for raw in input.split(is_newline) {
-        let stripped = strip_ansi(raw);
-        let line = stripped.trim_ascii();
-        if line.is_empty() {
+/// Names each file and each repeated message once. Only source excerpts and the
+/// closing table of files are dropped; other lines stay where they were.
+pub(super) fn compact(input: &[u8]) -> Vec<u8> {
+    let lines: Vec<_> = input.split(is_newline).map(strip_ansi).collect();
+    let mut output = Vec::with_capacity(input.len());
+    let mut diagnostics: Vec<Diagnostic> = Vec::new();
+    let mut in_table = false;
+    for (index, line) in lines.iter().enumerate() {
+        let line = line.trim_ascii_end();
+        if line.is_empty() || is_excerpt(line, lines.get(index + 1).map(AsRef::as_ref)) {
             continue;
         }
-        if is_tsc_summary(line) {
-            summaries.push(line.to_vec());
+        if let Some(diagnostic) = parse(line) {
+            diagnostics.push(diagnostic);
             continue;
         }
-        if let Some(position) = find_subslice(line, b" - error TS") {
-            let rest = &line[position + b" - error ".len()..];
-            if let Some(colon) = rest.iter().position(|byte| *byte == b':') {
-                diagnostics.push(TscDiagnostic {
-                    location: line[..position].to_vec(),
-                    rest: rest.to_vec(),
-                    code: rest[..colon].to_vec(),
-                    message: rest[colon + 1..].trim_ascii().to_vec(),
-                });
-            } else {
-                raw_lines.push(line.to_vec());
+        if let Some(last) = diagnostics.last_mut()
+            && line.starts_with(b"  ")
+        {
+            last.message.push(b'\n');
+            last.message.extend_from_slice(line);
+            continue;
+        }
+        emit(&diagnostics, &mut output);
+        diagnostics.clear();
+        in_table = line == b"Errors  Files" || in_table && line.starts_with(b" ");
+        if !in_table {
+            append_line(&mut output, line);
+        }
+    }
+    emit(&diagnostics, &mut output);
+    output
+}
+
+/// `12 const x = 1` above a line of `~`, and that line itself.
+fn is_excerpt(line: &[u8], next: Option<&[u8]>) -> bool {
+    let is_underline = |line: &[u8]| {
+        let line = line.trim_ascii();
+        !line.is_empty() && line.iter().all(|byte| *byte == b'~')
+    };
+    is_underline(line)
+        || line.trim_ascii_start()[0].is_ascii_digit() && next.is_some_and(is_underline)
+}
+
+/// Reads `file(line,column): error TS1: text`, or `file:line:column - error
+/// TS1: text` as `--pretty` prints it.
+fn parse(line: &[u8]) -> Option<Diagnostic> {
+    let marker = find_subslice(line, b"error TS")?;
+    let message = &line[marker + b"error ".len()..];
+    let place = &line[..marker];
+    let (file, position) = if let Some(place) = place.strip_suffix(b"): ") {
+        let open = place.iter().rposition(|byte| *byte == b'(')?;
+        (&place[..open], &place[open + 1..])
+    } else {
+        let place = place.strip_suffix(b" - ")?;
+        let column = place.iter().rposition(|byte| *byte == b':')?;
+        let row = place[..column].iter().rposition(|byte| *byte == b':')?;
+        (&place[..row], &place[row + 1..])
+    };
+    let is_position = position
+        .iter()
+        .all(|byte| byte.is_ascii_digit() || matches!(byte, b',' | b':'));
+    (is_position && !file.is_empty() && !file[0].is_ascii_whitespace()).then(|| Diagnostic {
+        file: file.to_vec(),
+        position: position
+            .iter()
+            .map(|byte| if *byte == b',' { b':' } else { *byte })
+            .collect(),
+        message: message.to_vec(),
+    })
+}
+
+/// Repeated messages come first, each after all its places. The rest follow by
+/// file.
+fn emit(diagnostics: &[Diagnostic], output: &mut Vec<u8>) {
+    let mut by_message: Vec<_> = diagnostics.iter().enumerate().collect();
+    by_message.sort_by_key(|(_, diagnostic)| &diagnostic.message);
+    let (mut repeated, mut single): (Vec<_>, Vec<_>) = by_message
+        .chunk_by(|(_, a), (_, b)| a.message == b.message)
+        .partition(|same| same.len() > 1);
+    repeated.sort_by_key(|same| same[0].0);
+    single.sort_by_key(|same| same[0].0);
+
+    for same in repeated {
+        for (index, of_file) in same.chunk_by(|(_, a), (_, b)| a.file == b.file).enumerate() {
+            if index > 0 {
+                output.push(b'\n');
             }
-        } else if find_subslice(line, b"error TS").is_some() {
-            raw_lines.push(line.to_vec());
+            output.extend_from_slice(&of_file[0].1.file);
+            for (index, (_, place)) in of_file.iter().enumerate() {
+                output.extend_from_slice(if index == 0 { b":" } else { b", " });
+                output.extend_from_slice(&place.position);
+            }
+        }
+        output.push(b' ');
+        append_line(output, &same[0].1.message);
+    }
+    for of_file in single.chunk_by(|a, b| a[0].1.file == b[0].1.file) {
+        output.extend_from_slice(&of_file[0][0].1.file);
+        output.push(if of_file.len() > 1 { b'\n' } else { b':' });
+        for same in of_file {
+            output.extend_from_slice(&same[0].1.position);
+            output.push(b' ');
+            append_line(output, &same[0].1.message);
         }
     }
 }
-
-fn emit_tsc_diagnostics(diagnostics: &[TscDiagnostic], output: &mut Vec<u8>) {
-    let mut emitted = vec![false; diagnostics.len()];
-    for index in 0..diagnostics.len() {
-        if emitted[index] {
-            continue;
-        }
-        let group: Vec<usize> = diagnostics
-            .iter()
-            .enumerate()
-            .filter_map(|(candidate, diagnostic)| {
-                (diagnostic.code == diagnostics[index].code).then_some(candidate)
-            })
-            .collect();
-        for &candidate in &group {
-            emitted[candidate] = true;
-        }
-        let homogeneous = group
-            .iter()
-            .skip(1)
-            .all(|candidate| diagnostics[*candidate].message == diagnostics[group[0]].message);
-        if group.len() >= 3 && homogeneous {
-            output.extend_from_slice(&diagnostics[index].code);
-            output.extend_from_slice(b" x");
-            output.extend_from_slice(group.len().to_string().as_bytes());
-            output.extend_from_slice(b": ");
-            for (position, candidate) in group.iter().take(3).enumerate() {
-                if position > 0 {
-                    output.extend_from_slice(b", ");
-                }
-                output.extend_from_slice(&diagnostics[*candidate].location);
-            }
-            if group.len() > 3 {
-                output.extend_from_slice(b", ... (");
-                output.extend_from_slice((group.len() - 3).to_string().as_bytes());
-                output.extend_from_slice(b" more)");
-            }
-            output.push(b'\n');
-            if !diagnostics[index].message.is_empty() {
-                append_line(output, &diagnostics[index].message);
-            }
-        } else {
-            for candidate in group {
-                output.extend_from_slice(&diagnostics[candidate].location);
-                output.push(b' ');
-                append_line(output, &diagnostics[candidate].rest);
-            }
-        }
-    }
-}
-
-fn is_tsc_summary(line: &[u8]) -> bool {
-    line.starts_with(b"Found ") && find_subslice(line, b"error").is_some()
-}
-use super::{append_line, find_subslice, strip_ansi};
