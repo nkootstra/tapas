@@ -452,16 +452,89 @@ pub(crate) fn command_basename_bytes(command: &[u8]) -> &[u8] {
         .map_or(command, |separator| &command[separator + 1..])
 }
 
-pub(crate) fn filter_family_handles(argv: &[&[u8]], commands: &[&[u8]]) -> bool {
+/// The entries of a list written as one space-separated byte string, which
+/// takes a fraction of the space a slice of slices does in the binary.
+pub(crate) fn words(list: &[u8]) -> impl Iterator<Item = &[u8]> {
+    list.split(crate::filters::is_space)
+        .filter(|word| !word.is_empty())
+}
+
+#[inline(never)]
+pub(crate) fn is_word(list: &[u8], word: &[u8]) -> bool {
+    words(list).any(|entry| entry == word)
+}
+
+/// Joins one of the lists above into a single string while compiling, so the
+/// binary holds neither a pointer nor a length per entry. `$bytes` reads an
+/// entry as bytes.
+macro_rules! joined {
+    ($list:path, $bytes:path, $separator:literal) => {{
+        const LENGTH: usize = {
+            let (mut entry, mut length) = (0, 0);
+            while entry < $list.len() {
+                length += $bytes($list[entry]).len() + 1;
+                entry += 1;
+            }
+            length - 1
+        };
+        const JOINED: [u8; LENGTH] = {
+            let mut joined = [$separator; LENGTH];
+            let (mut entry, mut at) = (0, 0);
+            while entry < $list.len() {
+                let bytes = $bytes($list[entry]);
+                let mut index = 0;
+                while index < bytes.len() {
+                    joined[at] = bytes[index];
+                    index += 1;
+                    at += 1;
+                }
+                entry += 1;
+                at += 1;
+            }
+            joined
+        };
+        &JOINED
+    }};
+}
+
+/// A public list as `--filters` output prints it: its entries separated by `|`.
+macro_rules! piped {
+    ($list:path) => {
+        const {
+            match std::str::from_utf8(crate::catalog::joined!($list, str::as_bytes, b'|')) {
+                Ok(text) => text,
+                Err(_) => panic!("catalog entries are UTF-8"),
+            }
+        }
+    };
+}
+pub(crate) use {joined, piped};
+
+pub(crate) const fn as_is(bytes: &[u8]) -> &[u8] {
+    bytes
+}
+
+/// Whether the basename of `argv[0]` is one of a `*_FILTER_COMMANDS` list.
+macro_rules! family_handles {
+    ($argv:expr, $commands:path) => {
+        crate::catalog::filter_family_handles(
+            $argv,
+            crate::catalog::joined!($commands, crate::catalog::as_is, b' '),
+        )
+    };
+}
+pub(crate) use family_handles;
+
+pub(crate) fn filter_family_handles(argv: &[&[u8]], commands: &[u8]) -> bool {
     argv.first()
-        .is_some_and(|command| commands.contains(&command_basename_bytes(command)))
+        .is_some_and(|command| is_word(commands, command_basename_bytes(command)))
 }
 
 pub fn should_auto_wrap(command: &OsStr) -> bool {
     let Some(basename) = command_basename(command) else {
         return false;
     };
-    AUTO_WRAP_COMMANDS
-        .iter()
+    piped!(AUTO_WRAP_COMMANDS)
+        .split('|')
         .any(|candidate| basename == OsStr::new(candidate))
 }

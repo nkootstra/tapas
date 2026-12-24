@@ -2,6 +2,7 @@ use super::{
     EvidenceClass, FilterError, FilterOutput, StreamFilterDecision, StreamFilterInput,
     StreamFilterOutput, command_basename, find_subslice, rfind_subslice, strip_ansi,
 };
+use crate::catalog::words;
 
 pub fn matches(input: &[u8]) -> bool {
     matches_status(input)
@@ -101,41 +102,18 @@ pub fn dispatch_argv(
 // These modes request records or patch details that neither the history
 // summary nor the diffstat parser can reproduce. Check before choosing either.
 fn history_requests_details(args: &[&[u8]]) -> bool {
-    const DETAILS: &[&[u8]] = &[
-        b"--parents",
-        b"--children",
-        b"--notes",
-        b"--show-notes",
-        b"--show-signature",
-        b"--numstat",
-        b"--raw",
-        b"--summary",
-        b"--check",
-        b"--decorate",
-        b"--dirstat",
-        b"--dirstat-by-file",
-        b"--cumulative",
-        b"--patch",
-        b"--patch-with-stat",
-        b"--patch-with-raw",
-        b"--diff-merges",
-        b"--cc",
-        b"--dd",
-        b"--remerge-diff",
-        b"--unified",
-        b"--binary",
-        b"--full-index",
-        b"--word-diff",
-        b"--word-diff-regex",
-        b"--color-words",
-    ];
+    const DETAILS: &[u8] =
+        b"--parents --children --notes --show-notes --show-signature --numstat --raw \
+        --summary --check --decorate --dirstat --dirstat-by-file --cumulative --patch \
+        --patch-with-stat --patch-with-raw --diff-merges --cc --dd --remerge-diff \
+        --unified --binary --full-index --word-diff --word-diff-regex --color-words";
     crate::invocation_policy::options(args)
         .iter()
         .any(|arg| match arg {
             [b'-', b'-', ..] => arg
                 .split(|b| *b == b'=')
                 .next()
-                .is_some_and(|name| DETAILS.contains(&name)),
+                .is_some_and(|name| crate::catalog::is_word(DETAILS, name)),
             // Skip valueless diff flags in bundles like -wp. Stop at other
             // options so a search string such as -Supdate stays opaque.
             [b'-', flags @ ..] => flags
@@ -214,15 +192,10 @@ fn try_dispatch_argv(
         }
         b"diff" => {
             let args = &argv[1..];
-            if [
-                b"--shortstat".as_slice(),
-                b"--name-only",
-                b"--name-status",
-                b"--compact-summary",
-                b"--summary",
-                b"--patch-with-stat",
-            ]
-            .iter()
+            if words(
+                b"--shortstat --name-only --name-status --compact-summary --summary \
+                --patch-with-stat",
+            )
             .any(|argument| has_arg(args, argument))
             {
                 Ok(None)
@@ -236,16 +209,10 @@ fn try_dispatch_argv(
         }
         b"log" => {
             let args = &argv[1..];
-            let custom = [
-                b"--oneline".as_slice(),
-                b"--name-only",
-                b"--name-status",
-                b"--compact-summary",
-                b"--no-walk",
-                b"--abbrev-commit",
-                b"--graph",
-            ]
-            .iter()
+            let custom = words(
+                b"--oneline --name-only --name-status --compact-summary --no-walk \
+                --abbrev-commit --graph",
+            )
             .any(|argument| has_arg(args, argument))
                 || has_format_or_pretty_arg(args);
             if custom {
@@ -258,15 +225,8 @@ fn try_dispatch_argv(
         }
         b"show" => {
             let args = &argv[1..];
-            let summary = [
-                b"--name-only".as_slice(),
-                b"--name-status",
-                b"--compact-summary",
-                b"--no-patch",
-                b"-s",
-            ]
-            .iter()
-            .any(|argument| has_arg(args, argument));
+            let summary = words(b"--name-only --name-status --compact-summary --no-patch -s")
+                .any(|argument| has_arg(args, argument));
             // A second object can be a raw blob, tag or tree with no boundary
             // the commit parser can recognize. Paths after -- are not objects.
             let mut objects = crate::invocation_policy::options(args)
@@ -309,17 +269,9 @@ fn try_dispatch_argv(
         ))),
         b"blame" => {
             let args = &argv[1..];
-            let alternate = [
-                b"-s".as_slice(),
-                b"--porcelain",
-                b"-p",
-                b"--line-porcelain",
-                b"--incremental",
-                b"-e",
-                b"--show-email",
-            ]
-            .iter()
-            .any(|argument| has_arg(args, argument));
+            let alternate =
+                words(b"-s --porcelain -p --line-porcelain --incremental -e --show-email")
+                    .any(|argument| has_arg(args, argument));
             if alternate {
                 Ok(None)
             } else {
@@ -410,7 +362,7 @@ fn try_dispatch_argv(
 /// Compactors that need both streams fail open when both contain output.
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
     argv.len() > 1
-        && (crate::catalog::filter_family_handles(argv, crate::catalog::GIT_FILTER_COMMANDS)
+        && (crate::catalog::family_handles!(argv, crate::catalog::GIT_FILTER_COMMANDS)
             || matches!(command_basename(argv[0]), b"gt" | b"graphite"))
 }
 
@@ -518,7 +470,7 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             EvidenceClass::FactComplete,
-            compact,
+            &compact,
         );
         return Ok(applied_or_unchanged(output, stdout, stderr));
     }
@@ -529,11 +481,7 @@ pub(crate) fn dispatch_streams_decision(
     if filtered.bytes == stdout {
         return Ok(StreamFilterDecision::Unchanged);
     }
-    Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
-        filtered.bytes,
-        stderr.to_vec(),
-        filtered.evidence,
-    )))
+    StreamFilterDecision::compacted(filtered.bytes, stderr, filtered.evidence)
 }
 
 fn applied_or_unchanged(

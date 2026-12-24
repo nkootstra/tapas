@@ -4,7 +4,7 @@ use super::{
 };
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
-    crate::catalog::filter_family_handles(argv, crate::catalog::DATA_FILTER_COMMANDS)
+    crate::catalog::family_handles!(argv, crate::catalog::DATA_FILTER_COMMANDS)
 }
 
 pub fn dispatch_streams_argv(
@@ -40,22 +40,22 @@ pub(crate) fn dispatch_streams_decision(
     }
 
     if command == b"aws" && exit_code == 0 && aws_table_route && table::matches_aws_table(stdout) {
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+        return StreamFilterDecision::compacted(
             table::compact_aws_table(stdout),
-            stderr.to_vec(),
+            stderr,
             EvidenceClass::PotentiallyLossy,
-        )));
+        );
     }
     if command == b"psql"
         && exit_code == 0
         && table::is_psql_table_route(argv)
         && table::matches_psql_table(stdout)
     {
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+        return StreamFilterDecision::compacted(
             table::compact_psql_table(stdout),
-            stderr.to_vec(),
+            stderr,
             EvidenceClass::PotentiallyLossy,
-        )));
+        );
     }
 
     if matches!(command, b"pup" | b"acli") && exit_code != 0 {
@@ -75,11 +75,11 @@ pub(crate) fn dispatch_streams_decision(
     }
 
     if command == b"pup" && matches_pup_table(stdout) {
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+        return StreamFilterDecision::compacted(
             compact_pup_table(stdout),
-            stderr.to_vec(),
+            stderr,
             EvidenceClass::PotentiallyLossy,
-        )));
+        );
     }
 
     // File readers are byte-exact: an agent reading a file needs its exact
@@ -96,22 +96,22 @@ pub(crate) fn dispatch_streams_decision(
     }
 
     if command == b"sqlite3" && matches_sqlite_table(stdout) {
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+        return StreamFilterDecision::compacted(
             compact_sqlite_table(stdout),
-            stderr.to_vec(),
+            stderr,
             EvidenceClass::PotentiallyLossy,
-        )));
+        );
     }
 
     if is_columnar_command(command)
         && !(command == b"bun" && bun_runs_code(argv))
         && matches_columnar(stdout)
     {
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+        return StreamFilterDecision::compacted(
             compact_columnar(stdout),
-            stderr.to_vec(),
+            stderr,
             EvidenceClass::PotentiallyLossy,
-        )));
+        );
     }
 
     Ok(StreamFilterDecision::Unchanged)

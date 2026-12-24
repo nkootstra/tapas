@@ -41,7 +41,7 @@ fn compose_stats_index(argv: &[&[u8]], mut index: usize) -> Option<usize> {
         if !argument.starts_with(b"-") {
             return (argument == b"stats").then_some(index);
         }
-        if COMPOSE_BOOLEAN_OPTIONS.contains(&argument) {
+        if crate::catalog::is_word(COMPOSE_BOOLEAN_OPTIONS, argument) {
             index += 1;
         } else {
             index += option_consumption(argument, COMPOSE_VALUE_OPTIONS)?;

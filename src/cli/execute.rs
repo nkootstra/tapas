@@ -94,31 +94,31 @@ fn write_filters(stdout: &mut dyn Write) -> io::Result<i32> {
     writeln!(
         stdout,
         "Auto-wrap: {}",
-        catalog::AUTO_WRAP_COMMANDS.join("|")
+        catalog::piped!(catalog::AUTO_WRAP_COMMANDS)
     )?;
     writeln!(stdout)?;
     writeln!(
         stdout,
         "Transparent runners: {}",
-        catalog::TRANSPARENT_RUNNERS.join("|")
+        catalog::piped!(catalog::TRANSPARENT_RUNNERS)
     )?;
     writeln!(stdout)?;
     writeln!(
         stdout,
         "Compact routes: {}",
-        catalog::COMPACT_ROUTES.join("|")
+        catalog::piped!(catalog::COMPACT_ROUTES)
     )?;
     writeln!(stdout)?;
     writeln!(
         stdout,
         "Exact-output policies: {}",
-        catalog::EXACT_OUTPUT_BYPASSES.join("|")
+        catalog::piped!(catalog::EXACT_OUTPUT_BYPASSES)
     )?;
     writeln!(stdout)?;
     writeln!(
         stdout,
         "Inherited/stream policies: {}",
-        catalog::STREAM_WATCH_POLICIES.join("|")
+        catalog::piped!(catalog::STREAM_WATCH_POLICIES)
     )?;
     Ok(0)
 }

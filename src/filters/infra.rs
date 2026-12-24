@@ -5,7 +5,7 @@ use super::{
 };
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
-    crate::catalog::filter_family_handles(argv, crate::catalog::INFRA_FILTER_COMMANDS)
+    crate::catalog::family_handles!(argv, crate::catalog::INFRA_FILTER_COMMANDS)
 }
 
 pub fn dispatch_streams_argv(
@@ -97,7 +97,7 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             EvidenceClass::FactComplete,
-            |stdout, stderr| compact_logs(stdout, stderr, compose),
+            &|stdout, stderr| compact_logs(stdout, stderr, compose),
         ));
     }
 

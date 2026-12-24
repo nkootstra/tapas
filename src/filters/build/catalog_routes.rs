@@ -1,8 +1,9 @@
 use super::{append_line, contains_ignore_ascii_case, find_subslice, trim_ascii_end};
+use crate::catalog::words;
 use crate::filters::is_newline;
 
 pub(super) fn vite_route(argv: &[&[u8]]) -> bool {
-    argv.get(1) == Some(&b"build".as_slice()) && !has_before_terminator(argv, &[b"--watch"])
+    argv.get(1) == Some(&b"build".as_slice()) && !has_before_terminator(argv, b"--watch")
 }
 
 pub(super) fn matches_vite(stdout: &[u8], stderr: &[u8]) -> bool {
@@ -18,8 +19,8 @@ pub(super) fn matches_vite(stdout: &[u8], stderr: &[u8]) -> bool {
 
 pub(super) fn esbuild_route(argv: &[&[u8]]) -> bool {
     has_output_option(argv)
-        && !has_before_terminator(argv, &[b"--watch", b"--serve"])
-        && !has_before_terminator(argv, &[b"--outfile=-", b"--outdir=-"])
+        && !has_before_terminator(argv, b"--watch --serve")
+        && !has_before_terminator(argv, b"--outfile=- --outdir=-")
 }
 
 pub(super) fn matches_esbuild(stdout: &[u8], stderr: &[u8]) -> bool {
@@ -115,14 +116,14 @@ fn has_output_option(argv: &[&[u8]]) -> bool {
     })
 }
 
-fn has_before_terminator(argv: &[&[u8]], options: &[&[u8]]) -> bool {
+fn has_before_terminator(argv: &[&[u8]], options: &[u8]) -> bool {
     crate::invocation_policy::options(argv)
         .iter()
         .any(|argument| {
-            options.iter().any(|option| {
-                *argument == *option
+            words(options).any(|option| {
+                *argument == option
                     || argument
-                        .strip_prefix(*option)
+                        .strip_prefix(option)
                         .is_some_and(|rest| rest.starts_with(b"="))
             })
         })

@@ -535,21 +535,9 @@ fn write_truncated_last_field(output: &mut Vec<u8>, field: &[u8]) {
 }
 
 pub(super) fn is_columnar_command(command: &[u8]) -> bool {
-    matches!(
+    crate::catalog::is_word(
+        b"docker docker-compose kubectl gh ps df systemctl lsof npm pnpm yarn brew bun",
         command,
-        b"docker"
-            | b"docker-compose"
-            | b"kubectl"
-            | b"gh"
-            | b"ps"
-            | b"df"
-            | b"systemctl"
-            | b"lsof"
-            | b"npm"
-            | b"pnpm"
-            | b"yarn"
-            | b"brew"
-            | b"bun"
     )
 }
 use super::strip_ansi;

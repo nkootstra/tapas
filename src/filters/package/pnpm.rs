@@ -152,14 +152,9 @@ pub(super) fn classify(argv: &[&[u8]]) -> Route {
     }
     let arguments = crate::invocation_policy::options(argv);
     if arguments.iter().any(|argument| {
-        matches!(
-            *argument,
-            b"--json"
-                | b"--parseable"
-                | b"--ndjson"
-                | b"--porcelain"
-                | b"--json-stream"
-                | b"--reporter"
+        crate::catalog::is_word(
+            b"--json --parseable --ndjson --porcelain --json-stream --reporter",
+            argument,
         ) || argument.starts_with(b"--json=")
             || argument.starts_with(b"--parseable=")
             || argument.starts_with(b"--reporter=")

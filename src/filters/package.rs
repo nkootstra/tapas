@@ -26,7 +26,7 @@ const TREE_PREFIXES: &[&[u8]] = &[
 ];
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
-    crate::catalog::filter_family_handles(argv, crate::catalog::PACKAGE_FILTER_COMMANDS)
+    crate::catalog::family_handles!(argv, crate::catalog::PACKAGE_FILTER_COMMANDS)
 }
 
 pub fn dispatch_streams_argv(
@@ -80,11 +80,7 @@ pub(crate) fn dispatch_streams_decision(
             && exit_code == 0
             && let Some(rows) = pip::compact_list(stdout, pip_list)
         {
-            return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
-                rows,
-                stderr.to_vec(),
-                EvidenceClass::FactComplete,
-            )));
+            return StreamFilterDecision::compacted(rows, stderr, EvidenceClass::FactComplete);
         }
         return Ok(StreamFilterDecision::Passthrough);
     }
@@ -130,11 +126,11 @@ pub(crate) fn dispatch_streams_decision(
         || command == b"npm" && matches!(arg1, b"ls" | b"list")
         || command == b"yarn" && arg1 == b"list";
     if package_tree_route && matches_package_tree(stdout) {
-        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+        return StreamFilterDecision::compacted(
             compact_package_tree(stdout, b""),
-            stderr.to_vec(),
+            stderr,
             EvidenceClass::PotentiallyLossy,
-        )));
+        );
     }
 
     let js_install_route = matches!(command, b"npm" | b"pnpm" | b"yarn" | b"bun")
@@ -161,7 +157,7 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             evidence,
-            compact_npm_install,
+            &compact_npm_install,
         ));
     }
 
@@ -181,7 +177,7 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             evidence,
-            compact_pip,
+            &compact_pip,
         ));
     }
 
@@ -193,7 +189,7 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             EvidenceClass::PotentiallyLossy,
-            compact_uv,
+            &compact_uv,
         ));
     }
 

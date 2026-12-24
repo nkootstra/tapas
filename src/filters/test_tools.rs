@@ -31,7 +31,7 @@ pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
     {
         return true;
     }
-    if !crate::catalog::filter_family_handles(argv, crate::catalog::TEST_TOOLS_FILTER_COMMANDS) {
+    if !crate::catalog::family_handles!(argv, crate::catalog::TEST_TOOLS_FILTER_COMMANDS) {
         return false;
     }
     matches!(
@@ -147,7 +147,7 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             EvidenceClass::PotentiallyLossy,
-            catalog_routes::compact_playwright,
+            &catalog_routes::compact_playwright,
         ));
     }
     if lossless
@@ -168,17 +168,13 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             EvidenceClass::PotentiallyLossy,
-            catalog_routes::compact_ctest,
+            &catalog_routes::compact_ctest,
         ));
     }
 
     if command == b"pytest" {
         if let Some(bytes) = pytest::compact_session(stdout, exit_code, !stderr.is_empty()) {
-            return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
-                bytes,
-                stderr.to_vec(),
-                EvidenceClass::FactComplete,
-            )));
+            return StreamFilterDecision::compacted(bytes, stderr, EvidenceClass::FactComplete);
         }
         if !stream_matches(stdout, stderr, matches_pytest) {
             return Ok(StreamFilterDecision::Unchanged);

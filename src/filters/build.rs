@@ -5,7 +5,7 @@ use super::{
 };
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
-    crate::catalog::filter_family_handles(argv, crate::catalog::BUILD_FILTER_COMMANDS)
+    crate::catalog::family_handles!(argv, crate::catalog::BUILD_FILTER_COMMANDS)
 }
 
 pub fn dispatch_streams_argv(
@@ -53,7 +53,7 @@ pub(crate) fn dispatch_streams_decision(
                 stdout,
                 stderr,
                 compact_evidence(exit_code),
-                prisma::compact,
+                &prisma::compact,
             ));
         }
         return Ok(StreamFilterDecision::Passthrough);
@@ -65,7 +65,7 @@ pub(crate) fn dispatch_streams_decision(
                     stdout,
                     stderr,
                     compact_evidence(exit_code),
-                    |stdout, stderr| {
+                    &|stdout, stderr| {
                         let mut output = Vec::with_capacity(stdout.len() + stderr.len());
                         output.extend_from_slice(stdout);
                         output.extend_from_slice(stderr);
@@ -109,7 +109,7 @@ pub(crate) fn dispatch_streams_decision(
                 stdout,
                 stderr,
                 EvidenceClass::PotentiallyLossy,
-                compact_build_output,
+                &compact_build_output,
             ));
         }
         if command == b"esbuild"
@@ -120,7 +120,7 @@ pub(crate) fn dispatch_streams_decision(
                 stdout,
                 stderr,
                 EvidenceClass::PotentiallyLossy,
-                catalog_routes::compact_esbuild,
+                &catalog_routes::compact_esbuild,
             ));
         }
         if command == b"cmake"
@@ -131,7 +131,7 @@ pub(crate) fn dispatch_streams_decision(
                 stdout,
                 stderr,
                 EvidenceClass::PotentiallyLossy,
-                catalog_routes::compact_cmake,
+                &catalog_routes::compact_cmake,
             ));
         }
     }
@@ -144,7 +144,7 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             compact_evidence(exit_code),
-            compact_build,
+            &compact_build,
         ));
     }
 
@@ -160,7 +160,7 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             compact_evidence(exit_code),
-            compact_build_output,
+            &compact_build_output,
         ));
     }
 
@@ -174,7 +174,7 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             compact_evidence(exit_code),
-            compact_dotnet,
+            &compact_dotnet,
         ));
     }
     if matches!(command, b"gradle" | b"gradlew")
@@ -184,7 +184,7 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             compact_evidence(exit_code),
-            compact_gradle,
+            &compact_gradle,
         ));
     }
     if matches!(command, b"mvn" | b"mvnw") && (matches_maven(stdout) || matches_maven(stderr)) {
@@ -192,7 +192,7 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             compact_evidence(exit_code),
-            compact_maven,
+            &compact_maven,
         ));
     }
     if matches!(command, b"swift" | b"xcodebuild") {
@@ -200,7 +200,7 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             compact_evidence(exit_code),
-            compact_apple_build,
+            &compact_apple_build,
         ));
     }
     if matches!(command, b"poetry" | b"pnpm" | b"npx" | b"bunx")
@@ -210,7 +210,7 @@ pub(crate) fn dispatch_streams_decision(
             stdout,
             stderr,
             compact_evidence(exit_code),
-            compact_package_tool,
+            &compact_package_tool,
         ));
     }
 
