@@ -4,6 +4,7 @@ use super::{
 };
 
 mod biome;
+mod findings;
 mod golangci_lint;
 mod lint;
 mod mypy;
@@ -15,6 +16,7 @@ mod ruff;
 
 use biome::classify_biome;
 pub(in crate::filters) use biome::{compact_biome_diagnostics, has_biome_report};
+use findings::Findings;
 use golangci_lint::classify_golangci_lint;
 use lint::{compact_lint, lint_reports_findings, matches_lint};
 pub(in crate::filters) use lint::{compact_lint_rows, has_lint_totals};
