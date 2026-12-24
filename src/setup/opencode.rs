@@ -3,9 +3,10 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use self::plugin::{
-    generate as opencode_plugin, owned_matches as opencode_owned_matches,
-    ownership as opencode_ownership, paths_are_utf8 as opencode_paths_are_utf8,
+    generate as opencode_plugin, ownership as opencode_ownership,
+    paths_are_utf8 as opencode_paths_are_utf8,
 };
+pub(super) use self::plugin::{owned_executable, owned_matches};
 use self::predecessor::{
     Predecessor, contains_predecessor_marker, opencode_config_without_predecessors,
     opencode_external_conflicts, opencode_predecessors, smll_digest,
@@ -81,7 +82,7 @@ fn setup_opencode(
             return Ok(1);
         }
         (Ownership::Valid(owned), Some(bytes))
-            if !opencode_owned_matches(owned, &location.config_path, bytes) =>
+            if !owned_matches(owned, &location.config_path, bytes) =>
         {
             stderr.write_all(
                 b"tapas-owned OpenCode plugin was modified or relocated; no files were changed\n",
@@ -363,7 +364,7 @@ fn unsetup_opencode(
         stderr.write_all(b"tapas-owned OpenCode plugin is missing; no file was removed\n")?;
         return Ok(1);
     };
-    if !opencode_owned_matches(&owned, &location.config_path, &current) {
+    if !owned_matches(&owned, &location.config_path, &current) {
         stderr.write_all(
             b"tapas-owned OpenCode plugin was modified or relocated; no file was removed\n",
         )?;

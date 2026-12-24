@@ -1,4 +1,6 @@
-use std::path::Path;
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 
 use super::super::json::{self, Value};
 
@@ -82,10 +84,17 @@ pub(super) fn ownership(path: &Path, executable: &Path, content: &[u8]) -> Value
     ])
 }
 
-pub(super) fn owned_matches(owned: &Value, path: &Path, content: &[u8]) -> bool {
+pub(in crate::setup) fn owned_matches(owned: &Value, path: &Path, content: &[u8]) -> bool {
     matches!(owned.get(b"kind"), Some(Value::String(kind)) if kind == b"opencode-plugin")
         && matches!(owned.get(b"path"), Some(Value::String(value)) if value == path.as_os_str().as_encoded_bytes())
         && matches!(owned.get(b"content"), Some(Value::String(value)) if value == content)
+}
+
+pub(in crate::setup) fn owned_executable(owned: &Value) -> Option<PathBuf> {
+    let Value::String(path) = owned.get(b"executable")? else {
+        return None;
+    };
+    Some(PathBuf::from(OsStr::from_bytes(path)))
 }
 
 #[cfg(test)]

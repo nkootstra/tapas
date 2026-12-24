@@ -50,6 +50,7 @@ pub(super) fn run(
             crate::setup::hook_eval_for_target(target, stdin, stdout, stderr, self_check)
         }
         Invocation::Setup(request) => crate::setup::configure_request(request, stdout, stderr),
+        Invocation::CheckSetup => crate::setup::check(stdout, stderr),
         Invocation::Plugin(action) => match crate::plugins::manage(action, stdout) {
             Ok(code) => Ok(code),
             Err(error)

@@ -19,6 +19,7 @@ pub enum Mode {
     GroupHits,
     Setup,
     Unsetup,
+    CheckSetup,
 }
 
 #[derive(Clone, Copy)]
@@ -202,6 +203,14 @@ pub const COMMANDS: &[Command] = &[
         description: "Remove an agent integration",
         show_in_options: false,
         completion: Completion::TargetOptions { force_for: None },
+    },
+    Command {
+        mode: Mode::CheckSetup,
+        names: &["--check-setup"],
+        usage: &["tapas --check-setup"],
+        description: "Check that agents still run their hook",
+        show_in_options: true,
+        completion: Completion::None,
     },
 ];
 

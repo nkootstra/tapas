@@ -88,7 +88,7 @@ impl SetupContext {
     }
 }
 
-fn nonempty_env(variable: &str) -> Option<PathBuf> {
+pub(super) fn nonempty_env(variable: &str) -> Option<PathBuf> {
     std::env::var_os(variable)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
