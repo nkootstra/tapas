@@ -756,3 +756,28 @@ fn biome_unknown_shapes_and_other_reporters_pass_through() {
     .unwrap();
     assert_eq!(output.stdout.as_slice(), BIOME_CHECK.as_bytes());
 }
+
+#[test]
+fn biome_reports_are_shortened_in_color_and_inside_scripts() {
+    // Cut from Biome 2.6 runs; `biome ci` colors its report in a pipe.
+    let report = "\x1b[0msrc/a.ts\x1b[0m:\x1b[0m6:20 \x1b]8;;https://biomejs.dev/linter/rules/no-debugger\x1b\\lint/suspicious/noDebugger\x1b]8;;\x1b\\ ━━━━━━━━━━\x1b[0m\n\n  \x1b[31m✖\x1b[0m This is an unexpected use of the debugger statement.\n  \n  > 6 │   debugger;\n      │   ^^^^^^^^^\n  \n\nChecked 3 files in 6ms. No fixes applied.\n\x1b[31mFound 1 error.\x1b[0m\nci ━━━━━━━━━━\n\n  ✖ Some errors were emitted while running checks.\n  \n\n";
+    let short = "src/a.ts:6:20 lint/suspicious/noDebugger ✖ This is an unexpected use of the debugger statement.\nChecked 3 files in 6ms. No fixes applied.\nFound 1 error.\nci ✖ Some errors were emitted while running checks.\n";
+    let direct =
+        diagnostics::dispatch_streams_argv(&[b"biome", b"ci"], b"", report.as_bytes(), 1, false)
+            .unwrap();
+    assert_eq!(String::from_utf8(direct.stderr).unwrap(), short);
+
+    let other = "  3 routes built\nerror: script \"lint\" exited with code 1\n";
+    let script = tapas::filters::test_tools::dispatch_streams_argv(
+        &[b"bun", b"run", b"check"],
+        format!("$ biome ci && build\n{report}{other}").as_bytes(),
+        b"",
+        1,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(script.stdout).unwrap(),
+        format!("$ biome ci && build\n{short}{other}")
+    );
+}
