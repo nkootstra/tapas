@@ -62,9 +62,13 @@ fn node_total(line: &[u8]) -> Option<&[u8]> {
 
 pub(super) fn apply_js_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     let output = if matches_node_test(stdout) || matches_node_test(stderr) {
-        [compact_node_test(stdout), compact_node_test(stderr)].concat()
+        [
+            compact_node_test(stdout, false),
+            compact_node_test(stderr, false),
+        ]
+        .concat()
     } else {
-        [compact_mocha(stdout), compact_mocha(stderr)].concat()
+        [compact_mocha(stdout, false), compact_mocha(stderr, false)].concat()
     };
     Some(if output.is_empty() {
         b"all tests passed\n".to_vec()
@@ -73,11 +77,13 @@ pub(super) fn apply_js_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     })
 }
 
+/// Compacts the output of a command that failed or did more than test, so its
+/// other lines matter even when no test failed.
 pub(super) fn compact_js_test(input: &[u8]) -> Vec<u8> {
     if matches_node_test(input) {
-        compact_node_test(input)
+        compact_node_test(input, true)
     } else if matches_mocha(input) {
-        compact_mocha(input)
+        compact_mocha(input, true)
     } else {
         input.to_vec()
     }
@@ -85,9 +91,9 @@ pub(super) fn compact_js_test(input: &[u8]) -> Vec<u8> {
 
 /// Drops passing tests. A failing run keeps every other line, because what a
 /// test printed can explain why it failed.
-fn compact_mocha(input: &[u8]) -> Vec<u8> {
+fn compact_mocha(input: &[u8], keep_text: bool) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
-    let failing = has_number_summary_line(input, b" failing");
+    let keep_text = keep_text || has_number_summary_line(input, b" failing");
     for raw in input.split(is_newline) {
         let stripped = strip_ansi(raw);
         let line = stripped.trim_ascii_end();
@@ -97,7 +103,7 @@ fn compact_mocha(input: &[u8]) -> Vec<u8> {
             .any(|marker| is_number_summary(text, marker))
         {
             append_line(&mut output, text);
-        } else if failing
+        } else if keep_text
             && !text.is_empty()
             && !starts_with_unicode_pass(text)
             && !is_dependency_frame(text)
@@ -110,13 +116,14 @@ fn compact_mocha(input: &[u8]) -> Vec<u8> {
 
 /// Drops passing tests, totals of zero and Node's own stack frames. A failing
 /// run keeps every other line.
-fn compact_node_test(input: &[u8]) -> Vec<u8> {
+fn compact_node_test(input: &[u8], keep_text: bool) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let lines: Vec<_> = input.split(is_newline).map(strip_ansi).collect();
     // Older versions of Node print no count of cancelled tests.
-    let failing = ![b"fail 0".as_slice(), b"cancelled 0"]
-        .iter()
-        .all(|total| lines.iter().any(|line| node_total(line) == Some(total)));
+    let keep_text = keep_text
+        || ![b"fail 0".as_slice(), b"cancelled 0"]
+            .iter()
+            .all(|total| lines.iter().any(|line| node_total(line) == Some(total)));
     let mut index = 0;
     while let Some(line) = lines.get(index) {
         let line = line.trim_ascii_end();
@@ -151,7 +158,7 @@ fn compact_node_test(input: &[u8]) -> Vec<u8> {
             || is_node_progress(text)
             || is_dependency_frame(text)
             || is_node_yaml_frame(text)
-            || !failing && line.starts_with(b"#")
+            || !keep_text && line.starts_with(b"#")
         {
             continue;
         }

@@ -40,7 +40,12 @@ pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
     ) || command == b"cargo" && arg1 == b"test"
         || command == b"go" && arg1 == b"test"
         || command == b"node" && arg1 == b"--test"
-        || matches!(command, b"npm" | b"pnpm" | b"yarn" | b"bun") && arg1 == b"test"
+        || is_script_runner(command)
+        || command == b"turbo"
+}
+
+fn is_script_runner(command: &[u8]) -> bool {
+    matches!(command, b"npm" | b"pnpm" | b"yarn" | b"bun")
 }
 
 pub fn matches(input: &[u8]) -> bool {
@@ -157,7 +162,7 @@ pub(crate) fn dispatch_streams_decision(
     {
         return Ok(StreamFilterDecision::Unchanged);
     }
-    let script_test = arg1 == b"test" && matches!(command, b"npm" | b"pnpm" | b"yarn" | b"bun");
+    let script_test = arg1 == b"test" && is_script_runner(command);
 
     if exit_code == 0
         && command == b"ctest"
@@ -196,6 +201,17 @@ pub(crate) fn dispatch_streams_decision(
             Some(cargo::compact(stream))
         }));
     }
+    if is_script_runner(command) || command == b"turbo" {
+        if let Some(bytes) = script::compact_turbo(stdout) {
+            return StreamFilterDecision::compacted(bytes, stderr, EvidenceClass::FactComplete);
+        }
+        if !script_test || exit_code != 0 {
+            let script = Script::detect(&[stdout, stderr]);
+            return Ok(changed_streams(stdout, stderr, |stream| {
+                script.compact(stream)
+            }));
+        }
+    }
     let jest = (matches!(command, b"jest" | b"vitest") || script_test)
         && stream_matches(stdout, stderr, matches_jest);
     let js_test = !jest
@@ -204,16 +220,7 @@ pub(crate) fn dispatch_streams_decision(
     if exit_code != 0 && (jest || js_test) {
         // Vitest prints its totals on one stream and the failures on the other.
         let compact = if jest { jest::compact } else { compact_js_test };
-        let output = StreamFilterOutput::new(
-            compact(stdout),
-            compact(stderr),
-            EvidenceClass::FactComplete,
-        );
-        return Ok(if output.stdout == stdout && output.stderr == stderr {
-            StreamFilterDecision::Unchanged
-        } else {
-            StreamFilterDecision::Applied(output)
-        });
+        return Ok(changed_streams(stdout, stderr, compact));
     }
     if command == b"go" && arg1 == b"test" && matches_go_test(stdout) {
         // Build errors are on stderr, which stays as it is.
@@ -244,6 +251,23 @@ pub(crate) fn dispatch_streams_decision(
         || StreamFilterDecision::Unchanged,
         |(matches, compact)| apply_test_compaction(stdout, stderr, exit_code, matches, compact),
     ))
+}
+
+fn changed_streams(
+    stdout: &[u8],
+    stderr: &[u8],
+    compact: impl Fn(&[u8]) -> Vec<u8>,
+) -> StreamFilterDecision {
+    let output = StreamFilterOutput::new(
+        compact(stdout),
+        compact(stderr),
+        EvidenceClass::FactComplete,
+    );
+    if output.stdout == stdout && output.stderr == stderr {
+        StreamFilterDecision::Unchanged
+    } else {
+        StreamFilterDecision::Applied(output)
+    }
 }
 
 /// Compacts the stream holding the report and keeps the other as it is. A
@@ -323,6 +347,7 @@ mod jest;
 mod nextest;
 mod pytest;
 mod rspec;
+mod script;
 mod tsc;
 
 use cargo::{apply_cargo_test, matches_cargo_test};
@@ -330,6 +355,7 @@ use go::{apply_go_test, matches_go_test};
 use javascript::{apply_js_test, compact_js_test, matches_js_test};
 use jest::{apply_jest, matches_jest};
 use pytest::{apply_pytest, matches_pytest};
+use script::Script;
 use tsc::{apply_tsc, matches_tsc};
 
 #[cfg(test)]

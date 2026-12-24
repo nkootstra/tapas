@@ -420,6 +420,119 @@ fn tsc_keeps_every_place_and_the_explanation_of_an_error() {
 }
 
 #[test]
+fn package_scripts_shorten_the_reports_they_print_and_keep_the_rest() {
+    let stdout = concat!(
+        "\n> web@1.0.0 check\n> lint && tsc && vitest run\n\n",
+        "warning: unused variable\n",
+        "src/a.ts(7,13): error TS2304: Cannot find name 'x'.\n",
+        "src/a.ts(8,13): error TS2304: Cannot find name 'x'.\n",
+        "\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n",
+        "   Start at  22:27:56\n   Duration  103ms\n",
+    );
+    let stderr = concat!(
+        " FAIL  a.test.ts > adds\n",
+        "AssertionError: expected 1 to be 2\n",
+        " \u{276f} a.test.ts:3:4\n",
+        "      1| import { x } from 'x';\n",
+        "      3| expect(1).toBe(2);\n",
+        "       |           ^\n",
+        "npm error Lifecycle script `check` failed with error:\n",
+        "npm error code 1\nnpm error path /r/web\n",
+        "npm error workspace web@1.0.0\n",
+    );
+    let shown = concat!(
+        "> web@1.0.0 check\n> lint && tsc && vitest run\n",
+        "warning: unused variable\n",
+        "src/a.ts:7:13, 8:13 TS2304: Cannot find name 'x'.\n",
+        " Test Files  1 failed (1)\n      Tests  1 failed (1)\n",
+    );
+    let shown_errors = concat!(
+        " FAIL  a.test.ts > adds\n",
+        "AssertionError: expected 1 to be 2\n",
+        " \u{276f} a.test.ts:3:4\n",
+        "3| expect(1).toBe(2);\n",
+        "npm error code 1\n",
+    );
+
+    for argv in [
+        ["npm", "run", "check"],
+        ["pnpm", "vitest", "run"],
+        ["bun", "run", "check"],
+    ] {
+        let argv = argv.map(str::as_bytes);
+        let output = test_tools::dispatch_streams_argv(
+            &argv,
+            stdout.as_bytes(),
+            stderr.as_bytes(),
+            1,
+            false,
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), shown);
+        assert_eq!(String::from_utf8(output.stderr).unwrap(), shown_errors);
+    }
+
+    // A script that passed may have printed more than its tests.
+    for (argv, input, expected) in [
+        (
+            ["npm", "run", "check"],
+            "warning: unused\n\n  \u{2713} adds\n\n  1 passing (2ms)\n",
+            "warning: unused\n1 passing (2ms)\n",
+        ),
+        (
+            ["npm", "run", "report"],
+            "Tests: 3\nPASS rate\n\n12 | 13\n",
+            "Tests: 3\nPASS rate\n\n12 | 13\n",
+        ),
+    ] {
+        let argv = argv.map(str::as_bytes);
+        let output =
+            test_tools::dispatch_streams_argv(&argv, input.as_bytes(), b"", 0, false).unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    }
+}
+
+#[test]
+fn turbo_output_is_grouped_by_task() {
+    let input = concat!(
+        "   \u{2022} turbo 2.11.17\n",
+        "   \u{2022} Packages in scope: @acme/api, web\n",
+        "   \u{2022} Running lint, typecheck in 2 packages\n\n",
+        "web:lint: cache miss, executing 1c7eac1a45985fd0\n",
+        "@acme/api:typecheck: cache miss, executing 1f759d2147c4251e\n",
+        "@acme/api:lint: cache hit, replaying logs 142f8dfed7eac32a\n",
+        "web:lint: \n",
+        "web:lint: > web@1.0.0 lint\n",
+        "web:lint: > eslint .\n",
+        "@acme/api:lint: $ eslint .\n",
+        "@acme/api:typecheck: $ tsc\n",
+        "@acme/api:typecheck: src/a.ts(7,13): error TS2304: Cannot find name 'x'.\n",
+        "web:lint: /r/web/a.js\n",
+        "@acme/api:typecheck: src/a.ts(8,13): error TS2304: Cannot find name 'x'.\n",
+        "web:lint:   1:1  warning  no-console\n\n",
+        " Tasks:    2 successful, 3 total\n",
+        "Cached:    1 cached, 3 total\n",
+        "Failed:    @acme/api#typecheck\n",
+    );
+    let expected = concat!(
+        "   \u{2022} Running lint, typecheck in 2 packages\n",
+        "web:lint:\n> eslint .\n/r/web/a.js\n  1:1  warning  no-console\n",
+        "@acme/api:typecheck:\n$ tsc\n",
+        "src/a.ts:7:13, 8:13 TS2304: Cannot find name 'x'.\n",
+        " Tasks:    2 successful, 3 total\n",
+        "Cached:    1 cached, 3 total\n",
+        "Failed:    @acme/api#typecheck\n",
+    );
+
+    for argv in [["turbo", "run", "lint"], ["bun", "run", "check"]] {
+        let argv = argv.map(str::as_bytes);
+        let output =
+            test_tools::dispatch_streams_argv(&argv, input.as_bytes(), b"", 1, false).unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    }
+}
+
+#[test]
 fn go_test_pipe_filter_matches_the_pinned_oracle() {
     let input = fixture("go_test_v.txt");
     let expected = concat!(
