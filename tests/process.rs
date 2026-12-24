@@ -1427,6 +1427,26 @@ fn filtered_human_ls_uses_the_stable_c_locale() {
 }
 
 #[test]
+fn a_rewrite_that_saves_nothing_shows_the_original_output() {
+    let ls = FakeCommand::new(
+        "ls",
+        b"#!/bin/sh\nprintf 'lib\\nmain.rs\\n\\nsrc/lib:\\na.rs\\nb.rs\\nc.rs\\n'\n",
+    );
+    let output = tapas(&[ls.path().to_str().unwrap(), "-R", "src"], b"", &[]);
+    assert_eq!(
+        output.stdout,
+        b"lib\nmain.rs\n\nsrc/lib:\na.rs\nb.rs\nc.rs\n"
+    );
+}
+
+#[test]
+fn a_short_secret_stays_masked_when_the_mask_is_longer() {
+    let env = FakeCommand::new("env", b"#!/bin/sh\nprintf 'API_TOKEN=x\\n'\n");
+    let output = tapas(&[env.path().to_str().unwrap()], b"", &[]);
+    assert_eq!(output.stdout, b"API_TOKEN=****\n");
+}
+
+#[test]
 fn repeated_live_log_lines_flush_before_the_child_exits() {
     let docker = FakeCommand::new(
         "docker",

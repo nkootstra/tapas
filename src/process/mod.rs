@@ -440,6 +440,16 @@ fn filter_finished<'a>(
     if captured.exit_code != 0 && changed && filtered.evidence == EvidenceClass::PotentiallyLossy {
         return (passthrough_streams(captured), false);
     }
+    // A rewrite that saves nothing only moves the output away from what the
+    // command printed. Masked secrets in `env` output may take more room.
+    let shown = filtered.stdout.len() + filtered.stderr.len();
+    if changed
+        && captured.input_bytes > 0
+        && shown >= captured.input_bytes
+        && !command_is(filter_argv, b"env")
+    {
+        return (passthrough_streams(captured), false);
+    }
     (filtered, changed)
 }
 
