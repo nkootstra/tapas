@@ -29,4 +29,6 @@ tapas --plugin untrust acme-tools
 
 User bindings are local. Project bindings live in `.tapas.json` and remain inactive until that exact repository configuration is approved. Path trust accepts updates to the executable at the trusted path; pinned trust requires the recorded SHA-256. Re-run `check`, inspect changes, and pin again when adopting a new version.
 
+To only remove lines you do not need a program: see [`acme-build.rules`](acme-build.rules) and the [rule file format](../../README.md#filter-rule-files).
+
 Plugins reduce decoded output bytes sent to agents. That is not a promise about exact tokenizer counts, which differ by model and tokenizer. The fixtures contain verbose inputs and exact compact outputs used by both examples and CI.

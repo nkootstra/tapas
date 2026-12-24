@@ -128,7 +128,8 @@ pub(super) fn trusted_plugin_path(path: &Path) -> io::Result<PathBuf> {
     }
     let path = fs::canonicalize(path)?;
     let metadata = fs::metadata(&path)?;
-    if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
+    if !metadata.is_file() || !super::is_rules(&path) && metadata.permissions().mode() & 0o111 == 0
+    {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "plugin must be a regular executable file",

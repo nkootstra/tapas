@@ -13,8 +13,10 @@ use std::time::{Duration, Instant};
 
 use crate::json::Value;
 mod base64;
+mod rules;
 mod trust;
 
+use rules::is_rules;
 use trust::{ExecutableSnapshot, sha256, sha256_bytes, trusted_plugin_path, valid_sha256};
 
 macro_rules! json {
@@ -179,13 +181,17 @@ pub fn manage(action: Management<'_>, stdout: &mut dyn Write) -> io::Result<i32>
                     "plugin SHA-256 does not match",
                 ));
             }
+            let rules = is_rules(&path);
+            if rules {
+                rules::check(&path, Some(&actual), stdout)?;
+            }
             let path = path.to_str().ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidInput, "plugin path must be UTF-8")
             })?;
             state["plugins"][id] = json!({
                 "path": path,
                 "sha256": actual,
-                "pinned": pinned || expected.is_some(),
+                "pinned": pinned || rules || expected.is_some(),
             });
             write_state("plugins.json", &state)?;
             writeln!(stdout, "trusted local plugin {id}")?;
@@ -317,6 +323,9 @@ pub fn manage(action: Management<'_>, stdout: &mut dyn Write) -> io::Result<i32>
                 ));
             }
             let digest = expected.unwrap_or(actual);
+            if is_rules(Path::new(path)) {
+                rules::check(Path::new(path), Some(&digest), stdout)?;
+            }
             plugin["sha256"] = Value::from(digest);
             plugin["pinned"] = Value::Bool(true);
             write_state("plugins.json", &state)?;
@@ -328,6 +337,15 @@ pub fn manage(action: Management<'_>, stdout: &mut dyn Write) -> io::Result<i32>
             let plugin = state["plugins"]
                 .get_mut(id.as_bytes())
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "plugin is not trusted"))?;
+            if plugin["path"]
+                .as_str()
+                .is_some_and(|path| is_rules(Path::new(path)))
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "rule files are always pinned",
+                ));
+            }
             plugin["pinned"] = Value::Bool(false);
             write_state("plugins.json", &state)?;
             writeln!(stdout, "unpinned {id}")?;
@@ -453,6 +471,9 @@ fn resolution_report(argv: &[OsString]) -> io::Result<Value> {
     let pinned = plugin["pinned"] == true;
     let disposition = if pinned && current.as_deref() != trusted {
         "integrity-mismatch"
+    } else if is_rules(Path::new(path)) && !rules::covers(Path::new(path), argv) {
+        // The rule names another command than its binding does.
+        "no-match"
     } else {
         "active"
     };
@@ -582,6 +603,26 @@ fn dispatch_inner(
     }
     if route.pinned && live["sha256"].as_str() != Some(route.digest.as_str()) {
         return Err(invalid_protocol("pinned plugin integrity changed"));
+    }
+    if is_rules(&route.path) {
+        let text = rules::read(&route.path, live["sha256"].as_str())?;
+        let rules = rules::parse(&text)?;
+        // A hand-written binding may name another command than the rule does.
+        let [stdout, stderr] = matches_prefix(&rules.command, argv)
+            .then(|| {
+                let streams = [
+                    std::str::from_utf8(stdout).ok()?,
+                    std::str::from_utf8(stderr).ok()?,
+                ];
+                rules.apply(streams, exit_code == 0)
+            })
+            .flatten()
+            .ok_or(io::ErrorKind::InvalidData)?;
+        return Ok(Transformed {
+            stdout: stdout.into_bytes(),
+            stderr: stderr.into_bytes(),
+            evidence: crate::filters::EvidenceClass::PotentiallyLossy,
+        });
     }
     let snapshot = ExecutableSnapshot::create(&route.path, &route.digest, &state_dir()?)?;
     let transformed = match run_plugin(
@@ -960,6 +1001,9 @@ fn check_conformance(
     expected_digest: Option<&str>,
     stdout: &mut dyn Write,
 ) -> io::Result<()> {
+    if is_rules(path) {
+        return rules::check(path, expected_digest, stdout);
+    }
     #[derive(Clone, Copy)]
     enum Expected {
         Transform,
@@ -1075,14 +1119,15 @@ fn best_binding<'a>(
 ) -> Option<&'a Value> {
     bindings
         .into_iter()
-        .filter(|binding| matches_prefix(binding, argv))
+        .filter(|binding| {
+            binding["command"]
+                .as_array()
+                .is_some_and(|prefix| matches_prefix(prefix, argv))
+        })
         .max_by_key(|binding| binding["command"].as_array().map_or(0, Vec::len))
 }
 
-fn matches_prefix(binding: &Value, argv: &[OsString]) -> bool {
-    let Some(prefix) = binding["command"].as_array() else {
-        return false;
-    };
+fn matches_prefix(prefix: &[Value], argv: &[OsString]) -> bool {
     prefix.len() <= argv.len()
         && prefix
             .iter()
@@ -1293,7 +1338,7 @@ fn read_limited(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
     if bytes.len() > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "plugin state exceeds 1 MiB",
+            "file exceeds 1 MiB",
         ));
     }
     Ok(bytes)
@@ -1314,7 +1359,7 @@ fn write_file_atomic(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     if bytes.len() > 1024 * 1024 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "plugin state exceeds 1 MiB",
+            "file exceeds 1 MiB",
         ));
     }
     let directory = path.parent().expect("state file parent");
