@@ -43,7 +43,7 @@
     "pip_install": "tests/filters_package.rs::pip_install_summarizes_progress_and_keeps_the_result",
     "playwright_test": "tests/filters_test_tools.rs::ctest_and_playwright_routes_require_known_finite_human_modes",
     "pytest": "tests/filters_test_tools.rs::stream_dispatch_routes_direct_and_script_test_runners",
-    "ruff": "tests/filters_diagnostics.rs::ruff_preserves_full_human_diagnostic_context",
+    "ruff": "tests/filters_diagnostics.rs::ruff_full_reports_keep_rule_location_and_help_without_source",
     "mypy": "tests/filters_diagnostics.rs::mypy_keeps_diagnostics_summaries_and_pretty_carets",
     "go_test": "tests/filters_test_tools.rs::stream_dispatch_routes_direct_and_script_test_runners",
     "golangci_lint": "tests/filters_diagnostics.rs::golangci_lint_run_compacts_human_diagnostics_per_stream",

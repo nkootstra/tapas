@@ -1,5 +1,5 @@
 use super::append_line;
-use crate::filters::{is_newline, is_space};
+use crate::filters::{find_subslice, is_newline, starts_with_any, strip_ansi_csi};
 
 pub(super) fn route(argv: &[&[u8]]) -> bool {
     matches!(
@@ -8,63 +8,41 @@ pub(super) fn route(argv: &[&[u8]]) -> bool {
     )
 }
 
+/// Drops passed tests, build progress and rules. Compiler warnings, slow and
+/// leaky tests and the output of failed tests stay.
 pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
-    let lines: Vec<&[u8]> = input.split(is_newline).collect();
-    let has_start = lines.iter().any(|line| {
-        let line = line.trim_ascii();
-        line.starts_with(b"Starting ")
-            && line
-                .windows(b" tests across ".len())
-                .any(|part| part == b" tests across ")
-    });
-    let has_summary = lines
-        .iter()
-        .any(|line| line.trim_ascii().starts_with(b"Summary [") && line.contains(&b':'));
-    if !has_start || !has_summary {
-        return None;
-    }
-
-    let first_failure = lines
-        .iter()
-        .position(|line| is_unsuccessful_status(line.trim_ascii()));
+    let mut has_start = false;
+    let mut has_summary = false;
     let mut output = Vec::new();
-    for (index, line) in lines.into_iter().enumerate() {
-        let classified = line.trim_ascii();
-        if classified.is_empty() {
+    for raw in input.split(is_newline) {
+        let clean = strip_ansi_csi(raw);
+        let line = clean.trim_ascii();
+        if line.starts_with(b"Starting ")
+            && (find_subslice(line, b" tests across ").is_some()
+                || find_subslice(line, b" test across ").is_some())
+        {
+            has_start = true;
             continue;
         }
-        if classified.starts_with(b"Summary [")
-            || first_failure.is_some_and(|failure| index >= failure)
-                && !classified.starts_with(b"PASS [")
-        {
-            append_line(&mut output, line.trim_ascii_end());
+        has_summary |= line.starts_with(b"Summary [");
+        if !is_noise(line) {
+            append_line(&mut output, clean.trim_ascii_end());
         }
     }
-    Some(output)
+    (has_start && has_summary).then_some(output)
 }
 
-fn is_unsuccessful_status(line: &[u8]) -> bool {
-    let Some(bracket) = line.iter().position(|byte| *byte == b'[') else {
-        return false;
-    };
-    let status = line[..bracket].trim_ascii_end();
-
-    matches!(
-        status,
-        b"FAIL" | b"FAIL + LEAK" | b"XFAIL" | b"LEAK-FAIL" | b"TIMEOUT" | b"ABORT"
-    ) || status.starts_with(b"SIG")
-        || status.starts_with(b"ABORT SIG ")
-        || status.starts_with(b"FLKY-FL ")
-        || is_unsuccessful_retry(status)
-}
-
-fn is_unsuccessful_retry(status: &[u8]) -> bool {
-    let Some(status) = status.strip_prefix(b"TRY ") else {
-        return false;
-    };
-    let Some(outcome) = status.split(is_space).nth(1) else {
-        return false;
-    };
-
-    !matches!(outcome, b"PASS" | b"SLOW" | b"START" | b"TRMNTG")
+fn is_noise(line: &[u8]) -> bool {
+    line.is_empty()
+        || starts_with_any(
+            line,
+            &[
+                b"PASS [".as_slice(),
+                b"Nextest run ID ",
+                b"Compiling ",
+                b"Checking ",
+                b"Finished ",
+            ],
+        )
+        || line.chunks(3).all(|character| character == "─".as_bytes())
 }

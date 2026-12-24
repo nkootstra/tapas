@@ -50,21 +50,68 @@ pub(super) fn matches_playwright(stdout: &[u8], stderr: &[u8]) -> bool {
     })
 }
 
+/// Drops passed tests, progress and the source around a failing line. What the
+/// tests printed, failure blocks and the names in the summary stay.
 pub(super) fn compact_playwright(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
     for input in [stdout, stderr] {
+        let mut in_failure = false;
         for raw in input.split(is_newline) {
-            let line = raw.trim_ascii_end().trim_ascii_start();
-            if line.starts_with(b"Running ")
-                || playwright_summary(line)
-                || contains_ignore_ascii_case(line, b"error:")
-                || line.starts_with(b"at ")
+            let line = raw.trim_ascii_end();
+            let text = line.trim_ascii_start();
+            let title = without_rule(text);
+            if title.len() < text.len() {
+                in_failure = true;
+                let indent = line.len() - text.len();
+                output.extend_from_slice(&line[..indent]);
+                append_line(&mut output, title);
+                continue;
+            }
+            in_failure &= !playwright_summary(text);
+            if !is_dot_reporter_passes(text)
+                && !text.starts_with("✓".as_bytes())
+                && !is_line_reporter_progress(text)
+                && !(in_failure && is_source_context(text))
             {
                 append_line(&mut output, line);
             }
         }
     }
     output
+}
+
+/// `1) a.spec.js:3:1 › name ─────` without the rule at the end.
+fn without_rule(line: &[u8]) -> &[u8] {
+    let mut title = line;
+    while let Some(rest) = title.strip_suffix("─".as_bytes()) {
+        title = rest;
+    }
+    title.trim_ascii_end()
+}
+
+/// An empty line or one of only `·`.
+fn is_dot_reporter_passes(line: &[u8]) -> bool {
+    line.chunks(2).all(|dot| dot == "·".as_bytes())
+}
+
+/// `[2/3] a.spec.js:3:1 › name`
+fn is_line_reporter_progress(line: &[u8]) -> bool {
+    let digits = |text: &[u8]| !text.is_empty() && text.iter().all(u8::is_ascii_digit);
+    let Some(rest) = line.strip_prefix(b"[") else {
+        return false;
+    };
+    let count = rest.split(|byte| *byte == b']').next().unwrap_or_default();
+    count.len() < rest.len()
+        && count
+            .iter()
+            .position(|byte| *byte == b'/')
+            .is_some_and(|slash| digits(&count[..slash]) && digits(&count[slash + 1..]))
+}
+
+/// `2 | code` and `  |   ^` around the marked line `> 3 | code`.
+fn is_source_context(line: &[u8]) -> bool {
+    let digits = line.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    line[digits..].trim_ascii_start().starts_with(b"|")
 }
 
 fn reporter<'a>(argv: &'a [&'a [u8]]) -> Option<&'a [u8]> {

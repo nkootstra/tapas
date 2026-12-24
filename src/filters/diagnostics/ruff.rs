@@ -49,7 +49,9 @@ fn compact_full(lines: &[Cow<'_, [u8]>]) -> Option<Vec<u8>> {
             append_line(&mut output, line);
             in_diagnostic = false;
         } else if in_diagnostic {
-            append_line(&mut output, line);
+            if !line.is_empty() && !is_source_frame(line) {
+                append_line(&mut output, line.trim_ascii_start());
+            }
         } else if !line.is_empty() {
             return None;
         }
@@ -110,7 +112,32 @@ fn parse_concise_diagnostic(line: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
     Some((path, location, body))
 }
 
+/// Quoted source and the suggested edit below `help:`: `3 | code`, `  | ^^^`,
+/// `  - old` and `1 + new`. A marker with a label (`^^^ redefined here`) is not
+/// just source.
+fn is_source_frame(line: &[u8]) -> bool {
+    let line = line.trim_ascii_start();
+    let digits = line.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let numbered = digits > 0;
+    let line = line[digits..].trim_ascii_start();
+    match line {
+        b"..." => true,
+        [b'+' | b'-'] | [b'+' | b'-', b' ', ..] => true,
+        [b'|', rest @ ..] => {
+            let markers = rest.iter().take_while(|byte| b" |/_^-".contains(byte));
+            let markers = markers.count();
+            numbered
+                || markers == rest.len()
+                || !rest[..markers].contains(&b'^') && !rest[..markers].contains(&b'-')
+        }
+        _ => false,
+    }
+}
+
 fn is_rule_header(line: &[u8]) -> bool {
+    if line.starts_with(b"invalid-syntax: ") {
+        return true;
+    }
     let code = line
         .split(u8::is_ascii_whitespace)
         .next()
