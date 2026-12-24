@@ -1088,6 +1088,8 @@ fn claude_and_opencode_hooks_group_numbered_searches_after_head() {
             "grep -n -A3 x a.rs b.rs | head -5@",
             "grep -rn --include=*.rs x ~/web | head -5@",
             "D=/srv/web; grep -n 'x' $D/a.rs $D/b.rs | head -5@",
+            "grep -rn x src | tail -5@",
+            "grep -rn x src 2>/dev/null | grep -v 'a|b' | grep -iE \"c|d\" | head -5@",
         ] {
             let stdout = hook(&marked.replace('@', ""));
             let expected = marked.replace('@', &format!(" | '{executable}' --group-hits"));
@@ -1112,9 +1114,16 @@ fn claude_and_opencode_hooks_group_numbered_searches_after_head() {
             "cat x | grep -n y | head -5",
             "grep -rn x src | sort | head -5",
             "grep -rn x src | head -5 | wc -l",
-            "grep -rn x src | tail -5",
             "grep -rn x src | head -c 50",
             "grep -rn x src | head -n -5",
+            // These filters change lines, read other files or decide the exit code.
+            "grep -rn x src | grep -vn y | head -5",
+            "grep -rn x src | grep -o y | head -5",
+            "grep -rn x src | grep -c y | head -5",
+            "grep -rn x src | grep -v y z.rs | head -5",
+            "grep -rn x src | grep -v | head -5",
+            "grep -rn x src | grep -v $Y | head -5",
+            "grep -rn x src | grep -v y",
             // These counts can make `head` fail.
             "grep -rn x src | head -n 0",
             "grep -rn x src | head -99999999999999999999",
