@@ -1,5 +1,8 @@
+/// A branch such as `├── name` or `└─┬ name`, not the border of a drawn table.
 pub(super) fn unicode_tree_line(line: &[u8]) -> bool {
-    line.len() >= 3 && line[0] == 0xe2 && line[1] == 0x94 && matches!(line[2], 0x9c | 0x94 | 0x82)
+    ["├── ", "└── ", "├──\u{a0}", "└──\u{a0}", "├─┬ ", "└─┬ "]
+        .iter()
+        .any(|branch| line.starts_with(branch.as_bytes()))
 }
 
 pub(super) fn parse_ascii_tree_line(line: &[u8]) -> Option<(usize, &[u8])> {
