@@ -451,7 +451,7 @@ cargo build --locked --profile z
 cargo test --locked
 ```
 
-Published binaries also rebuild Rust's standard library without the code that names functions in a crash backtrace, which makes them about a quarter smaller. The build flags are unstable, so `RUSTC_BOOTSTRAP=1` allows them on the pinned compiler. To build the same way, use your own target:
+Published binaries also rebuild Rust's standard library without the code that names functions in a crash backtrace, which makes them about a quarter smaller. The build flags are unstable, so `RUSTC_BOOTSTRAP=1` allows them on the pinned compiler. The repository's Cargo configuration also turns off the compiler's function outlining, which made filters slower without making the download smaller. To build the same way, use your own target:
 
 ```sh
 rustup component add rust-src
