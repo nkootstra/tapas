@@ -130,7 +130,8 @@ impl Target {
     /// The variable that moves the agent's configuration directory.
     pub(super) const fn home_variable(self) -> Option<&'static str> {
         match self {
-            Self::Claude | Self::Cursor | Self::Droid => None,
+            Self::Claude => Some("CLAUDE_CONFIG_DIR"),
+            Self::Cursor | Self::Droid => None,
             Self::Codex => Some("CODEX_HOME"),
             Self::Copilot => Some("COPILOT_HOME"),
             Self::Gemini => Some("GEMINI_CLI_HOME"),
@@ -141,7 +142,7 @@ impl Target {
     /// `moved` is the value of [`Self::home_variable`].
     pub(super) fn install_path(self, home: &Path, moved: Option<&Path>) -> PathBuf {
         let directory = match self {
-            Self::Claude => home.join(".claude"),
+            Self::Claude => moved.map_or_else(|| home.join(".claude"), Path::to_path_buf),
             Self::Codex => moved.map_or_else(|| home.join(".codex"), Path::to_path_buf),
             Self::Copilot => moved
                 .map_or_else(|| home.join(".copilot"), Path::to_path_buf)
@@ -168,6 +169,11 @@ mod tests {
         let home = Path::new("/home/tester");
         for (target, moved, expected) in [
             (Target::Claude, None, "/home/tester/.claude/settings.json"),
+            (
+                Target::Claude,
+                Some("/client/claude"),
+                "/client/claude/settings.json",
+            ),
             (Target::Codex, None, "/home/tester/.codex/hooks.json"),
             (
                 Target::Codex,

@@ -1,7 +1,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
-use super::support::{TestHome, ownership_digest, replace_once, tapas};
+use super::support::{TestHome, ownership_digest, replace_once, tapas, tapas_with_env};
 
 #[test]
 fn setup_is_atomic_idempotent_private_and_preserves_unrelated_content() {
@@ -296,4 +296,30 @@ fn setup_rejects_ambiguous_json_and_ignores_unrelated_predecessor_text() {
             .windows(content.len() - 2)
             .any(|part| part == &content[..content.len() - 2])
     );
+}
+
+#[test]
+fn setup_moves_the_hook_to_the_directory_claude_code_reads() {
+    let home = TestHome::new();
+    let custom = home.path("custom-claude");
+    fs::create_dir_all(home.path(".claude")).unwrap();
+    fs::create_dir_all(&custom).unwrap();
+    let original = b"{\"theme\":\"dark\"}\n";
+    fs::write(home.path(".claude/settings.json"), original).unwrap();
+    assert!(tapas(&home, &["--setup", "claude"], b"").status.success());
+
+    let environment = [("CLAUDE_CONFIG_DIR", custom.as_path())];
+    let moved = tapas_with_env(&home, &["--setup", "claude"], b"", &environment);
+    assert!(moved.status.success(), "{:?}", moved.stderr);
+    assert_eq!(
+        fs::read(home.path(".claude/settings.json")).unwrap(),
+        original
+    );
+    let configured = fs::read_to_string(custom.join("settings.json")).unwrap();
+    assert!(configured.contains("--hook-eval claude"), "{configured}");
+
+    // Removal uses the recorded place, also without the variable.
+    let removed = tapas(&home, &["--unsetup", "claude"], b"");
+    assert!(removed.status.success(), "{:?}", removed.stderr);
+    assert!(!custom.join("settings.json").exists());
 }
