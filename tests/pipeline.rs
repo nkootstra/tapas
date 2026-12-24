@@ -298,17 +298,14 @@ fn pipe_chain_matches_container_package_and_curl_oracles() {
     assert_eq!(
         pipeline::filter_bytes(curl),
         concat!(
-            "* Connected to example.com (93.184.216.34) port 443\n",
             "> GET / HTTP/2\n",
             "> Host: example.com\n",
             "> User-Agent: curl/8.0.1\n",
             "> accept: */*\n",
-            ">\n",
             "< HTTP/2 200\n",
             "< content-type: text/html; charset=UTF-8\n",
             "< content-length: 182\n",
             "< date: Mon, 22 Apr 2024 12:00:00 GMT\n",
-            "<\n",
         )
         .as_bytes()
     );

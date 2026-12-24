@@ -69,7 +69,7 @@ pub(crate) fn dispatch_streams_decision(
     {
         return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
             stdout.to_vec(),
-            compact_curl(b"", stderr),
+            compact_curl(stderr),
             EvidenceClass::FactComplete,
         )));
     }

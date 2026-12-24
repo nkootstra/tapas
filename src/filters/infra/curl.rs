@@ -1,75 +1,28 @@
 use crate::filters::{is_newline, is_space, starts_with_any};
 
+/// Removes connection and TLS notes, byte counts and certificates from a verbose
+/// trace. Headers and every other `*` line, errors among them, stay.
 pub(super) fn compact_curl_trace(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let mut in_certificate = false;
-    let mut in_server_certificate = false;
-    let mut requests = 0usize;
 
     for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
-        if line.is_empty() {
-            continue;
-        }
-        if line.starts_with(b"{ [") || line.starts_with(b"} [") {
-            continue;
-        }
         if find_subslice(line, b"-----BEGIN CERTIFICATE-----").is_some() {
             in_certificate = true;
-            continue;
         }
         if in_certificate {
-            if find_subslice(line, b"-----END CERTIFICATE-----").is_some() {
-                in_certificate = false;
-            }
+            in_certificate = find_subslice(line, b"-----END CERTIFICATE-----").is_none();
             continue;
         }
-        if line.starts_with(b"* Server certificate:") {
-            in_server_certificate = true;
-            continue;
+        if !(line.is_empty()
+            || matches!(line, b"*" | b"> " | b">" | b"< " | b"<")
+            || line.starts_with(b"{ [")
+            || line.starts_with(b"} [")
+            || is_connection_noise(line))
+        {
+            append_line(&mut output, line);
         }
-        if in_server_certificate {
-            if line.first() == Some(&b'*') {
-                continue;
-            }
-            in_server_certificate = false;
-        }
-
-        match line[0] {
-            b'>' => {
-                if is_curl_request_line(line) {
-                    requests += 1;
-                    if requests <= 5 {
-                        append_line(&mut output, line);
-                    }
-                } else if requests <= 1 {
-                    append_line(&mut output, line);
-                }
-            }
-            b'<' => {
-                if line.starts_with(b"< HTTP/") {
-                    if requests <= 5 {
-                        append_line(&mut output, line);
-                    }
-                } else if requests <= 1
-                    || line.starts_with(b"< location:")
-                    || line.starts_with(b"< Location:")
-                {
-                    append_line(&mut output, line);
-                }
-            }
-            b'*' => {
-                if !drop_curl_meta(line) && keep_curl_meta(line) && requests <= 1 {
-                    append_line(&mut output, line);
-                }
-            }
-            _ => append_line(&mut output, line),
-        }
-    }
-    if requests > 1 {
-        output.push(b'(');
-        output.extend_from_slice(requests.to_string().as_bytes());
-        output.extend_from_slice(b" requests total)\n");
     }
     output
 }
@@ -84,63 +37,76 @@ fn is_curl_request_line(line: &[u8]) -> bool {
     space > 0 && after[..space].iter().all(u8::is_ascii_uppercase)
 }
 
-fn keep_curl_meta(line: &[u8]) -> bool {
+fn is_connection_noise(line: &[u8]) -> bool {
     starts_with_any(
         line,
         &[
-            b"* Connected to".as_slice(),
-            b"* Trying",
-            b"* Closing",
-            b"* Host:",
-            b"* Request completely sent",
-            b"* HTTP/",
-            b"* Mark bundle",
-            b"* schannel:",
-            b"* Rebuilt URL to:",
-            b"* Re-using existing connection",
-        ],
-    )
-}
-
-fn drop_curl_meta(line: &[u8]) -> bool {
-    starts_with_any(
-        line,
-        &[
-            b"* TLSv".as_slice(),
-            b"* SSL connection",
+            b"*   Trying ".as_slice(),
+            b"* Trying ",
+            b"* Connected to ",
+            b"* Connection #",
+            b"* Closing connection",
+            b"* closing connection #",
+            b"* shutting down connection #",
+            b"* Re-using existing ",
+            b"* Host ",
+            b"* IPv4:",
+            b"* IPv6:",
+            b"* Request completely sent off",
+            b"* upload completely sent off",
+            b"* HTTP 1.0, assume close after body",
+            b"* Mark bundle ",
+            b"* TLSv",
+            b"* (304) ",
+            b"* SSL connection using ",
+            b"* SSL certificate verify ok",
+            b"*  SSL certificate verify ok",
+            b"*   SSL certificate verify ok",
+            b"* successfully set certificate verify locations",
             b"* ALPN",
+            b"* Using HTTP",
+            b"* using HTTP",
+            b"* [HTTP/",
             b"* Server certificate:",
+            b"*  subject:",
             b"*   subject:",
+            b"*  issuer:",
             b"*   issuer:",
-            b"*   SSL certificate verify",
+            b"*  start date:",
             b"*   start date:",
+            b"*  expire date:",
             b"*   expire date:",
+            b"*  common name:",
             b"*   common name:",
+            b"*  subjectAltName:",
             b"*   subjectAltName:",
             b"*   using ",
-            b"* Server auth using",
-            b"* Using HTTP",
+            b"*   Certificate level ",
+            b"* Server auth using ",
             b"* schannel: encrypted data",
             b"* schannel: decrypted data",
+            b"* CAfile:",
             b"*  CAfile:",
+            b"* CApath:",
             b"*  CApath:",
         ],
     )
 }
 
-pub(super) fn compact_curl(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
+/// Summarizes one request with a 2xx response on one line. Another status keeps
+/// its response headers below that line. Redirects, several requests and interim
+/// responses get the trace instead.
+pub(super) fn compact_curl(trace: &[u8]) -> Vec<u8> {
     let mut method = b"".as_slice();
     let mut path = b"".as_slice();
-    let mut last_path = b"".as_slice();
     let mut host = b"".as_slice();
     let mut status = b"".as_slice();
     let mut content_type = b"".as_slice();
     let mut content_length = b"".as_slice();
     let mut request_count = 0usize;
     let mut status_count = 0usize;
-    let mut same_status = true;
-    let mut location_count = 0usize;
-    for raw in stderr.split(is_newline) {
+    let mut redirected = false;
+    for raw in trace.split(is_newline) {
         let line = raw.trim_ascii();
         if let Some(request) = line.strip_prefix(b"> ") {
             let fields = request.trim_ascii().split(is_space).collect::<Vec<_>>();
@@ -149,11 +115,8 @@ pub(super) fn compact_curl(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
                 && fields[2].starts_with(b"HTTP/")
             {
                 request_count += 1;
-                if request_count == 1 {
-                    method = fields[0];
-                    path = fields[1];
-                }
-                last_path = fields[1];
+                method = fields[0];
+                path = fields[1];
             }
         }
         if host.is_empty()
@@ -163,16 +126,9 @@ pub(super) fn compact_curl(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         }
         if line.starts_with(b"< HTTP/") {
             status_count += 1;
-            let current = line[2..].trim_ascii();
-            if status_count == 1 {
-                status = current;
-            } else if current != status {
-                same_status = false;
-            }
+            status = line[2..].trim_ascii();
         }
-        if strip_prefix_ignore_ascii_case(line, b"< location:").is_some() {
-            location_count += 1;
-        }
+        redirected |= strip_prefix_ignore_ascii_case(line, b"< location:").is_some();
         if content_type.is_empty()
             && let Some(value) = strip_prefix_ignore_ascii_case(line, b"< content-type:")
         {
@@ -188,30 +144,15 @@ pub(super) fn compact_curl(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
             content_length = value.trim_ascii();
         }
     }
-    let can_summarize = request_count > 0
-        && status_count > 0
-        && !status.is_empty()
-        && location_count == 0
-        && (request_count != 1 || status_count == 1)
-        && (request_count <= 1 || status_count == request_count && same_status);
-    if !can_summarize {
-        let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-        if !stdout.is_empty() {
-            output.extend_from_slice(b"--- headers ---\n");
-        }
-        output.extend_from_slice(&compact_curl_trace(stderr));
-        if !stdout.is_empty() {
-            output.extend_from_slice(b"--- body ---\n");
-            output.extend_from_slice(stdout);
-        }
-        return output;
+    if request_count != 1 || status_count != 1 || redirected {
+        return compact_curl_trace(trace);
     }
+    let success = status
+        .split(is_space)
+        .nth(1)
+        .is_some_and(|code| code.starts_with(b"2"));
 
     let mut output = b"curl ".to_vec();
-    if request_count > 1 {
-        output.extend_from_slice(request_count.to_string().as_bytes());
-        output.push(b' ');
-    }
     output.extend_from_slice(method);
     output.push(b' ');
     output.extend_from_slice(host);
@@ -221,26 +162,28 @@ pub(super) fn compact_curl(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         }
         output.extend_from_slice(path);
     }
-    if request_count > 1 && last_path != path {
-        output.extend_from_slice(b"..");
-        output.extend_from_slice(last_path);
-    }
     output.extend_from_slice(b" -> ");
     output.extend_from_slice(status);
-    if request_count > 1 {
-        output.extend_from_slice(b" x");
-        output.extend_from_slice(request_count.to_string().as_bytes());
-    }
-    if !content_type.is_empty() {
-        output.push(b' ');
-        output.extend_from_slice(content_type);
-    }
-    if request_count == 1 && !content_length.is_empty() {
-        output.extend_from_slice(b" len=");
-        output.extend_from_slice(content_length);
+    if success {
+        if !content_type.is_empty() {
+            output.push(b' ');
+            output.extend_from_slice(content_type);
+        }
+        if !content_length.is_empty() {
+            output.extend_from_slice(b" len=");
+            output.extend_from_slice(content_length);
+        }
     }
     output.push(b'\n');
-    output.extend_from_slice(stdout);
+    for raw in trace.split(is_newline) {
+        let line = raw.strip_suffix(b"\r").unwrap_or(raw);
+        let header =
+            !success && line.starts_with(b"< ") && !line.starts_with(b"< HTTP/") && line.len() > 2;
+        let note = line.starts_with(b"*") && line != b"*" && !is_connection_noise(line);
+        if header || note {
+            append_line(&mut output, line);
+        }
+    }
     output
 }
 
