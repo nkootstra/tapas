@@ -258,37 +258,8 @@ pub(crate) fn run_observed(
         return return_report(report, stderr, options.explain);
     }
 
-    // A transparent runner's package-install prelude belongs to the runner,
-    // not the inner command's formatter.
-    let transparent_runner = !std::ptr::eq(logical, argv);
-    let has_runner_prelude = transparent_runner
-        && (crate::filters::build::has_package_prelude(&captured.stdout)
-            || crate::filters::build::has_package_prelude(&captured.stderr));
-    let filter_argv = if transparent_runner && has_runner_prelude {
-        argv
-    } else {
-        logical
-    };
-    let filtered = filter_captured_output(filter_argv, &captured, lossless);
-    let changed =
-        filtered.stdout.as_ref() != captured.stdout || filtered.stderr.as_ref() != captured.stderr;
-    let failure_fell_open =
-        captured.exit_code != 0 && changed && filtered.evidence == EvidenceClass::PotentiallyLossy;
-    let visible_stdout = if failure_fell_open {
-        captured.stdout.as_slice()
-    } else {
-        filtered.stdout.as_ref()
-    };
-    let visible_stderr = if failure_fell_open {
-        captured.stderr.as_slice()
-    } else {
-        filtered.stderr.as_ref()
-    };
-    let (filter_name, evidence) = if failure_fell_open {
-        ("passthrough", EvidenceClass::ByteExact)
-    } else {
-        (filtered.filter_name, filtered.evidence)
-    };
+    let (filtered, changed) = filter_finished(argv, logical, &captured, lossless);
+    let (visible_stdout, visible_stderr) = (filtered.stdout.as_ref(), filtered.stderr.as_ref());
 
     let diagnostic_bytes = if visible_stdout.is_empty() && visible_stderr.is_empty() {
         let hint = no_output_hint(argv, captured.exit_code);
@@ -305,13 +276,13 @@ pub(crate) fn run_observed(
         input_bytes: captured.input_bytes,
         displayed_bytes: visible_stdout.len() + visible_stderr.len() + diagnostic_bytes,
         diagnostic_bytes,
-        filter_name,
+        filter_name: filtered.filter_name,
         plugin_id: None,
         plugin_disposition: None,
-        evidence,
+        evidence: filtered.evidence,
         capture_complete: true,
         capture_overflowed: false,
-        changed: changed && !failure_fell_open,
+        changed,
         lines_dropped: output_lines([&captured.stdout, &captured.stderr])
             .saturating_sub(output_lines([visible_stdout, visible_stderr])),
     };
@@ -395,6 +366,82 @@ const STREAM_FILTERS: &[StreamFilterSpec] = &[
         on_unchanged: OnUnchanged::Continue,
     },
 ];
+
+/// Filters the output of a command that ran without Tapas. `output` holds both
+/// streams as the agent received them. Returns `None` when the output stays as
+/// it is.
+pub(crate) fn filter_agent_output(
+    argv: &[OsString],
+    output: Vec<u8>,
+    exit_code: i32,
+) -> Option<(Vec<u8>, RunReport)> {
+    let invocation = classify(argv);
+    let logical = invocation.logical_argv;
+    if invocation.passthrough_reason.is_some()
+        || requests_exact_output(logical)
+        || is_raw_curl(logical)
+        || crate::environment::flag_on("TAPAS_LOSSLESS")
+        || merge_stream_decisions(classify_stream(logical), classify_stream(argv))
+            == StreamDecision::Inherit
+    {
+        return None;
+    }
+    let captured = capture::CapturedOutput {
+        input_bytes: output.len(),
+        stdout: output,
+        stderr: Vec::new(),
+        exit_code,
+        outcome: capture::CommandOutcome::Exited(exit_code),
+        incomplete: false,
+        streamed: false,
+        overflowed: false,
+    };
+    let (filtered, _) = filter_finished(argv, logical, &captured, false);
+    let visible = [filtered.stdout, filtered.stderr].concat();
+    if visible.len() >= captured.input_bytes {
+        return None;
+    }
+    let report = RunReport {
+        exit_code,
+        command: command_name(logical),
+        input_bytes: captured.input_bytes,
+        displayed_bytes: visible.len(),
+        diagnostic_bytes: 0,
+        filter_name: filtered.filter_name,
+        plugin_id: None,
+        plugin_disposition: None,
+        evidence: filtered.evidence,
+        capture_complete: true,
+        capture_overflowed: false,
+        changed: true,
+        lines_dropped: output_lines([&captured.stdout, &[]])
+            .saturating_sub(output_lines([&visible, &[]])),
+    };
+    Some((visible, report))
+}
+
+/// Filters captured output and tells whether that changed it. Output of a
+/// failed command stays as it is when the filter may have dropped facts.
+fn filter_finished<'a>(
+    argv: &[OsString],
+    logical: &[OsString],
+    captured: &'a capture::CapturedOutput,
+    lossless: bool,
+) -> (FilteredStreams<'a>, bool) {
+    // A transparent runner's package-install prelude belongs to the runner,
+    // not the inner command's formatter.
+    let has_runner_prelude = !std::ptr::eq(logical, argv)
+        && (crate::filters::build::has_package_prelude(&captured.stdout)
+            || crate::filters::build::has_package_prelude(&captured.stderr));
+    let filter_argv = if has_runner_prelude { argv } else { logical };
+    let filtered = filter_captured_output(filter_argv, captured, lossless);
+    let changed =
+        filtered.stdout.as_ref() != captured.stdout || filtered.stderr.as_ref() != captured.stderr;
+    if captured.exit_code != 0 && changed && filtered.evidence == EvidenceClass::PotentiallyLossy {
+        return (passthrough_streams(captured), false);
+    }
+    (filtered, changed)
+}
 
 fn filter_captured_output<'a>(
     argv: &[OsString],

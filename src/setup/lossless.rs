@@ -16,6 +16,7 @@ pub(super) fn add_hook(
     let event = target.hook_event();
     let Some(input) = existing else {
         let mut output = b"{".to_vec();
+        output.extend_from_slice(target.new_config_members());
         output.extend_from_slice(&member_bytes(b"hooks", &event_object(event, entry)));
         output.extend_from_slice(b"}\n");
         return Ok((output, false));

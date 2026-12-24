@@ -26,6 +26,7 @@ jobs:
         harness:
           - claude
           - codex
+          - copilot
           - gemini
           - opencode
     steps:
@@ -62,6 +63,7 @@ jobs:
           case "$HARNESS" in
             claude) package='@anthropic-ai/claude-code@latest' ;;
             codex) package='@openai/codex@latest' ;;
+            copilot) package='@github/copilot@latest' ;;
             gemini) package='@google/gemini-cli@latest' ;;
             opencode) package='opencode-ai@latest' ;;
           esac

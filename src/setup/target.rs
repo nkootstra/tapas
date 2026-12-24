@@ -5,12 +5,19 @@ use std::path::{Path, PathBuf};
 pub enum Target {
     Claude,
     Codex,
+    Copilot,
     Gemini,
     OpenCode,
 }
 
 impl Target {
-    pub(crate) const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Gemini, Self::OpenCode];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Claude,
+        Self::Codex,
+        Self::Copilot,
+        Self::Gemini,
+        Self::OpenCode,
+    ];
 
     pub fn parse(value: &OsStr) -> Option<Self> {
         Self::parse_bytes(value.as_encoded_bytes())
@@ -20,6 +27,7 @@ impl Target {
         match value {
             b"claude" => Some(Self::Claude),
             b"codex" => Some(Self::Codex),
+            b"copilot" => Some(Self::Copilot),
             b"gemini" => Some(Self::Gemini),
             b"opencode" => Some(Self::OpenCode),
             _ => None,
@@ -30,6 +38,7 @@ impl Target {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Copilot => "copilot",
             Self::Gemini => "gemini",
             Self::OpenCode => "opencode",
         }
@@ -39,6 +48,7 @@ impl Target {
         match self {
             Self::Claude | Self::Gemini => "settings.json",
             Self::Codex => "hooks.json",
+            Self::Copilot => "tapas.json",
             Self::OpenCode => "tapas.js",
         }
     }
@@ -51,10 +61,12 @@ impl Target {
         matches!(self, Self::Codex)
     }
 
-    /// The event that runs before a tool call, as named in the agent's
-    /// configuration and in the hook's output.
+    /// The event that runs the hook, as named in the agent's configuration and
+    /// in the hook's output. Copilot can replace the output of a finished
+    /// command, so its hook runs after the call and never changes the command.
     pub(super) const fn hook_event(self) -> &'static [u8] {
         match self {
+            Self::Copilot => b"postToolUse",
             Self::Gemini => b"BeforeTool",
             _ => b"PreToolUse",
         }
@@ -64,6 +76,7 @@ impl Target {
     /// agent uses for hook timeouts.
     pub(super) const fn hook_matcher_and_timeout(self) -> (&'static [u8], &'static [u8]) {
         match self {
+            Self::Copilot => (b"bash", b"10"),
             Self::Gemini => (b"^run_shell_command$", b"10000"),
             _ => (b"Bash", b"10"),
         }
@@ -82,7 +95,15 @@ impl Target {
         match self {
             Self::Claude => &[".claude/settings.json", ".claude/settings.local.json"],
             Self::Gemini => &[".gemini/settings.json"],
-            Self::Codex | Self::OpenCode => &[],
+            Self::Codex | Self::Copilot | Self::OpenCode => &[],
+        }
+    }
+
+    /// The first members of a configuration file that setup creates.
+    pub(super) const fn new_config_members(self) -> &'static [u8] {
+        match self {
+            Self::Copilot => br#""version":1,"#,
+            _ => b"",
         }
     }
 
@@ -91,6 +112,7 @@ impl Target {
         match self {
             Self::Claude => None,
             Self::Codex => Some("CODEX_HOME"),
+            Self::Copilot => Some("COPILOT_HOME"),
             Self::Gemini => Some("GEMINI_CLI_HOME"),
             Self::OpenCode => Some("XDG_CONFIG_HOME"),
         }
@@ -101,6 +123,9 @@ impl Target {
         let directory = match self {
             Self::Claude => home.join(".claude"),
             Self::Codex => moved.map_or_else(|| home.join(".codex"), Path::to_path_buf),
+            Self::Copilot => moved
+                .map_or_else(|| home.join(".copilot"), Path::to_path_buf)
+                .join("hooks"),
             Self::Gemini => moved.unwrap_or(home).join(".gemini"),
             Self::OpenCode => moved
                 .map_or_else(|| home.join(".config"), Path::to_path_buf)
@@ -126,6 +151,16 @@ mod tests {
                 Target::Codex,
                 Some("/client/codex"),
                 "/client/codex/hooks.json",
+            ),
+            (
+                Target::Copilot,
+                None,
+                "/home/tester/.copilot/hooks/tapas.json",
+            ),
+            (
+                Target::Copilot,
+                Some("/client/copilot"),
+                "/client/copilot/hooks/tapas.json",
             ),
             (Target::Gemini, None, "/home/tester/.gemini/settings.json"),
             (

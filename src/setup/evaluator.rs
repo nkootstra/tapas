@@ -5,11 +5,15 @@ use super::Target;
 use super::command_list;
 use super::hooks::{
     claude_auto_read_only, codex_command, codex_read_only, eligible, event_command,
-    reads_local_files, shell_escape, shell_words,
+    reads_local_files, shell_escape, shell_words, words_read_only,
 };
 use super::json::{self, Value};
 
 const MAX_HOOK_INPUT: u64 = 64 * 1024;
+
+/// Copilot also sends the command's output. It moves output of more than about
+/// 50 KB to a file before the hook runs, and JSON escapes make the rest longer.
+const MAX_OUTPUT_HOOK_INPUT: u64 = 1024 * 1024;
 
 /// The link to Tapas that setup creates for agents whose permission rules see
 /// the rewritten command. See [`read_launcher_permits`].
@@ -34,14 +38,27 @@ pub fn hook_eval_for_target(
     if self_check {
         return Ok(i32::from(!accepts_command(target, b"git status")));
     }
+    let limit = if target == Target::Copilot {
+        MAX_OUTPUT_HOOK_INPUT
+    } else {
+        MAX_HOOK_INPUT
+    };
     let mut input = Vec::new();
-    stdin.take(MAX_HOOK_INPUT + 1).read_to_end(&mut input)?;
-    if input.len() as u64 > MAX_HOOK_INPUT {
+    stdin.take(limit + 1).read_to_end(&mut input)?;
+    if input.len() as u64 > limit {
         return Ok(0);
     }
     let Ok(value) = json::parse(&input) else {
         return Ok(0);
     };
+    if target == Target::Copilot {
+        if let Some(result) = shortened_result(&value) {
+            let reply = Value::Object(vec![(b"modifiedResult".to_vec(), result)]);
+            stdout.write_all(&json::serialize(&reply))?;
+            stdout.write_all(b"\n")?;
+        }
+        return Ok(0);
+    }
     if !accepts_hook_event(target, &value) {
         return Ok(0);
     }
@@ -64,7 +81,7 @@ pub fn hook_eval_for_target(
             updated.extend_from_slice(&command.command);
             updated
         }
-        Target::Claude | Target::Gemini | Target::OpenCode => {
+        Target::Claude | Target::Copilot | Target::Gemini | Target::OpenCode => {
             let Some(updated) = wrap_commands(target, command, &value)? else {
                 return Ok(0);
             };
@@ -109,6 +126,136 @@ pub fn hook_eval_for_target(
     stdout.write_all(&json::serialize(&output))?;
     stdout.write_all(b"\n")?;
     Ok(0)
+}
+
+/// Copilot's result of a shell call with its output shortened, or `None` to
+/// leave the result alone. The text ends with a line that has the exit code.
+fn shortened_result(event: &Value) -> Option<Value> {
+    if event.get(b"toolName")?.as_str()? != "bash" {
+        return None;
+    }
+    let mut result = event.get(b"toolResult")?.clone();
+    let text = result.get(b"textResultForLlm")?.as_str()?;
+    let (output, status) = text.rsplit_once('\n')?;
+    // A command that still runs in the background has no exit code here.
+    let exit_code = status
+        .strip_prefix("<shellId: ")?
+        .strip_suffix('>')?
+        .rsplit_once(" completed with exit code ")?
+        .1
+        .parse()
+        .ok()?;
+    // Copilot saved the whole output to a file and shows where.
+    // A `cd` that failed left the next command in another directory.
+    if output.starts_with("Output too large to read at once") || output.contains(": cd: ") {
+        return None;
+    }
+    let call = event
+        .get(b"toolArgs")?
+        .get(b"command")?
+        .as_str()?
+        .as_bytes();
+    let commands = command_list::split(call)?;
+    let (last, earlier) = commands.split_last()?;
+    // The output and exit code must belong to the last command.
+    let silent = |command: &[u8]| {
+        is_assignment(command)
+            || shell_words(command)
+                .is_some_and(|words| matches!(words[0].as_slice(), b"cd" | b"true"))
+    };
+    if !earlier.iter().all(|span| silent(&call[span.clone()])) {
+        return None;
+    }
+    let command = without_stderr_redirects(&call[last.clone()]);
+    let input = [output, "\n"].concat().into_bytes();
+    let mut shortened = if numbered_search_into_head(command).is_some() {
+        let grouped = crate::filters::listing::group_hits(&input);
+        (grouped.len() < input.len()).then_some(grouped)?
+    } else {
+        if !eligible(command) {
+            return None;
+        }
+        let words = shell_words(command)?;
+        let argv: Vec<_> = words
+            .iter()
+            .map(|word| std::ffi::OsString::from_vec(word.clone()))
+            .collect();
+        let (shortened, report) = crate::process::filter_agent_output(&argv, input, exit_code)?;
+        if !keeps_diagnostics(&words, output, &shortened, &report) {
+            return None;
+        }
+        std::str::from_utf8(&shortened).ok()?;
+        crate::cli::compaction::record_if_enabled(&report);
+        shortened
+    };
+    if shortened.last() != Some(&b'\n') {
+        shortened.push(b'\n');
+    }
+    shortened.extend_from_slice(status.as_bytes());
+    std::str::from_utf8(&shortened).ok()?;
+    result
+        .insert(b"textResultForLlm", Value::String(shortened))
+        .ok()?;
+    Some(result)
+}
+
+/// Whether shortening kept what the command may have written to stderr. The
+/// filters expect stderr apart, but Copilot reports both streams as one text.
+fn keeps_diagnostics(
+    words: &[Vec<u8>],
+    output: &str,
+    shortened: &[u8],
+    report: &crate::process::RunReport,
+) -> bool {
+    let program = words[0].as_slice();
+    // This filter keeps every line it does not know.
+    if program == b"cargo"
+        && words.get(1).is_some_and(|word| word == b"test")
+        && report.filter_name == "test-tools"
+    {
+        return true;
+    }
+    let reads = words_read_only(words);
+    // A failure can have its cause in a line without any telling word, and Git
+    // reports what it changed on stderr.
+    if shortened.trim_ascii().is_empty() || !reads && (report.exit_code != 0 || program == b"git") {
+        return false;
+    }
+    let shortened = String::from_utf8_lossy(shortened);
+    output.lines().all(|line| {
+        let diagnostic = if reads {
+            line.split_once(": ").is_some_and(|(prefix, _)| {
+                ["error", "fatal", "hint", "warning"]
+                    .iter()
+                    .any(|word| prefix.eq_ignore_ascii_case(word))
+                    || prefix.as_bytes() == program
+            })
+        } else {
+            let line = line.to_ascii_lowercase();
+            [
+                "error",
+                "warn",
+                "fail",
+                "fatal",
+                "cannot",
+                "unable",
+                "denied",
+                "not ",
+                "leak",
+                "panic",
+                "err!",
+                "n't ",
+                "refused",
+                "skip",
+                "timed out",
+                "unset",
+                "no space",
+            ]
+            .iter()
+            .any(|word| line.contains(word))
+        };
+        !diagnostic || shortened.contains(line.trim())
+    })
 }
 
 fn launcher(target: Target) -> io::Result<Vec<u8>> {

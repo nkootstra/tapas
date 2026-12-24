@@ -224,6 +224,7 @@ Install a user-level integration for a supported coding agent:
 ```sh
 tapas --setup claude
 tapas --setup codex
+tapas --setup copilot
 tapas --setup gemini
 tapas --setup opencode
 ```
@@ -235,6 +236,8 @@ tapas --setup claude --dry-run
 tapas --unsetup claude
 tapas --setup codex --dry-run
 tapas --unsetup codex
+tapas --setup copilot --dry-run
+tapas --unsetup copilot
 tapas --setup gemini --dry-run
 tapas --unsetup gemini
 tapas --setup opencode --dry-run
@@ -248,11 +251,27 @@ CODEX_HOME=/path/to/codex-home tapas --setup codex
 CODEX_HOME=/another/codex-home tapas --setup codex
 ```
 
-Setup preserves the original bytes, ordering, formatting, number spellings, escapes, unrelated settings, and unrelated handlers in Claude, Codex and Gemini JSON files. It rejects ambiguous JSON, symbolic links, non-regular managed files, duplicate keys, and unowned Tapas-looking hooks. Changes are written atomically with non-overwriting private backups and path-bound ownership under `~/.tapas/setup`. Unsetup restores the exact pre-install file when it is unchanged apart from Tapas; after unrelated user edits it removes only the uniquely owned hook.
+Setup preserves the original bytes, ordering, formatting, number spellings, escapes, unrelated settings, and unrelated handlers in Claude, Codex, Copilot and Gemini JSON files. It rejects ambiguous JSON, symbolic links, non-regular managed files, duplicate keys, and unowned Tapas-looking hooks. Changes are written atomically with non-overwriting private backups and path-bound ownership under `~/.tapas/setup`. Unsetup restores the exact pre-install file when it is unchanged apart from Tapas; after unrelated user edits it removes only the uniquely owned hook.
 
 Running `--setup codex` from a development build points Codex at that exact executable. If it replaces a different Tapas-owned hook, Tapas prints a warning naming the active development version and executable path.
 
 The Claude integration writes `~/.claude/settings.json` and provides rewrite guidance without granting command permission. Git commands run from a Claude Code worktree under `.claude/worktrees/` are left untouched, because Claude Code refuses git behind a launcher in a worktree-isolated session. Calls made with `run_in_background` are also left untouched, so a background server's output reaches its task output file as it is printed rather than at exit. When the hook event reports `permission_mode` `auto`, Tapas rewrites only read-only command forms: `grep`, `rg`, `find` without `-delete` or `-exec`, `ls`, `tree`, `du`, `df`, `diff`, `jq`, `ps`, `lsof`, `git status/diff/log/show/blame`, `gh` view, list, status, checks, diff and search commands, `gh api` without a method or fields, `curl` without output, upload, data or method options, and `docker`/`docker compose` inspection commands such as `ps` and `logs`. Everything else, including `cat`, `git push`, `git commit`, `gh pr create`, `curl -o` and `docker run`, runs unchanged, because the auto-mode classifier denies such commands when they arrive behind the Tapas launcher. Other permission modes keep the full catalog. The Codex integration writes `${CODEX_HOME:-$HOME/.codex}/hooks.json`; after setup, open `/hooks` to review and trust the exact hook that was added. Review other matching hooks from every active user, project, profile, and plugin layer at the same time. Codex requires an allow decision when a hook supplies updated input, so Tapas limits Codex rewrites to unqualified, local read-only command forms resolved through absolute executable search paths outside the session workspace. The executable and all its path ancestors must not be group- or world-writable; unsafe candidates are skipped in favor of a later trusted candidate. Tapas disables supported tools' configuration-driven helper execution before running them. Mutating flags, commands that run project code, network tools, shell operators, substitutions, multiline commands, unsupported commands, and already wrapped commands are left untouched.
+
+The Copilot CLI integration works on output instead of commands. It adds a
+`postToolUse` hook in its own file, `~/.copilot/hooks/tapas.json`, or
+`hooks/tapas.json` under `COPILOT_HOME`. Copilot runs every command exactly as the
+agent wrote it, after its own permission checks. The hook then shortens the text the
+agent reads, so tests, builds and network commands are covered as well. The hook does
+not run anything itself.
+
+Copilot reports one result for a whole shell call. Tapas shortens it when the call ends
+in one supported command, optionally after `cd`, `true` or variable assignments, or in
+`grep -n … | head`. It leaves other lists and pipelines, commands that still run in the
+background, and output that Copilot has already saved to a file. The result holds both
+stdout and stderr, so Tapas also leaves it alone when shortening would drop a line that
+looks like a warning or error, and when a command other than `cargo test` or a
+read-only one fails. Plugins do not run for Copilot. VS Code reads the same hook files but uses other tool names, so Tapas does
+nothing there.
 
 The Gemini CLI integration adds a `BeforeTool` hook to `~/.gemini/settings.json`, or
 to `.gemini/settings.json` under `GEMINI_CLI_HOME`. It needs a Gemini CLI release
@@ -448,7 +467,7 @@ aimock locally and do not require provider credentials:
 ```sh
 cargo build --locked
 npm --prefix tests/harness-e2e ci
-for harness in claude codex gemini opencode opencode2; do
+for harness in claude codex copilot gemini opencode opencode2; do
   TAPAS_HARNESS="$harness" npm --prefix tests/harness-e2e test
 done
 ```
@@ -491,7 +510,7 @@ below `--minimum`. Totals count normalized invocations. Each recognized segment
 of a pipeline or chain counts separately.
 
 Measure how many bytes compaction actually saved. Commands that an agent hook
-rewrote (Claude Code, Codex, Gemini CLI, or OpenCode) are recorded by default to
+handled (Claude Code, Codex, Copilot CLI, Gemini CLI, or OpenCode) are recorded by default to
 `~/.tapas/metrics.jsonl`:
 
 ```sh
@@ -593,7 +612,7 @@ The command catalog in `src/catalog.rs` is tapas-owned and audited for internal 
 
 ## Current scope
 
-Tapas covers command, pipe, process, streaming, and user-level integrations for Claude, Codex, Gemini CLI, and OpenCode (V1 and the V2 beta). History, discovery, failure tee storage, and other agent integrations are intentionally deferred to later Tapas versions.
+Tapas covers command, pipe, process, streaming, and user-level integrations for Claude, Codex, Copilot CLI, Gemini CLI, and OpenCode (V1 and the V2 beta). History, discovery, failure tee storage, and other agent integrations are intentionally deferred to later Tapas versions.
 
 ## License
 

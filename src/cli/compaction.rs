@@ -42,7 +42,7 @@ pub(crate) fn record_if_enabled(report: &RunReport) {
 
 /// Whether this process was started by an agent hook rewrite.
 ///
-/// Every hook target (Claude Code, Codex, Gemini CLI, OpenCode) rewrites a command to the
+/// Every hook target except Copilot rewrites a command to the
 /// shell-quoted absolute path of the tapas executable followed by the original
 /// command, so the shell passes that absolute path as `argv[0]`. A command
 /// typed by a person or an agent says `tapas`, which the shell passes as the
