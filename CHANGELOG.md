@@ -2,6 +2,12 @@
 
 All notable changes to Tapas are recorded here.
 
+## [0.33.0](https://github.com/nkootstra/tapas/compare/v0.32.0...v0.33.0) - 2026-12-24
+
+### Minor changes
+
+- wrap commands with variables in hooks ([#367](https://github.com/nkootstra/tapas/pull/367))
+
 ## [0.32.0](https://github.com/nkootstra/tapas/compare/v0.31.0...v0.32.0) - 2026-12-23
 
 ### Minor changes
