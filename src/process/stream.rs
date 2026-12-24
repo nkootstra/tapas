@@ -91,6 +91,14 @@ pub(super) fn run(
                         stdout_side.feed(chunk, &mut stdout_count)
                     })?;
             }
+            if stdout_received {
+                stdout_count.flush()?;
+                stdout_idle = Instant::now();
+            } else if !stdout_open || stdout_idle.elapsed() >= IDLE_FLUSH {
+                stdout_side.idle_flush(&mut stdout_count)?;
+                stdout_count.flush()?;
+                stdout_idle = Instant::now();
+            }
             if stderr_open {
                 stderr_open =
                     capture::read_available(&mut child_stderr, &mut stderr_buffer, |chunk| {
@@ -99,14 +107,6 @@ pub(super) fn run(
                         input_lines += newlines(chunk);
                         stderr_side.feed(chunk, &mut stderr_count)
                     })?;
-            }
-            if stdout_received {
-                stdout_count.flush()?;
-                stdout_idle = Instant::now();
-            } else if !stdout_open || stdout_idle.elapsed() >= IDLE_FLUSH {
-                stdout_side.idle_flush(&mut stdout_count)?;
-                stdout_count.flush()?;
-                stdout_idle = Instant::now();
             }
             if stderr_received {
                 stderr_count.flush()?;
@@ -203,8 +203,12 @@ impl StreamKind {
     }
 }
 
+/// Counts what is shown and collects small writes, because the filters write a
+/// line or less at a time and each write to the terminal is a system call.
+/// `flush` must run before waiting for more input.
 struct CountingWriter<'a> {
     inner: &'a mut dyn Write,
+    pending: Vec<u8>,
     count: usize,
     lines: usize,
 }
@@ -213,6 +217,7 @@ impl<'a> CountingWriter<'a> {
     fn new(inner: &'a mut dyn Write) -> Self {
         Self {
             inner,
+            pending: Vec::new(),
             count: 0,
             lines: 0,
         }
@@ -225,13 +230,20 @@ fn newlines(bytes: &[u8]) -> usize {
 
 impl Write for CountingWriter<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let written = self.inner.write(bytes)?;
-        self.count += written;
-        self.lines += newlines(&bytes[..written]);
-        Ok(written)
+        self.count += bytes.len();
+        self.lines += newlines(bytes);
+        self.pending.extend_from_slice(bytes);
+        if self.pending.len() >= READ_BUFFER_BYTES {
+            self.flush()?;
+        }
+        Ok(bytes.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        if !self.pending.is_empty() {
+            self.inner.write_all(&self.pending)?;
+            self.pending.clear();
+        }
         self.inner.flush()
     }
 }
