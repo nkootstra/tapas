@@ -481,7 +481,7 @@ fn has_signature_placeholder(argument: &[u8]) -> bool {
 }
 
 /// Splits a command whose arguments are all known before the shell runs it.
-fn literal_words(command: &[u8]) -> Option<Vec<Vec<u8>>> {
+pub(super) fn literal_words(command: &[u8]) -> Option<Vec<Vec<u8>>> {
     split_words(command, false)
 }
 
