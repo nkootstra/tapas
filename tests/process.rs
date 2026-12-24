@@ -1817,7 +1817,7 @@ fn grep_keeps_indentation_when_hits_cannot_be_grouped() {
         let script = format!("#!/bin/sh\nprintf '{hits}'\n{ending}\n");
         let grep = FakeCommand::new("grep", script.as_bytes());
         let command = grep.path().to_str().unwrap();
-        let exact = std::process::Command::new(command).output().unwrap();
+        let exact = execute_with_text_busy_retry(grep.path());
         for flag in flags {
             let output = tapas(&[command, flag, "foo", "m.py", "nope"], b"", &[]);
             assert_eq!(output.status.code(), Some(exit_code));
