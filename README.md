@@ -225,6 +225,7 @@ Install a user-level integration for a supported coding agent:
 tapas --setup claude
 tapas --setup codex
 tapas --setup copilot
+tapas --setup cursor
 tapas --setup droid
 tapas --setup gemini
 tapas --setup opencode
@@ -239,6 +240,8 @@ tapas --setup codex --dry-run
 tapas --unsetup codex
 tapas --setup copilot --dry-run
 tapas --unsetup copilot
+tapas --setup cursor --dry-run
+tapas --unsetup cursor
 tapas --setup droid --dry-run
 tapas --unsetup droid
 tapas --setup gemini --dry-run
@@ -254,7 +257,7 @@ CODEX_HOME=/path/to/codex-home tapas --setup codex
 CODEX_HOME=/another/codex-home tapas --setup codex
 ```
 
-Setup preserves the original bytes, ordering, formatting, number spellings, escapes, unrelated settings, and unrelated handlers in Claude, Codex, Copilot, Droid and Gemini JSON files. It rejects ambiguous JSON, symbolic links, non-regular managed files, duplicate keys, and unowned Tapas-looking hooks. Changes are written atomically with non-overwriting private backups and path-bound ownership under `~/.tapas/setup`. Unsetup restores the exact pre-install file when it is unchanged apart from Tapas; after unrelated user edits it removes only the uniquely owned hook.
+Setup preserves the original bytes, ordering, formatting, number spellings, escapes, unrelated settings, and unrelated handlers in Claude, Codex, Copilot, Cursor, Droid and Gemini JSON files. It rejects ambiguous JSON, symbolic links, non-regular managed files, duplicate keys, and unowned Tapas-looking hooks. Changes are written atomically with non-overwriting private backups and path-bound ownership under `~/.tapas/setup`. Unsetup restores the exact pre-install file when it is unchanged apart from Tapas; after unrelated user edits it removes only the uniquely owned hook.
 
 Running `--setup codex` from a development build points Codex at that exact executable. If it replaces a different Tapas-owned hook, Tapas prints a warning naming the active development version and executable path.
 
@@ -310,15 +313,25 @@ Droid ignores hooks for an event in `settings.json` when `hooks.json` in the sam
 directory has that event, and ignores `hooks/hooks.json` when `hooks.json` exists. Setup
 refuses to add its hook when that would turn off yours, and tells you how to move them.
 
-Claude, Droid, Gemini and OpenCode also wrap each supported command in a list joined with
+The Cursor integration adds a `preToolUse` hook to `~/.cursor/hooks.json`. It also
+rewrites only the commands that read local files, through `tapas-read`, and never
+approves a command. If you let Cursor run `git status` or `grep` without asking, add the
+full path of `tapas-read` to that list as well. Cursor's terminal UI reads its hooks from
+another place, so Tapas does nothing there. Cursor can also run the hooks in
+`~/.claude/settings.json`. With Tapas set up for Claude Code, that hook then rewrites
+other supported commands in Cursor too. Turn off the import of third-party
+configuration in Cursor's settings if you do not want that.
+
+Claude, Cursor, Droid, Gemini and OpenCode also wrap each supported command in a list joined with
 `&&`, `||`, `;` or newlines. In `cd web && cargo test; git status`, Tapas wraps
-`cargo test` and `git status` and leaves the rest byte-for-byte as written, so
+`cargo test` and `git status` for Claude and OpenCode, and only `git status` for
+Cursor, Droid and Gemini. It leaves the rest byte-for-byte as written, so
 the operators still decide what runs. A supported command may end in `2>&1` or
 `2>/dev/null`. With `2>&1`, stderr text follows stdout instead of interleaving
 with it. `2>/dev/null` also hides Tapas's own diagnostics. Commands with other
 redirects stay unwrapped, and so do pipelines, with one exception. When `grep -n`
 or `rg -n` feeds `head`, as in `grep -rn foo src | head -50`, Tapas adds
-`| tapas --group-hits` after `head` (`tapas-read` for Droid and Gemini CLI). `head` still picks the same lines and the
+`| tapas --group-hits` after `head` (`tapas-read` for Cursor, Droid and Gemini CLI). `head` still picks the same lines and the
 search can still stop early; only paths that repeat the previous line's path are
 dropped. `--stats` does not count these calls.
 Arguments the shell expands, such as `src/*.rs`, `--include=*.rs`, `~/src` and
@@ -524,7 +537,7 @@ below `--minimum`. Totals count normalized invocations. Each recognized segment
 of a pipeline or chain counts separately.
 
 Measure how many bytes compaction actually saved. Commands that an agent hook
-handled (Claude Code, Codex, Copilot CLI, Factory Droid, Gemini CLI, or OpenCode) are recorded by default to
+handled (Claude Code, Codex, Copilot CLI, Cursor, Factory Droid, Gemini CLI, or OpenCode) are recorded by default to
 `~/.tapas/metrics.jsonl`:
 
 ```sh
@@ -626,7 +639,7 @@ The command catalog in `src/catalog.rs` is tapas-owned and audited for internal 
 
 ## Current scope
 
-Tapas covers command, pipe, process, streaming, and user-level integrations for Claude, Codex, Copilot CLI, Factory Droid, Gemini CLI, and OpenCode (V1 and the V2 beta). History, discovery, failure tee storage, and other agent integrations are intentionally deferred to later Tapas versions.
+Tapas covers command, pipe, process, streaming, and user-level integrations for Claude, Codex, Copilot CLI, Cursor, Factory Droid, Gemini CLI, and OpenCode (V1 and the V2 beta). History, discovery, failure tee storage, and other agent integrations are intentionally deferred to later Tapas versions.
 
 ## License
 

@@ -9,6 +9,7 @@ fn unsetup_preserves_unrelated_edits_made_after_setup() {
         ("claude", ".claude/settings.json"),
         ("codex", ".codex/hooks.json"),
         ("copilot", ".copilot/hooks/tapas.json"),
+        ("cursor", ".cursor/hooks.json"),
         ("droid", ".factory/hooks.json"),
         ("gemini", ".gemini/settings.json"),
     ] {
@@ -84,6 +85,7 @@ fn setup_refuses_symlinked_configuration_for_each_target() {
         ("claude", ".claude/settings.json"),
         ("codex", ".codex/hooks.json"),
         ("copilot", ".copilot/hooks/tapas.json"),
+        ("cursor", ".cursor/hooks.json"),
         ("droid", ".factory/hooks.json"),
         ("gemini", ".gemini/settings.json"),
     ] {
@@ -115,6 +117,7 @@ fn unsetup_refuses_symlinked_configuration_for_each_target() {
         ("claude", ".claude/settings.json"),
         ("codex", ".codex/hooks.json"),
         ("copilot", ".copilot/hooks/tapas.json"),
+        ("cursor", ".cursor/hooks.json"),
         ("droid", ".factory/hooks.json"),
         ("gemini", ".gemini/settings.json"),
     ] {

@@ -6,16 +6,18 @@ pub enum Target {
     Claude,
     Codex,
     Copilot,
+    Cursor,
     Droid,
     Gemini,
     OpenCode,
 }
 
 impl Target {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Claude,
         Self::Codex,
         Self::Copilot,
+        Self::Cursor,
         Self::Droid,
         Self::Gemini,
         Self::OpenCode,
@@ -30,6 +32,7 @@ impl Target {
             b"claude" => Some(Self::Claude),
             b"codex" => Some(Self::Codex),
             b"copilot" => Some(Self::Copilot),
+            b"cursor" => Some(Self::Cursor),
             b"droid" => Some(Self::Droid),
             b"gemini" => Some(Self::Gemini),
             b"opencode" => Some(Self::OpenCode),
@@ -42,6 +45,7 @@ impl Target {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Copilot => "copilot",
+            Self::Cursor => "cursor",
             Self::Droid => "droid",
             Self::Gemini => "gemini",
             Self::OpenCode => "opencode",
@@ -51,7 +55,7 @@ impl Target {
     pub(super) const fn config_name(self) -> &'static str {
         match self {
             Self::Claude | Self::Gemini => "settings.json",
-            Self::Codex | Self::Droid => "hooks.json",
+            Self::Codex | Self::Cursor | Self::Droid => "hooks.json",
             Self::Copilot => "tapas.json",
             Self::OpenCode => "tapas.js",
         }
@@ -71,6 +75,7 @@ impl Target {
     pub(super) const fn hook_event(self) -> &'static [u8] {
         match self {
             Self::Copilot => b"postToolUse",
+            Self::Cursor => b"preToolUse",
             Self::Gemini => b"BeforeTool",
             _ => b"PreToolUse",
         }
@@ -81,6 +86,7 @@ impl Target {
     pub(super) const fn hook_matcher_and_timeout(self) -> (&'static [u8], &'static [u8]) {
         match self {
             Self::Copilot => (b"bash", b"10"),
+            Self::Cursor => (b"^Shell$", b"10"),
             Self::Droid => (b"Execute", b"10"),
             Self::Gemini => (b"^run_shell_command$", b"10000"),
             _ => (b"Bash", b"10"),
@@ -92,7 +98,7 @@ impl Target {
     /// launcher, so only commands that read local files are rewritten, and the
     /// launcher is `tapas-read`, which runs nothing else.
     pub(super) const fn rewrites_local_reads_only(self) -> bool {
-        matches!(self, Self::Droid | Self::Gemini)
+        matches!(self, Self::Cursor | Self::Droid | Self::Gemini)
     }
 
     /// Droid's `hooks.json` has the events at the top level. The other agents
@@ -105,6 +111,7 @@ impl Target {
     pub(super) const fn project_configs(self) -> &'static [&'static str] {
         match self {
             Self::Claude => &[".claude/settings.json", ".claude/settings.local.json"],
+            Self::Cursor => &[".cursor/hooks.json"],
             Self::Droid => &[
                 ".factory/hooks.json",
                 ".factory/settings.json",
@@ -115,18 +122,15 @@ impl Target {
         }
     }
 
-    /// The first members of a configuration file that setup creates.
-    pub(super) const fn new_config_members(self) -> &'static [u8] {
-        match self {
-            Self::Copilot => br#""version":1,"#,
-            _ => b"",
-        }
+    /// Whether the agent requires `"version":1` in its hook file.
+    pub(super) const fn needs_version(self) -> bool {
+        matches!(self, Self::Copilot | Self::Cursor)
     }
 
     /// The variable that moves the agent's configuration directory.
     pub(super) const fn home_variable(self) -> Option<&'static str> {
         match self {
-            Self::Claude | Self::Droid => None,
+            Self::Claude | Self::Cursor | Self::Droid => None,
             Self::Codex => Some("CODEX_HOME"),
             Self::Copilot => Some("COPILOT_HOME"),
             Self::Gemini => Some("GEMINI_CLI_HOME"),
@@ -142,6 +146,7 @@ impl Target {
             Self::Copilot => moved
                 .map_or_else(|| home.join(".copilot"), Path::to_path_buf)
                 .join("hooks"),
+            Self::Cursor => home.join(".cursor"),
             Self::Droid => home.join(".factory"),
             Self::Gemini => moved.unwrap_or(home).join(".gemini"),
             Self::OpenCode => moved
@@ -179,6 +184,7 @@ mod tests {
                 Some("/client/copilot"),
                 "/client/copilot/hooks/tapas.json",
             ),
+            (Target::Cursor, None, "/home/tester/.cursor/hooks.json"),
             (Target::Droid, None, "/home/tester/.factory/hooks.json"),
             (Target::Gemini, None, "/home/tester/.gemini/settings.json"),
             (

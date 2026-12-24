@@ -22,13 +22,16 @@ pub(super) fn add_hook(
             [&b"\"hooks\":{"[..], &event_member(), b"}"].concat()
         }
     };
-    let Some(input) = existing else {
-        let mut output = b"{".to_vec();
-        output.extend_from_slice(target.new_config_members());
-        output.extend_from_slice(&first_member());
-        output.extend_from_slice(b"}\n");
-        return Ok((output, false));
-    };
+    let mut input = existing.unwrap_or(b"{}\n");
+    let versioned;
+    if target.needs_version() {
+        validate_document(input)?;
+        let root = object_info(input, root_range(input)?)?;
+        if object_member(&root, b"version")?.is_none() {
+            versioned = insert_member(input, &root, br#""version":1"#);
+            input = &versioned;
+        }
+    }
     let Some(hooks_object) = events_object(input, target)? else {
         let root = object_info(input, root_range(input)?)?;
         return Ok((insert_member(input, &root, &first_member()), false));
@@ -107,8 +110,10 @@ pub(super) fn tapas_hook_count(input: &[u8], target: Target) -> Result<usize, ()
     let mut count = 0;
     for element in array_elements(input, events)? {
         let value = json::parse(&input[element]).map_err(|_| ())?;
-        let Some(Value::Array(handlers)) = value.get(b"hooks") else {
-            continue;
+        // Cursor has the command in the entry itself.
+        let handlers = match value.get(b"hooks") {
+            Some(Value::Array(handlers)) => handlers.as_slice(),
+            _ => std::slice::from_ref(&value),
         };
         for handler in handlers {
             let Some(Value::String(command)) = handler.get(b"command") else {
