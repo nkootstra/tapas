@@ -455,7 +455,9 @@ fn is_plain_reader(command: &[u8]) -> bool {
         b"sort" => {
             literal_words(command).is_some()
                 && words[1..].iter().all(|word| match word.as_slice() {
-                    [b'-', flags @ ..] => flags.iter().all(|flag| b"bdfghknrsuV0123456789,".contains(flag)),
+                    [b'-', flags @ ..] => flags
+                        .iter()
+                        .all(|flag| b"bdfghknrsuV0123456789,".contains(flag)),
                     _ => true,
                 })
         }

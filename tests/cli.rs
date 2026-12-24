@@ -1237,7 +1237,10 @@ fn claude_hook_applies_worktree_and_auto_mode_rules_to_command_lists() {
         ("cat a.rs; git status", 1),
         ("cat a.rs | tr a b; git status", 1),
         ("sed -n '1,5p' a.rs && git diff", 1),
-        ("git status; grep -v '|' a.rs | sort -k2,2nr | uniq -c 2>&1", 1),
+        (
+            "git status; grep -v '|' a.rs | sort -k2,2nr | uniq -c 2>&1",
+            1,
+        ),
         // These forms of the same programs write.
         ("sed -i s/a/b/ a.rs; git status", 0),
         ("sed -n '1w out' a.rs; git status", 0),
