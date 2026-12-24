@@ -93,16 +93,13 @@ fn is_connection_noise(line: &[u8]) -> bool {
     )
 }
 
-/// Summarizes one request with a 2xx response on one line. Another status keeps
-/// its response headers below that line. Redirects, several requests and interim
-/// responses get the trace instead.
+/// Summarizes one request on one line, with the response headers below it.
+/// Redirects, several requests and interim responses get the trace instead.
 pub(super) fn compact_curl(trace: &[u8]) -> Vec<u8> {
     let mut method = b"".as_slice();
     let mut path = b"".as_slice();
     let mut host = b"".as_slice();
     let mut status = b"".as_slice();
-    let mut content_type = b"".as_slice();
-    let mut content_length = b"".as_slice();
     let mut request_count = 0usize;
     let mut status_count = 0usize;
     let mut redirected = false;
@@ -129,29 +126,10 @@ pub(super) fn compact_curl(trace: &[u8]) -> Vec<u8> {
             status = line[2..].trim_ascii();
         }
         redirected |= strip_prefix_ignore_ascii_case(line, b"< location:").is_some();
-        if content_type.is_empty()
-            && let Some(value) = strip_prefix_ignore_ascii_case(line, b"< content-type:")
-        {
-            content_type = value
-                .trim_ascii()
-                .split(|byte| *byte == b';')
-                .next()
-                .unwrap_or_default();
-        }
-        if content_length.is_empty()
-            && let Some(value) = strip_prefix_ignore_ascii_case(line, b"< content-length:")
-        {
-            content_length = value.trim_ascii();
-        }
     }
     if request_count != 1 || status_count != 1 || redirected {
         return compact_curl_trace(trace);
     }
-    let success = status
-        .split(is_space)
-        .nth(1)
-        .is_some_and(|code| code.starts_with(b"2"));
-
     let mut output = b"curl ".to_vec();
     output.extend_from_slice(method);
     output.push(b' ');
@@ -164,21 +142,10 @@ pub(super) fn compact_curl(trace: &[u8]) -> Vec<u8> {
     }
     output.extend_from_slice(b" -> ");
     output.extend_from_slice(status);
-    if success {
-        if !content_type.is_empty() {
-            output.push(b' ');
-            output.extend_from_slice(content_type);
-        }
-        if !content_length.is_empty() {
-            output.extend_from_slice(b" len=");
-            output.extend_from_slice(content_length);
-        }
-    }
     output.push(b'\n');
     for raw in trace.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
-        let header =
-            !success && line.starts_with(b"< ") && !line.starts_with(b"< HTTP/") && line.len() > 2;
+        let header = line.starts_with(b"< ") && !line.starts_with(b"< HTTP/") && line.len() > 2;
         let note = line.starts_with(b"*") && line != b"*" && !is_connection_noise(line);
         if header || note {
             append_line(&mut output, line);

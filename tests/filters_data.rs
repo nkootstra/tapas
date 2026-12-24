@@ -377,6 +377,17 @@ fn sqlite3_preserves_empty_and_all_dash_cells() {
     assert_eq!(output.stdout, b"A\tB\tC\n---\t---\t---\n1\t\t3\n");
 }
 
+/// `sqlite3` pads by characters while its columns are found by bytes, so a
+/// cell such as `Zoë` would move the rest of its row.
+#[test]
+fn sqlite3_tables_with_other_scripts_stay_exact() {
+    let input = "id  name  city\n--  ----  ------\n1   Zoë   Köln\n2   Bob   Berlin\n";
+    assert_eq!(
+        run(&[b"sqlite3", b"database.sqlite", b"select * from t"], input),
+        input
+    );
+}
+
 #[test]
 fn pup_table_fixture_matches_the_pinned_tsv_oracle() {
     let input = fixture("pup_skills_table.txt");

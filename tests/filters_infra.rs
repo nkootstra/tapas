@@ -103,7 +103,7 @@ fn curl_keeps_error_lines_and_drops_connection_notes() {
 
     assert_eq!(
         String::from_utf8(compact.stderr).unwrap(),
-        "curl GET example.test/big -> HTTP/1.1 200 OK len=900\n* transfer closed with 800 bytes remaining to read\n"
+        "curl GET example.test/big -> HTTP/1.1 200 OK\n< content-length: 900\n* transfer closed with 800 bytes remaining to read\n"
     );
 }
 

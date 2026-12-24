@@ -321,15 +321,17 @@ pub(super) fn matches_columnar(input: &[u8]) -> bool {
 }
 
 pub(super) fn matches_sqlite_table(input: &[u8]) -> bool {
-    sqlite_columns(input).is_some_and(|(separator, header, rows)| {
-        header.len() > 1
-            && rows.len() > 1
-            && input
-                .split(is_newline)
-                .enumerate()
-                .skip(separator + 1)
-                .any(|(_, line)| !line.trim_ascii().is_empty())
-    })
+    // Columns are found by byte, and sqlite aligns them by character.
+    input.is_ascii()
+        && sqlite_columns(input).is_some_and(|(separator, header, rows)| {
+            header.len() > 1
+                && rows.len() > 1
+                && input
+                    .split(is_newline)
+                    .enumerate()
+                    .skip(separator + 1)
+                    .any(|(_, line)| !line.trim_ascii().is_empty())
+        })
 }
 
 pub(super) fn compact_sqlite_table(input: &[u8]) -> Vec<u8> {
