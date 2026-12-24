@@ -4,7 +4,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use super::Target;
 use super::command_list;
 use super::hooks::{
-    claude_auto_read_only, codex_command, codex_read_only, eligible, event_command,
+    claude_auto_read_only, codex_command, codex_read_only, eligible, event_command, literal_words,
     reads_local_files, shell_escape, shell_words, words_read_only,
 };
 use super::json::{self, Value};
@@ -344,10 +344,7 @@ fn wrap_commands(
         && auto
         && !commands.iter().all(|span| {
             let command = without_stderr_redirects(&call[span.clone()]);
-            claude_auto_read_only(command)
-                || is_inert_builtin(command)
-                || is_assignment(command)
-                || numbered_search_into_head(command).is_some_and(claude_auto_read_only)
+            only_reads(command) || is_inert_builtin(command) || is_assignment(command)
         })
     {
         return Ok(None);
@@ -366,7 +363,9 @@ fn wrap_commands(
             copied = end;
             continue;
         }
-        if target == Target::Claude && runs_git_in_claude_worktree(command, cwd)
+        if target == Target::Claude
+            && (runs_git_in_claude_worktree(command, cwd)
+                || auto && !claude_auto_read_only(command))
             || !accepts_command(target, command)
                 && (target.rewrites_local_reads_only() || !plugin_accepts(command, cwd))
         {
@@ -427,6 +426,50 @@ fn without_stderr_redirects(mut command: &[u8]) -> &[u8] {
             return command;
         };
         command = rest;
+    }
+}
+
+/// Whether every stage of a pipeline only reads. A cut inside quotes leaves an
+/// open quote on the left, which no stage accepts.
+fn only_reads(command: &[u8]) -> bool {
+    let command = without_stderr_redirects(command);
+    if claude_auto_read_only(command) || is_plain_reader(command) {
+        return true;
+    }
+    command
+        .iter()
+        .rposition(|byte| *byte == b'|')
+        .is_some_and(|pipe| only_reads(&command[pipe + 1..]) && only_reads(&command[..pipe]))
+}
+
+/// Readers that may stand beside a rewritten command in auto mode. They are
+/// never rewritten there themselves.
+fn is_plain_reader(command: &[u8]) -> bool {
+    let Some(words) = shell_words(command) else {
+        return false;
+    };
+    match words[0].as_slice() {
+        b"cat" | b"cut" | b"head" | b"tail" | b"tr" | b"wc" => true,
+        // A second file name is where `uniq` writes.
+        b"uniq" => words[1..].iter().all(|word| word.starts_with(b"-")),
+        b"sort" => {
+            literal_words(command).is_some()
+                && words[1..].iter().all(|word| match word.as_slice() {
+                    [b'-', flags @ ..] => flags
+                        .iter()
+                        .all(|flag| b"bdfghknrsuV0123456789,".contains(flag)),
+                    _ => true,
+                })
+        }
+        // Only line numbers, because a script can also write files.
+        b"sed" => {
+            literal_words(command).is_some()
+                && matches!(&words[1..], [quiet, script, files @ ..]
+                    if quiet == b"-n"
+                        && script.iter().all(|byte| b"0123456789,;$p ".contains(byte))
+                        && !files.iter().any(|file| file.starts_with(b"-")))
+        }
+        _ => false,
     }
 }
 

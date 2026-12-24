@@ -429,8 +429,11 @@ or `~`.
 Tapas leaves the whole call alone when it contains command substitution,
 `${...}`, heredocs, groups, comments, loops, conditionals, `exec`, `eval` or a
 background `&`. In auto mode, every command in the list must be a read-only form
-or plain `cd`, `echo`, `pwd`, `true` or `NAME=value`. Of the read-only forms,
-only `diff`, `du`, `grep`, `jq` and `ls` may use variables there. Codex does not rewrite lists.
+or plain `cd`, `echo`, `pwd`, `true` or `NAME=value`. Plain uses of `cat`, `cut`,
+`head`, `sed -n` with line numbers, `sort`, `tail`, `tr`, `uniq` and `wc`, and
+pipelines of read-only commands, may stand in the list too, and stay as written.
+Of the read-only forms, only `diff`, `du`, `grep`, `jq` and `ls` may use variables
+there. Codex does not rewrite lists.
 
 Claude and OpenCode can recognize supported commands through as many as four
 declared transparent runner layers (for example `npx`, `pnpm exec`, `uv run`,

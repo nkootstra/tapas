@@ -1233,6 +1233,24 @@ fn claude_hook_applies_worktree_and_auto_mode_rules_to_command_lists() {
         ("D=--output=; git diff $D/out", 0),
         ("F=' -delete'; find . -name a$F", 0),
         ("git log -S '$D' -- src", 1),
+        // Plain readers may stand beside a rewritten command, as written.
+        ("cat a.rs; git status", 1),
+        ("cat a.rs | tr a b; git status", 1),
+        ("sed -n '1,5p' a.rs && git diff", 1),
+        (
+            "git status; grep -v '|' a.rs | sort -k2,2nr | uniq -c 2>&1",
+            1,
+        ),
+        // These forms of the same programs write.
+        ("sed -i s/a/b/ a.rs; git status", 0),
+        ("sed -n '1w out' a.rs; git status", 0),
+        ("sed -n 1p a.rs -i; git status", 0),
+        ("sort -no out a.rs; git status", 0),
+        ("sort --output=out a.rs; git status", 0),
+        ("uniq a.rs out; git status", 0),
+        ("git status; cat a.rs | tee out", 0),
+        ("git status; cat a.rs | xargs rm", 0),
+        ("git status; cat 'a|cat ' > out", 0),
     ] {
         let output = hook("/repo", "auto", command);
         assert_eq!(output.matches(executable).count(), launchers, "{command}");
