@@ -273,6 +273,7 @@ fn pnpm_bun_yarn_and_composer_install_fixtures_match_the_pinned_oracles() {
             "pnpm9_install.txt",
             concat!(
                 "The following dependencies have build scripts that were ignored: esbuild\n",
+                "To allow the execution of build scripts for these packages, add their names to \"pnpm.onlyBuiltDependencies\" in your \"package.json\", then run \"pnpm rebuild\"\n",
                 "deps +2: react 18.2.0, react-dom 18.2.0\n",
                 "dev +1: vite 5.0.0\n",
             ),
@@ -321,6 +322,70 @@ fn pnpm_bun_yarn_and_composer_install_fixtures_match_the_pinned_oracles() {
             ),
             "fixture {fixture_name}",
         );
+    }
+}
+
+/// pnpm writes errors and warnings to stdout, padded with thin spaces.
+#[test]
+fn pnpm_install_keeps_errors_and_peer_warnings() {
+    let peers = concat!(
+        ".\n",
+        "└─┬ react-dom 18.2.0\n",
+        "  └── ✕ unmet peer react@^18.2.0: found 17.0.2\n",
+    );
+    let failed = format!(
+        concat!(
+            "Progress: resolved 1, reused 0, downloaded 0, added 0\n",
+            "Packages: +6\n",
+            "++++++\n",
+            "\u{2009}ERR_PNPM_PEER_DEP_ISSUES\u{2009} Unmet peer dependencies\n",
+            "\n{}",
+            "hint: To disable failing on peer dependency issues, add the following to pnpm-workspace.yaml in your project root:\n",
+            "\n",
+            "  strictPeerDependencies: false\n",
+        ),
+        peers
+    );
+    let installed = format!(
+        concat!(
+            "\u{2009}WARN\u{2009} deprecated left-pad@1.3.0: use String.prototype.padStart()\n",
+            "\u{2009}WARN\u{2009} 2 deprecated subdependencies found: har-validator@5.1.5, uuid@3.4.0\n",
+            "\u{2009}WARN\u{2009} Issues with peer dependencies found\n",
+            "{}\n",
+            "dependencies:\n",
+            "+ left-pad 1.3.0 deprecated\n",
+            "- lodash 4.17.15\n",
+            "\n",
+            "Done in 1.1s using pnpm v10.19.0\n",
+        ),
+        peers
+    );
+    for (input, exit_code, expected) in [
+        (
+            failed,
+            1,
+            format!(
+                "ERR_PNPM_PEER_DEP_ISSUES Unmet peer dependencies\n{peers}{}  strictPeerDependencies: false\nPackages: +6\n",
+                "hint: To disable failing on peer dependency issues, add the following to pnpm-workspace.yaml in your project root:\n",
+            ),
+        ),
+        (
+            installed,
+            0,
+            format!(
+                "WARN 2 deprecated subdependencies found: har-validator@5.1.5, uuid@3.4.0\nWARN Issues with peer dependencies found\n{peers}- lodash 4.17.15\ndeprecated x1: left-pad\ndeps +1: left-pad 1.3.0\n",
+            ),
+        ),
+    ] {
+        let output = package::dispatch_streams_argv(
+            &[b"pnpm", b"install"],
+            input.as_bytes(),
+            b"",
+            exit_code,
+            false,
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
     }
 }
 
@@ -526,7 +591,7 @@ fn option_terminator_keeps_later_json_text_from_forcing_exact_mode() {
 }
 
 #[test]
-fn nonzero_unrecognized_stderr_stays_raw_but_recognized_errors_are_owned() {
+fn failed_npm_install_stays_raw() {
     let stdout = b"added 1 package in 1s\n";
     let unrecognized = b"connection closed unexpectedly\n";
     assert_eq!(
@@ -542,7 +607,7 @@ fn nonzero_unrecognized_stderr_stays_raw_but_recognized_errors_are_owned() {
     let recognized = b"npm ERR! code E404\nnpm ERR! 404 Not Found\n";
     assert_eq!(
         package::dispatch_streams_argv(&[b"npm", b"install"], b"", recognized, 1, false).unwrap(),
-        StreamFilterOutput::new(Vec::new(), recognized.to_vec(), EvidenceClass::FactComplete,),
+        StreamFilterOutput::new(Vec::new(), recognized.to_vec(), EvidenceClass::ByteExact),
     );
 }
 
