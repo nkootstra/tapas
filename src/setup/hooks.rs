@@ -275,9 +275,11 @@ const CLAUDE_AUTO_FORMS: &[&str] = &[
     "gh workflow view",
 ];
 
-/// Options that make an allowed form write: (form, short flags, short options
+/// Options that make an allowed form write or run a program: (form, short flags, short options
 /// that take a value, long option prefixes).
 const CLAUDE_AUTO_REFUSED: &[(&str, &str, &str, &str)] = &[
+    // Pagination runs `pr`.
+    ("diff", "l", "CDFILSUWXx", "--pag"),
     (
         "curl",
         "cdDFKoOQTX",
@@ -410,17 +412,38 @@ fn git_read_only(arguments: &[Vec<u8>]) -> bool {
         subcommand,
         b"blame" | b"diff" | b"log" | b"show" | b"status"
     ) && !rest.iter().any(|argument| {
+        // `--help` opens a manual page, and recreating a merge runs the merge
+        // drivers and writes objects. Git accepts `r` for `remerge` and the
+        // value as a separate argument.
         matches!(
             argument.as_slice(),
-            b"--ext-diff" | b"--textconv" | b"--show-signature"
-        ) || argument.starts_with(b"--ext-diff=")
-            || argument.starts_with(b"--textconv=")
-            || argument == b"--pretty"
-            || argument.starts_with(b"--pretty=")
-            || argument.windows(2).any(|window| window == b"%G")
-            || argument == b"--output"
-            || argument.starts_with(b"--output=")
+            b"--ext-diff"
+                | b"--textconv"
+                | b"--show-signature"
+                | b"--pretty"
+                | b"--output"
+                | b"--help"
+                | b"--remerge-diff"
+                | b"--diff-merges"
+        ) || [
+            b"--ext-diff=".as_slice(),
+            b"--textconv=",
+            b"--pretty=",
+            b"--output=",
+            b"--diff-merges=r",
+        ]
+        .iter()
+        .any(|prefix| argument.starts_with(prefix))
+            || has_signature_placeholder(argument)
     })
+}
+
+/// `%G?` and its relatives run gpg. Git allows `+`, `-` or a space after `%`.
+fn has_signature_placeholder(argument: &[u8]) -> bool {
+    argument
+        .split(|byte| *byte == b'%')
+        .skip(1)
+        .any(|rest| matches!(rest, [b'G', ..] | [b'+' | b'-' | b' ', b'G', ..]))
 }
 
 /// Splits a command whose arguments are all known before the shell runs it.
@@ -679,7 +702,7 @@ use std::process::{Command, Stdio};
 
 #[cfg(test)]
 mod tests {
-    use super::{codex_words_read_only, shell_join, shell_words};
+    use super::{claude_auto_read_only, codex_words_read_only, shell_join, shell_words};
 
     fn parsed(command: &str) -> Vec<String> {
         shell_words(command.as_bytes())
@@ -755,6 +778,41 @@ mod tests {
             assert!(!codex_words_read_only(&words(command)), "{command}");
         }
         assert!(codex_words_read_only(&words("tree -a -L 2 src")));
+    }
+
+    #[test]
+    fn git_options_that_run_programs_are_not_read_only() {
+        for option in [
+            "--format=%G?",
+            "--format=%h%+GS",
+            "--format=%-GK",
+            "'--format=%h% G?'",
+            "--remerge-diff",
+            "--diff-merges=remerge",
+            "--diff-merges=r",
+            "--diff-merges remerge",
+            "--help",
+        ] {
+            let command = shell_words(format!("git log {option}").as_bytes()).unwrap();
+            assert!(!codex_words_read_only(&command), "{option}");
+        }
+        for command in [
+            "git log --format=%h%x09%an",
+            "git log --diff-merges=first-parent -p",
+            "git log --grep=100%",
+        ] {
+            assert!(codex_words_read_only(&words(command)), "{command}");
+        }
+    }
+
+    #[test]
+    fn auto_mode_refuses_diff_pagination() {
+        for command in ["diff -l a b", "diff -ul a b", "diff --paginate a b"] {
+            assert!(!claude_auto_read_only(command.as_bytes()), "{command}");
+        }
+        for command in ["diff -u a b", "diff -Llabel a b", "diff -U3 a b"] {
+            assert!(claude_auto_read_only(command.as_bytes()), "{command}");
+        }
     }
 
     #[test]
