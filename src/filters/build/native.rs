@@ -21,6 +21,7 @@ pub(super) fn compact_build(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
             }
             match classify_build_line(line) {
                 BuildLine::CargoProgress | BuildLine::CargoCheckProgress => cargo_count += 1,
+                BuildLine::CargoFetch => {}
                 BuildLine::CargoVerboseInvocation => cargo_verbose_count += 1,
                 BuildLine::MakeProgress => make_count += 1,
                 BuildLine::NinjaProgress(completed) => {

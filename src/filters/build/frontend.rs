@@ -263,8 +263,9 @@ pub(super) fn matches_build_compact(stdout: &[u8], stderr: &[u8]) -> bool {
     [stdout, stderr]
         .into_iter()
         .flat_map(|input| input.split(is_newline))
+        .map(strip_ansi)
         .any(|line| {
-            line.starts_with(b"Build Summary: ") || classify_build_line(line) != BuildLine::Other
+            line.starts_with(b"Build Summary: ") || classify_build_line(&line) != BuildLine::Other
         })
 }
 
@@ -272,12 +273,25 @@ pub(super) fn matches_build_compact(stdout: &[u8], stderr: &[u8]) -> bool {
 pub(super) enum BuildLine {
     CargoProgress,
     CargoCheckProgress,
+    CargoFetch,
     CargoVerboseInvocation,
     MakeProgress,
     NinjaProgress(usize),
     GoProgress,
     Kept,
     Other,
+}
+
+fn is_cargo_fetch(line: &[u8]) -> bool {
+    line == b"    Updating crates.io index"
+        || starts_with_any(
+            line,
+            &[
+                b" Downloading crates ...".as_slice(),
+                b"  Downloaded ",
+                b"    Blocking waiting for file lock on ",
+            ],
+        )
 }
 
 pub(super) fn classify_build_line(line: &[u8]) -> BuildLine {
@@ -289,6 +303,9 @@ pub(super) fn classify_build_line(line: &[u8]) -> BuildLine {
     }
     if line.starts_with(b"    Checking ") {
         return BuildLine::CargoCheckProgress;
+    }
+    if is_cargo_fetch(line) {
+        return BuildLine::CargoFetch;
     }
     if line.starts_with(b"     Running `rustc ") {
         return BuildLine::CargoVerboseInvocation;

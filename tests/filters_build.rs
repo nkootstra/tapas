@@ -625,44 +625,162 @@ fn gradle_and_maven_wrappers_match_the_pinned_failure_oracles() {
 }
 
 #[test]
-fn apple_build_fallbacks_match_the_pinned_smokes() {
+fn coloured_cargo_output_drops_downloads_and_compiled_crates() {
+    let stderr = concat!(
+        "\x1b[1m\x1b[92m    Updating\x1b[0m crates.io index\n",
+        "\x1b[1m\x1b[92m     Locking\x1b[0m 2 packages to latest compatible versions\n",
+        "\x1b[1m\x1b[92m Downloading\x1b[0m crates ...\n",
+        "\x1b[1m\x1b[92m  Downloaded\x1b[0m itoa v1.0.19\n",
+        "\x1b[1m\x1b[92m   Compiling\x1b[0m itoa v1.0.19\n",
+        "\x1b[1m\x1b[92m   Compiling\x1b[0m net v0.1.0 (/repo)\n",
+        "\x1b[1m\x1b[92m    Finished\x1b[0m `dev` profile [unoptimized] target(s) in 2.44s\n",
+    );
+    for argv in [
+        &[b"cargo".as_slice(), b"build"][..],
+        &[b"cargo", b"install", b"net"],
+    ] {
+        let output = build::dispatch_streams_argv(argv, b"", stderr.as_bytes(), 0, false).unwrap();
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            concat!(
+                "     Locking 2 packages to latest compatible versions\n",
+                "    Finished `dev` profile [unoptimized] target(s) in 2.44s\n",
+                "cargo: 2 crates\n",
+            ),
+            "{argv:?}"
+        );
+    }
+}
+
+#[test]
+fn swift_test_keeps_failures_skips_and_printed_text() {
+    let stdout = concat!(
+        "Test Suite 'All tests' started at 2026-12-25 00:03:02.958.\n",
+        "Test Suite 'LibXCTests' started at 2026-12-25 00:03:02.964.\n",
+        "Test Case '-[LibTests.LibXCTests testAdd]' started.\n",
+        "Loaded:\n    /tmp/fixture.json\n",
+        "/repo/Tests/LibTests.swift:5: error: -[LibTests.LibXCTests testAdd] : XCTAssertEqual failed: (\"2\") is not equal to (\"3\")\n",
+        "Test Case '-[LibTests.LibXCTests testAdd]' failed (0.034 seconds).\n",
+        "Test Case '-[LibTests.LibXCTests testSkip]' started.\n",
+        "/repo/Tests/LibTests.swift:6: -[LibTests.LibXCTests testSkip] : Test skipped - needs network\n",
+        "Test Case '-[LibTests.LibXCTests testSkip]' skipped (0.000 seconds).\n",
+        "Test Case '-[LibTests.LibXCTests testSub]' started.\n",
+        "Test Case '-[LibTests.LibXCTests testSub]' passed (0.000 seconds).\n",
+        "Test Suite 'LibXCTests' failed at 2026-12-25 00:03:02.999.\n",
+        "\t Executed 3 tests, with 1 test skipped and 1 failure (0 unexpected) in 0.034 (0.034) seconds\n",
+        "Test Suite 'All tests' failed at 2026-12-25 00:03:02.999.\n",
+        "\t Executed 3 tests, with 1 test skipped and 1 failure (0 unexpected) in 0.034 (0.040) seconds\n",
+        "◇ Test run started.\n",
+        "↳ Testing Library Version: 1902\n",
+        "◇ Test swiftAdd() started.\n",
+        "✘ Test swiftAdd() recorded an issue at LibTests.swift:8:25: Expectation failed: (Lib.add(2,2) → 4) == 5\n",
+        "↳ math broke\n",
+        "✔ Test swiftSub() passed after 0.001 seconds.\n",
+        "✘ Test run with 2 tests in 0 suites failed after 0.001 seconds with 1 issue.\n",
+    );
+    let stderr = "[0/1] Planning build\nBuilding for debugging...\n[5/8] Compiling LibTests LibTests.swift\nBuild complete! (7.84s)\n";
+    let output = build::dispatch_streams_argv(
+        &[b"swift", b"test"],
+        stdout.as_bytes(),
+        stderr.as_bytes(),
+        1,
+        false,
+    )
+    .unwrap();
     assert_eq!(
-        build::dispatch_streams_argv(
-            &[b"swift", b"build"],
-            b"Compile Swift Module App\nBuild complete!\n",
-            b"",
-            0,
-            false,
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "Loaded:\n    /tmp/fixture.json\n",
+            "/repo/Tests/LibTests.swift:5: error: -[LibTests.LibXCTests testAdd] : XCTAssertEqual failed: (\"2\") is not equal to (\"3\")\n",
+            "Test Case '-[LibTests.LibXCTests testAdd]' failed (0.034 seconds).\n",
+            "/repo/Tests/LibTests.swift:6: -[LibTests.LibXCTests testSkip] : Test skipped - needs network\n",
+            "Test Suite 'All tests' failed at 2026-12-25 00:03:02.999.\n",
+            "\t Executed 3 tests, with 1 test skipped and 1 failure (0 unexpected) in 0.034 (0.040) seconds\n",
+            "✘ Test swiftAdd() recorded an issue at LibTests.swift:8:25: Expectation failed: (Lib.add(2,2) → 4) == 5\n",
+            "↳ math broke\n",
+            "✘ Test run with 2 tests in 0 suites failed after 0.001 seconds with 1 issue.\n",
         )
-        .unwrap(),
-        StreamFilterOutput::new(
-            b"ok\n".to_vec(),
-            Vec::new(),
-            EvidenceClass::PotentiallyLossy,
-        ),
+    );
+    assert_eq!(output.stderr, b"Build complete! (7.84s)\n");
+}
+
+#[test]
+fn swift_build_shows_the_marked_source_line_once() {
+    let stdout = concat!(
+        "[3/4] Compiling Lib Lib.swift\n",
+        "/repo/Lib.swift:2:26: warning: variable 'x' was never mutated\n",
+        "1 | public func add() {}\n",
+        "2 | public func warn() { var x = 1 }\n",
+        "  |                          |- warning: variable 'x' was never mutated\n",
+        "  |                          `- note: use 'let'\n",
+        "3 | \n",
+        "[4/4] Emitting module Lib\n",
+        "Build complete! (0.40s)\n",
+    );
+    let output =
+        build::dispatch_streams_argv(&[b"swift", b"build"], stdout.as_bytes(), b"", 0, false)
+            .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "/repo/Lib.swift:2:26: warning: variable 'x' was never mutated\n",
+            "2 | public func warn() { var x = 1 }\n",
+            "  |                          `- note: use 'let'\n",
+            "Build complete! (0.40s)\n",
+        )
+    );
+}
+
+#[test]
+fn xcodebuild_drops_steps_and_keeps_diagnostics_and_failed_commands() {
+    let stdout = concat!(
+        "Command line invocation:\n",
+        "    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild build\n\n",
+        "CompileC /tmp/App.o /tmp/App.m normal arm64 (in target 'App' from project 'App')\n",
+        "    cd /tmp\n",
+        "    /Applications/Xcode.app/usr/bin/clang -c /tmp/App.m\n\n",
+        "SwiftCompile normal arm64 /tmp/App.swift (in target 'App' from project 'App')\n",
+        "    cd /tmp\n",
+        "    builtin-swiftTaskExecution -- swift-frontend\n\n",
+        "/tmp/App.swift:8:4: error: cannot find 'x' in scope\n",
+        "    x()\n",
+        "    ^\n",
+        "Command SwiftCompile failed with a nonzero exit code\n",
+        "Showing All Issues\n",
+    );
+    let stderr = concat!(
+        "** BUILD FAILED **\n\n\n",
+        "The following build commands failed:\n",
+        "\tSwiftCompile normal arm64 /tmp/App.swift (in target 'App' from project 'App')\n",
+        "(1 failure)\n",
+    );
+    let output = build::dispatch_streams_argv(
+        &[b"xcodebuild", b"build"],
+        stdout.as_bytes(),
+        stderr.as_bytes(),
+        65,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "/tmp/App.swift:8:4: error: cannot find 'x' in scope\n",
+            "    x()\n",
+            "    ^\n",
+            "Command SwiftCompile failed with a nonzero exit code\n",
+            "Showing All Issues\n",
+        )
+    );
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        stderr.replace("\n\n\n", "\n")
     );
 
-    let xcode = concat!(
-        "CompileC /tmp/App.o /tmp/App.m\n",
-        "SwiftCompile normal arm64 /tmp/App.swift\n",
-        "/tmp/App.swift:8:4: warning: immutable value was never used\n",
-        "** BUILD SUCCEEDED **\n",
-    );
-    assert_eq!(
-        build::dispatch_streams_argv(&[b"xcodebuild", b"build"], xcode.as_bytes(), b"", 0, false,)
-            .unwrap(),
-        StreamFilterOutput::new(
-            concat!(
-                "SwiftCompile normal arm64 /tmp/App.swift\n",
-                "/tmp/App.swift:8:4: warning: immutable value was never used\n",
-                "** BUILD SUCCEEDED **\n",
-            )
-            .as_bytes()
-            .to_vec(),
-            Vec::new(),
-            EvidenceClass::PotentiallyLossy,
-        ),
-    );
+    let list = b"Command line invocation:\n    /usr/bin/xcodebuild -list\n\nInformation about project \"App\":\n";
+    let output =
+        build::dispatch_streams_argv(&[b"xcodebuild", b"-list"], list, b"", 0, false).unwrap();
+    assert_eq!(output.stdout, list);
 }
 
 #[test]
