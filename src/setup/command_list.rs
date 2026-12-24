@@ -5,7 +5,8 @@ use std::ops::Range;
 /// them gives back the call, so a caller can insert text without touching
 /// anything else.
 ///
-/// This is not a shell parser. A pipeline stays inside one span. Syntax that
+/// This is not a shell parser. A pipeline stays inside one span, and the text of
+/// a heredoc with a quoted marker stays between spans. Other syntax that
 /// could hide a boundary, capture or redirect the output of later commands, or
 /// run a command repeatedly returns `None`, which leaves the whole call alone.
 pub(super) fn split(call: &[u8]) -> Option<Vec<Range<usize>>> {
@@ -13,9 +14,15 @@ pub(super) fn split(call: &[u8]) -> Option<Vec<Range<usize>>> {
     let mut start = 0;
     let mut index = 0;
     let mut quote = None;
+    let mut marker: Option<&[u8]> = None;
     while let Some(&byte) = call.get(index) {
         let rest = &call[index..];
         let mut width = 1;
+        // The heredoc's text starts at the first line break after `<<`, also
+        // where that break would otherwise be part of a word.
+        if marker.is_some() && (quote.is_some() && byte == b'\n' || byte == b'\\') {
+            return None;
+        }
         if quote == Some(b'\'') {
             if byte == b'\'' {
                 quote = None;
@@ -46,7 +53,22 @@ pub(super) fn split(call: &[u8]) -> Option<Vec<Range<usize>>> {
                 {
                     return None;
                 }
-                _ if rest.starts_with(b"<<") || rest.starts_with(b"[[") => return None,
+                _ if rest.starts_with(b"[[") => return None,
+                _ if rest.starts_with(b"<<") => {
+                    let word = quoted_marker(&rest[2..])?;
+                    if marker.replace(word).is_some() {
+                        return None;
+                    }
+                    width = word.len() + 4;
+                    0
+                }
+                b'\n' if let Some(word) = marker.take() => {
+                    // A pipeline would continue after the heredoc's text.
+                    if call[start..index].trim_ascii_end().ends_with(b"|") {
+                        return None;
+                    }
+                    heredoc_end(rest, word)?
+                }
                 _ if rest.starts_with(b"&&") || rest.starts_with(b"||") => 2,
                 // `2>&1` and `&>file` are redirects; any other `&` backgrounds.
                 b'&' if rest.get(1) != Some(&b'>')
@@ -67,11 +89,38 @@ pub(super) fn split(call: &[u8]) -> Option<Vec<Range<usize>>> {
         }
         index += width;
     }
-    if quote.is_some() {
+    if quote.is_some() || marker.is_some() {
         return None;
     }
     push_command(&mut commands, call, start..call.len())?;
     Some(commands)
+}
+
+/// The marker of `<<'EOF'` or `<<"EOF"`, from the quote on. The shell expands
+/// the text after an unquoted marker, so it can run commands.
+fn quoted_marker(text: &[u8]) -> Option<&[u8]> {
+    let (quote @ (b'\'' | b'"'), text) = text.split_first()? else {
+        return None;
+    };
+    let word = &text[..text.iter().position(|byte| byte == quote)?];
+    let plain = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+    // `<<'EOF'x` ends at a line `EOFx`.
+    let ends = |byte: &u8| byte.is_ascii_whitespace() || b";|&<>".contains(byte);
+    (!word.is_empty() && word.iter().all(plain) && text.get(word.len() + 1).is_some_and(ends))
+        .then_some(word)
+}
+
+/// How far a heredoc's text reaches, counted from the line break before it up
+/// to and including the line with only the marker.
+fn heredoc_end(text: &[u8], marker: &[u8]) -> Option<usize> {
+    let mut end = 1;
+    for line in text[1..].split(|byte| *byte == b'\n') {
+        end += line.len() + 1;
+        if line == marker {
+            return Some(end.min(text.len()));
+        }
+    }
+    None
 }
 
 fn push_command(commands: &mut Vec<Range<usize>>, call: &[u8], span: Range<usize>) -> Option<()> {
