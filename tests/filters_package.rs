@@ -2,84 +2,59 @@ use tapas::filters::{EvidenceClass, StreamFilterOutput, package};
 mod common;
 use common::fixture;
 
-#[test]
-fn npm_ls_fixture_matches_the_pinned_package_tree_oracle() {
-    let input = fixture("npm_ls.txt");
-    let expected = concat!(
-        "demo-app@1.0.0 /private/repo\n",
-        "deps +2: chalk@4.1.2, debug@4.3.4\n",
-    );
-
-    assert_eq!(
-        package::dispatch_streams_argv(&[b"npm", b"ls"], &input, b"", 0, false).unwrap(),
-        StreamFilterOutput::new(
-            expected.as_bytes().to_vec(),
-            Vec::new(),
-            EvidenceClass::PotentiallyLossy,
-        ),
-    );
-}
+/// Command, its output and the expected tree.
+type TreeCase<'a> = (&'a [&'a [u8]], &'a [u8], &'a str);
 
 #[test]
-fn package_tree_ecosystems_match_the_pinned_fixture_oracles() {
-    let cases: &[(&[&[u8]], &str, &str)] = &[
+fn dependency_trees_keep_every_entry_and_its_level() {
+    let nested = concat!(
+        " chalk@4.1.2\n",
+        "  ansi-styles@4.3.0\n",
+        "   color-convert@2.0.1\n",
+        "    color-name@1.1.4\n",
+        "  supports-color@7.2.0\n",
+        "   has-flag@4.0.0\n",
+        " debug@4.3.4\n",
+        "  ms@2.1.2\n",
+    );
+    let npm = format!("demo-app@1.0.0 /private/repo\n{nested}");
+    let pnpm = format!(
+        "demo-app@1.0.0 /private/repo (PRIVATE)\ndependencies:\n{}",
+        nested
+            .lines()
+            .map(|line| format!("{}\n", line[1..].replace('@', " ")))
+            .collect::<String>(),
+    );
+    let cases: &[TreeCase<'_>] = &[
+        (&[b"npm", b"ls", b"--all"], &fixture("npm_ls_all.txt"), &npm),
         (
-            &[b"npm", b"ls", b"--all"],
-            "npm_ls_all.txt",
-            concat!(
-                "demo-app@1.0.0 /private/repo\n",
-                "deps +2: chalk@4.1.2, debug@4.3.4\n",
-                "nested rows x6\n",
-            ),
+            &[b"pnpm", b"list", b"--depth", b"5"],
+            &fixture("pnpm_list_deep.txt"),
+            &pnpm,
         ),
         (
             &[b"pnpm", b"list"],
-            "pnpm_list.txt",
-            concat!(
-                "demo-app@1.0.0 /private/repo (PRIVATE)\n",
-                "deps +2: chalk@4.1.2, debug@4.3.4\n",
-            ),
-        ),
-        (
-            &[b"pnpm", b"list", b"--depth", b"5"],
-            "pnpm_list_deep.txt",
-            concat!(
-                "demo-app@1.0.0 /private/repo (PRIVATE)\n",
-                "deps +2: chalk@4.1.2, debug@4.3.4\n",
-                "nested rows x6\n",
-            ),
+            &fixture("pnpm_list.txt"),
+            "demo-app@1.0.0 /private/repo (PRIVATE)\ndependencies:\nchalk 4.1.2\ndebug 4.3.4\n",
         ),
         (
             &[b"yarn", b"list"],
-            "yarn_list.txt",
-            concat!(
-                "yarn list v1.22.22\n",
-                "deps +8: ansi-styles@4.3.0, chalk@4.1.2, color-convert@2.0.1, color-name@1.1.4, debug@4.3.4, has-flag@4.0.0, ms@2.1.2, supports-color@7.2.0\n",
-                "nested rows x6\n",
-            ),
+            "yarn list v1.22.22\n├─ asn1@0.2.6\n│  └─ safer-buffer@~2.1.0\n└─ aws4@1.13.2\nDone in 0.05s.\n".as_bytes(),
+            "yarn list v1.22.22\n asn1@0.2.6\n  safer-buffer@~2.1.0\n aws4@1.13.2\nDone in 0.05s.\n",
         ),
         (
-            &[b"bun", b"pm", b"ls"],
-            "bun_pm_ls.txt",
-            concat!(
-                "example-app@1.0.0 /Users/niels/projects/example-app node_modules (42)\n",
-                "deps +14: @types/bun@1.1.6, @types/node@20.12.7, @types/react@18.3.3, @types/react-dom@18.3.0, discord.js@14.15.3, react@18.3.1, react-dom@18.3.1, typescript@5.4.5, zod@3.23.8, prisma@5.15.1, @prisma/client@5.15.1, dotenv@16.4.5, ...\n",
-                "nested rows x19\n",
-            ),
+            &[b"uv", b"tree"],
+            "up v0.1.0\n├── requests v2.31.0\n│   └── idna v3.22\n└── pytest v9.2.0 (group: dev)\n    └── pluggy v1.7.0\n".as_bytes(),
+            "up v0.1.0\n requests v2.31.0\n  idna v3.22\n pytest v9.2.0 (group: dev)\n  pluggy v1.7.0\n",
         ),
     ];
 
-    for (argv, fixture_name, expected) in cases {
-        let input = fixture(fixture_name);
-        assert_eq!(
-            package::dispatch_streams_argv(argv, &input, b"", 0, false).unwrap(),
-            StreamFilterOutput::new(
-                expected.as_bytes().to_vec(),
-                Vec::new(),
-                EvidenceClass::PotentiallyLossy,
-            ),
-            "fixture {fixture_name}",
-        );
+    for (argv, input, expected) in cases {
+        let output =
+            package::dispatch_streams_argv(argv, input, b"diagnostic\n", 0, false).unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), *expected);
+        assert_eq!(output.stderr, b"diagnostic\n");
+        assert_eq!(output.evidence, EvidenceClass::FactComplete);
     }
 }
 
@@ -583,10 +558,10 @@ fn option_terminator_keeps_later_json_text_from_forcing_exact_mode() {
     let output =
         package::dispatch_streams_argv(&[b"npm", b"ls", b"--", b"--json"], &tree, b"", 0, false)
             .unwrap();
-    assert_eq!(output.evidence, EvidenceClass::PotentiallyLossy);
+    assert_eq!(output.evidence, EvidenceClass::FactComplete);
     assert_eq!(
         output.stdout,
-        b"demo-app@1.0.0 /private/repo\ndeps +2: chalk@4.1.2, debug@4.3.4\n"
+        b"demo-app@1.0.0 /private/repo\n chalk@4.1.2\n debug@4.3.4\n"
     );
 }
 
@@ -697,7 +672,6 @@ fn uv_package_routes_compact_only_recognized_human_output() {
         &[b"uv".as_slice(), b"add", b"flask"][..],
         &[b"uv".as_slice(), b"remove", b"flask"][..],
         &[b"uv".as_slice(), b"lock"][..],
-        &[b"uv".as_slice(), b"tree"][..],
         &[b"uv".as_slice(), b"pip", b"install", b"flask"][..],
         &[b"uv".as_slice(), b"pip", b"sync", b"requirements.txt"][..],
         &[b"uv".as_slice(), b"pip", b"compile", b"requirements.in"][..],
@@ -719,6 +693,35 @@ fn uv_package_routes_compact_only_recognized_human_output() {
             assert_eq!(output.evidence, EvidenceClass::ByteExact, "{argv:?}");
         }
     }
+}
+
+#[test]
+fn uv_sync_drops_only_build_and_download_progress() {
+    let input = concat!(
+        "Using CPython 3.11.15 interpreter at: /usr/bin/python3.11\n",
+        "Creating virtual environment at: .venv\n",
+        "Resolved 20 packages in 170ms\n",
+        "warning: The package `six==1.17.0` does not have an extra named `nothing`\n",
+        "   Building up @ file:///work/up\n",
+        "Downloading pygments (1.2MiB)\n",
+        " Downloading pygments\n",
+        "      Built up @ file:///work/up\n",
+        "Prepared 1 package in 150ms\n",
+        " ~ up==0.1.0 (from file:///work/up)\n",
+    );
+    let expected = concat!(
+        "Using CPython 3.11.15 interpreter at: /usr/bin/python3.11\n",
+        "Creating virtual environment at: .venv\n",
+        "Resolved 20 packages in 170ms\n",
+        "warning: The package `six==1.17.0` does not have an extra named `nothing`\n",
+        "Prepared 1 package in 150ms\n",
+        " ~ up==0.1.0 (from file:///work/up)\n",
+    );
+
+    let output =
+        package::dispatch_streams_argv(&[b"uv", b"sync"], b"", input.as_bytes(), 0, false).unwrap();
+
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), expected);
 }
 
 #[test]

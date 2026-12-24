@@ -77,6 +77,12 @@ pub(crate) fn dispatch_streams_decision(
         }
         return Ok(StreamFilterDecision::Passthrough);
     }
+    if command == b"cargo"
+        && arg1 == b"tree"
+        && let Some(tree) = super::package::tree::compact_tree(stdout)
+    {
+        return StreamFilterDecision::compacted(tree, stderr, EvidenceClass::FactComplete);
+    }
     if exit_code != 0
         && !stderr.is_empty()
         && !(has_recognized_failure(stdout) || has_recognized_failure(stderr))

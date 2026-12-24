@@ -1065,3 +1065,33 @@ fn large_build_fixtures_match_the_pinned_wrapper_oracles() {
         ),
     );
 }
+
+#[test]
+fn cargo_tree_keeps_section_headers_with_the_entries_they_describe() {
+    let input = concat!(
+        "app v0.1.0 (/work)\n",
+        "├── sha2 v0.10.9\n",
+        "│   ├── typenum v1.20.1\n",
+        "│   [build-dependencies]\n",
+        "│   └── version_check v0.9.5\n",
+        "└── libc v0.2.189 (*)\n",
+        "[dev-dependencies]\n",
+        "└── libc v0.2.189\n",
+    );
+    let expected = concat!(
+        "app v0.1.0 (/work)\n",
+        " sha2 v0.10.9\n",
+        "  typenum v1.20.1\n",
+        "  [build-dependencies]\n",
+        "  version_check v0.9.5\n",
+        " libc v0.2.189 (*)\n",
+        "[dev-dependencies]\n",
+        " libc v0.2.189\n",
+    );
+
+    let output =
+        build::dispatch_streams_argv(&[b"cargo", b"tree"], input.as_bytes(), b"", 0, false)
+            .unwrap();
+
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+}
