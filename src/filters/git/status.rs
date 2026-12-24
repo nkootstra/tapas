@@ -15,6 +15,7 @@ enum StatusSection {
     Unstaged,
     Untracked,
     Unmerged,
+    Ignored,
 }
 
 #[derive(Clone, Copy)]
@@ -31,24 +32,23 @@ struct StatusEntry<'a> {
 /// facts silently disappearing, not facts formatted badly.
 ///
 /// Three things are deferred to the end because git states them last or not at all: the
-/// branch line itself (written lazily, so entries can precede the decision to mark the
-/// tree clean), the clean marker, and the stash summary.
+/// branch line itself, the clean marker on it, and the stash summary.
 pub(super) fn apply_status(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let mut section = StatusSection::None;
     let mut branch = Vec::new();
-    let mut branch_written = false;
+    // Set once the listing starts; the header lines all come before it.
+    let mut listing = false;
+    // Set by anything that means the tree is not simply clean.
+    let mut outstanding = false;
     let mut declared_clean = false;
     let mut stash: Option<&[u8]> = None;
     let mut ahead = None;
     let mut behind = None;
     let mut upstream = None;
-    let mut run: Vec<(StatusSection, &[u8])> = Vec::new();
-    let mut run_key: &[u8] = b"";
-    let mut run_dir: &[u8] = b"";
 
     for line in input.split(is_newline) {
-        if !branch_written {
+        if !listing {
             if let Some(name) = line.strip_prefix(b"On branch ") {
                 branch.extend_from_slice(&name[..name.len().min(256)]);
                 continue;
@@ -111,16 +111,11 @@ pub(super) fn apply_status(input: &[u8]) -> Vec<u8> {
         }
 
         if is_operation_state(line) || is_upstream_note(line) {
-            if !branch_written {
-                if branch.is_empty() {
-                    branch.extend_from_slice(b"operation-in-progress");
-                }
-                write_branch_line(&mut output, &branch, ahead, behind, upstream, false);
-                branch_written = true;
+            if !listing && branch.is_empty() {
+                branch.extend_from_slice(b"operation-in-progress");
             }
-            flush_status_run(&mut output, &run, run_dir);
-            run.clear();
-            run_key = b"";
+            listing = true;
+            outstanding = true;
             output.extend_from_slice(b"! ");
             output.extend_from_slice(line.trim_ascii());
             output.push(b'\n');
@@ -144,6 +139,10 @@ pub(super) fn apply_status(input: &[u8]) -> Vec<u8> {
                 section = StatusSection::Unmerged;
                 continue;
             }
+            b"Ignored files:" => {
+                section = StatusSection::Ignored;
+                continue;
+            }
             _ => {}
         }
 
@@ -165,7 +164,6 @@ pub(super) fn apply_status(input: &[u8]) -> Vec<u8> {
         if is_status_hint(line)
             || line.trim_ascii().is_empty()
             || line.starts_with(b"no changes added to commit")
-            || line.starts_with(b"nothing to commit")
             || line.starts_with(b"nothing added to commit")
             || line.starts_with(b"You have unmerged paths")
             || line.starts_with(b"All conflicts fixed")
@@ -173,67 +171,43 @@ pub(super) fn apply_status(input: &[u8]) -> Vec<u8> {
             continue;
         }
 
-        if let Some(content) = line.strip_prefix(b"\t") {
-            if !branch_written {
-                write_branch_line(&mut output, &branch, ahead, behind, upstream, false);
-                branch_written = true;
-            }
-            if let Some(entry) = status_entry(section, content) {
-                let dir = parent_dir(entry.path);
-                let key = status_group_key(section, entry.code);
-                if !dir.is_empty() && !run.is_empty() && key == run_key && dir == run_dir {
-                    if run.len() == 64 {
-                        flush_status_run(&mut output, &run, run_dir);
-                        run.clear();
-                    }
-                    run.push((section, content));
-                } else {
-                    flush_status_run(&mut output, &run, run_dir);
-                    run.clear();
-                    run.push((section, content));
-                    run_key = key;
-                    run_dir = dir;
-                }
-            } else {
-                flush_status_run(&mut output, &run, run_dir);
-                run.clear();
-                run_key = b"";
-                write_status_entry(&mut output, section, content);
-            }
-            continue;
+        listing = true;
+        // `status -v` ends with a patch, where blank and parenthesized lines
+        // are file content.
+        if line.starts_with(b"diff --") {
+            outstanding = true;
+            output.extend_from_slice(&input[line.as_ptr() as usize - input.as_ptr() as usize..]);
+            break;
         }
-
-        if branch_written {
-            flush_status_run(&mut output, &run, run_dir);
-            run.clear();
-            run_key = b"";
+        if let Some(content) = line.strip_prefix(b"\t") {
+            outstanding = true;
+            write_status_entry(&mut output, section, content);
+        } else {
             output.extend_from_slice(line);
             output.push(b'\n');
         }
     }
 
-    flush_status_run(&mut output, &run, run_dir);
-    if !branch_written && !branch.is_empty() {
+    if listing || !branch.is_empty() {
         // A bare branch line is indistinguishable from a truncated listing, since a dirty
         // tree opens with the same line. Mark the clean case so it reads as a complete
         // answer -- but only when git said the tree was clean, never merely because no
         // entries were parsed. Absence is not evidence here: piped input can be cut off
         // mid-listing, and claiming clean over that would be a false FactComplete.
+        let mut header = Vec::new();
         write_branch_line(
-            &mut output,
+            &mut header,
             &branch,
             ahead,
             behind,
             upstream,
-            declared_clean,
+            declared_clean && !outstanding,
         );
+        output.splice(0..0, header);
     }
     // Git prints the stash summary last, after the entries and after the clean sentence
     // (`wt_longstatus_print_stash_summary`, called at the end of the long-format printer),
-    // so it can only be forwarded once the whole document has been read. Writing it at the
-    // branch-line sites instead emitted whatever had been seen by then -- nothing at all
-    // for a dirty tree, since the first entry writes the branch line before the summary
-    // arrives.
+    // so it can only be forwarded once the whole document has been read.
     write_stash_note(&mut output, stash);
     output
 }
@@ -269,15 +243,23 @@ fn status_entry(section: StatusSection, content: &[u8]) -> Option<StatusEntry<'_
             (b"deleted:    ", b"d", false),
         ],
         StatusSection::Unmerged => &[
-            (b"both modified:   ", b"UU", false),
-            (b"added by us:    ", b"AU", false),
-            (b"added by them:  ", b"UA", false),
-            (b"deleted by us:  ", b"DU", false),
+            (b"both modified:", b"UU", true),
+            (b"both added:", b"AA", true),
+            (b"both deleted:", b"DD", true),
+            (b"added by us:", b"AU", true),
+            (b"added by them:", b"UA", true),
+            (b"deleted by us:", b"DU", true),
             (b"deleted by them:", b"UD", true),
         ],
         StatusSection::Untracked => {
             return Some(StatusEntry {
                 code: b"?",
+                path: content,
+            });
+        }
+        StatusSection::Ignored => {
+            return Some(StatusEntry {
+                code: b"!!",
                 path: content,
             });
         }
@@ -303,117 +285,6 @@ fn status_entry(section: StatusSection, content: &[u8]) -> Option<StatusEntry<'_
             _ => unreachable!(),
         },
         path: content,
-    })
-}
-
-fn status_group_key(section: StatusSection, code: &[u8]) -> &[u8] {
-    if section == StatusSection::Unmerged {
-        b"U"
-    } else {
-        code
-    }
-}
-
-fn flush_status_run(output: &mut Vec<u8>, run: &[(StatusSection, &[u8])], dir: &[u8]) {
-    if run.is_empty() {
-        return;
-    }
-    if write_numeric_status_range(output, run, dir) {
-        return;
-    }
-    if run.len() >= 3 && !dir.is_empty() {
-        for (index, &(section, content)) in run.iter().enumerate() {
-            let Some(entry) = status_entry(section, content) else {
-                write_status_entry(output, section, content);
-                continue;
-            };
-            output.extend_from_slice(entry.code);
-            output.push(b' ');
-            if index > 0 && entry.path.starts_with(dir) && entry.path.len() > dir.len() {
-                output.extend_from_slice(&entry.path[dir.len()..]);
-            } else {
-                output.extend_from_slice(entry.path);
-            }
-            output.push(b'\n');
-        }
-    } else {
-        for &(section, content) in run {
-            write_status_entry(output, section, content);
-        }
-    }
-}
-
-fn write_numeric_status_range(
-    output: &mut Vec<u8>,
-    run: &[(StatusSection, &[u8])],
-    dir: &[u8],
-) -> bool {
-    if run.len() < 6 || dir.is_empty() {
-        return false;
-    }
-    let Some(first_entry) = status_entry(run[0].0, run[0].1) else {
-        return false;
-    };
-    let Some(first) = numeric_basename(first_entry.path, dir) else {
-        return false;
-    };
-    let mut last = first;
-    for (offset, &(section, content)) in run.iter().enumerate().skip(1) {
-        let Some(entry) = status_entry(section, content) else {
-            return false;
-        };
-        let Some(parsed) = numeric_basename(entry.path, dir) else {
-            return false;
-        };
-        if entry.code != first_entry.code
-            || parsed.prefix != first.prefix
-            || parsed.suffix != first.suffix
-            || parsed.value != first.value.saturating_add(offset)
-        {
-            return false;
-        }
-        last = parsed;
-    }
-    output.extend_from_slice(first_entry.code);
-    output.push(b' ');
-    output.extend_from_slice(dir);
-    output.extend_from_slice(first.basename);
-    output.extend_from_slice(b"..");
-    output.extend_from_slice(last.basename);
-    output.push(b'\n');
-    true
-}
-
-#[derive(Clone, Copy)]
-struct NumericBasename<'a> {
-    basename: &'a [u8],
-    prefix: &'a [u8],
-    suffix: &'a [u8],
-    value: usize,
-}
-
-fn numeric_basename<'a>(path: &'a [u8], dir: &[u8]) -> Option<NumericBasename<'a>> {
-    let basename = path.strip_prefix(dir)?;
-    if basename.is_empty() {
-        return None;
-    }
-    let end = basename.iter().rposition(u8::is_ascii_digit)? + 1;
-    let start = basename[..end]
-        .iter()
-        .rposition(|byte| !byte.is_ascii_digit())
-        .map_or(0, |position| position + 1);
-    let value = basename[start..end]
-        .iter()
-        .try_fold(0usize, |value, byte| {
-            value
-                .checked_mul(10)?
-                .checked_add(usize::from(*byte - b'0'))
-        })?;
-    Some(NumericBasename {
-        basename,
-        prefix: &basename[..start],
-        suffix: &basename[end..],
-        value,
     })
 }
 
@@ -589,10 +460,5 @@ fn diverged_counts(line: &[u8]) -> Option<(&[u8], &[u8])> {
     ))
 }
 
-pub(super) fn parent_dir(path: &[u8]) -> &[u8] {
-    path.iter()
-        .rposition(|byte| *byte == b'/')
-        .map_or(b"", |position| &path[..=position])
-}
 use super::diff::first_nonempty_line;
 use super::find_subslice;

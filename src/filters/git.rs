@@ -70,10 +70,7 @@ pub(crate) fn try_apply_matched(input: &[u8]) -> Result<Option<FilterOutput>, Fi
         )));
     }
     if matches_blame(input) {
-        return Ok(Some(FilterOutput::new(
-            apply_blame(input),
-            EvidenceClass::PotentiallyLossy,
-        )));
+        return Ok(Some(compact_blame(input)));
     }
     Ok(None)
 }
@@ -97,6 +94,13 @@ pub fn dispatch_argv(
 ) -> Result<FilterOutput, FilterError> {
     try_dispatch_argv(argv, stdout, exit_code, lossless)
         .map(|output| output.unwrap_or_else(|| passthrough(stdout)))
+}
+
+fn compact_blame(input: &[u8]) -> FilterOutput {
+    match apply_blame(input) {
+        Some(bytes) => FilterOutput::new(bytes, EvidenceClass::FactComplete),
+        None => passthrough(input),
+    }
 }
 
 // These modes request records or patch details that neither the history
@@ -171,19 +175,9 @@ fn try_dispatch_argv(
             let args = &argv[1..];
             if has_arg_or_valued(args, b"--porcelain") || has_arg(args, b"-z") {
                 Ok(None)
-            } else if has_arg(args, b"--short") || short_flag(args, b's') {
-                Ok(Some(FilterOutput::new(
-                    apply_status_short(stdout),
-                    EvidenceClass::FactComplete,
-                )))
             } else if matches_status(stdout) {
                 Ok(Some(FilterOutput::new(
                     apply_status(stdout),
-                    EvidenceClass::FactComplete,
-                )))
-            } else if matches_status_short(stdout) {
-                Ok(Some(FilterOutput::new(
-                    apply_status_short(stdout),
                     EvidenceClass::FactComplete,
                 )))
             } else {
@@ -275,10 +269,7 @@ fn try_dispatch_argv(
             if alternate {
                 Ok(None)
             } else {
-                Ok(Some(FilterOutput::new(
-                    apply_blame(stdout),
-                    EvidenceClass::PotentiallyLossy,
-                )))
+                Ok(Some(compact_blame(stdout)))
             }
         }
         b"add" => Ok(Some(FilterOutput::new(
@@ -522,16 +513,4 @@ use transport::{
     apply_fetch, apply_pull, apply_push, compact_pull_stderr, compact_pull_stdout,
     compact_push_stderr, compact_push_stdout,
 };
-use wrapper::{
-    apply_add, apply_checkout, apply_rebase, apply_stash, apply_status_short, matches_status_short,
-};
-
-/// Whether `flag` appears in a grouped short-option bundle such as `-sb` or `-bs`.
-fn short_flag(args: &[&[u8]], flag: u8) -> bool {
-    args.iter().any(|argument| {
-        argument.len() >= 2
-            && argument[0] == b'-'
-            && argument[1] != b'-'
-            && argument[1..].contains(&flag)
-    })
-}
+use wrapper::{apply_add, apply_checkout, apply_rebase, apply_stash};

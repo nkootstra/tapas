@@ -324,7 +324,7 @@ fn commit_pipe_filter_matches_the_pinned_oracle() {
     assert_eq!(
         git::apply_matched(&input).unwrap(),
         tapas::filters::FilterOutput::new(
-            b"c 6b68b6d main feat: add a.txt\n+1/-0 files=1\n+ a.txt\n".to_vec(),
+            b"c 6b68b6d main (root-commit) feat: add a.txt\n+1/-0 files=1\n+ a.txt\n".to_vec(),
             EvidenceClass::FactComplete,
         )
     );
@@ -384,34 +384,35 @@ fn merge_keeps_entries_beyond_the_previous_line_limit() {
 #[test]
 fn blame_pipe_filter_matches_the_pinned_oracle() {
     let input = fixture("git_blame_simple.txt");
+    // Each commit's header once, then every numbered line.
     let expected = concat!(
-        "b 17d6c4f 2026-01-01 Alice Anderson\n",
-        " fn init() {\n",
-        "     // initialise the module\n",
-        "     setup_defaults();\n",
-        "b 6ac6cdd\n",
-        "     configure_logging();\n",
-        "     configure_metrics();\n",
-        "     bind_signals();\n",
-        "b 9e6e8fe\n",
-        "     start_event_loop();\n",
-        "     drain_queue();\n",
-        "     flush_buffers();\n",
-        "b f34c3be\n",
-        "     persist_state();\n",
-        "     checkpoint();\n",
-        "     notify_ready();\n",
-        "b 526c207\n",
-        "     wait_for_shutdown();\n",
-        "     teardown();\n",
-        " }\n",
+        "^17d6c4f (Alice Anderson 2026-01-01 00:00:01 +0000)\n",
+        "1) fn init() {\n",
+        "2)     // initialise the module\n",
+        "3)     setup_defaults();\n",
+        "6ac6cdd7 (Alice Anderson 2026-01-01 00:00:02 +0000)\n",
+        "4)     configure_logging();\n",
+        "5)     configure_metrics();\n",
+        "6)     bind_signals();\n",
+        "9e6e8fec (Alice Anderson 2026-01-01 00:00:03 +0000)\n",
+        "7)     start_event_loop();\n",
+        "8)     drain_queue();\n",
+        "9)     flush_buffers();\n",
+        "f34c3be0 (Alice Anderson 2026-01-01 00:00:04 +0000)\n",
+        "10)     persist_state();\n",
+        "11)     checkpoint();\n",
+        "12)     notify_ready();\n",
+        "526c207f (Alice Anderson 2026-01-01 00:00:05 +0000)\n",
+        "13)     wait_for_shutdown();\n",
+        "14)     teardown();\n",
+        "15) }\n",
     );
 
     assert_eq!(
         git::apply_matched(&input).unwrap(),
         tapas::filters::FilterOutput::new(
             expected.as_bytes().to_vec(),
-            EvidenceClass::PotentiallyLossy
+            EvidenceClass::FactComplete
         )
     );
 }
@@ -441,26 +442,12 @@ fn argv_status_dispatch_matches_long_and_short_oracle_output() {
     );
 
     let short = fixture("git_status_short.txt");
-    let expected_short = concat!(
-        " M src/filters/git_status.zig\n",
-        " M git_log.zig\n",
-        " M git_diff.zig\n",
-        " M src/main.zig\n",
-        "M  src/pipeline.zig\n",
-        "A  src/filters/git_reflog.zig\n",
-        "?? tests/fixtures/git_status_short.txt\n",
-        "?? git_reflog.txt\n",
-        "?? git_tag.txt\n",
-        "R  src/old.zig -> src/new.zig\n",
-        "UU src/conflict.zig\n",
-    );
-    assert_eq!(
-        git::dispatch_argv(&[b"git", b"status", b"-s"], &short, b"", 0, false).unwrap(),
-        tapas::filters::FilterOutput::new(
-            expected_short.as_bytes().to_vec(),
-            EvidenceClass::FactComplete,
-        )
-    );
+    for flag in [b"-s".as_slice(), b"-sb", b"--short"] {
+        assert_eq!(
+            git::dispatch_argv(&[b"git", b"status", flag], &short, b"", 0, false).unwrap(),
+            tapas::filters::FilterOutput::new(short.clone(), EvidenceClass::ByteExact)
+        );
+    }
     assert_eq!(
         git::dispatch_argv(&[b"git", b"status", b"--porcelain"], &short, b"", 0, false,).unwrap(),
         tapas::filters::FilterOutput::new(short, EvidenceClass::ByteExact)
@@ -474,39 +461,6 @@ fn argv_status_dispatch_matches_long_and_short_oracle_output() {
             EvidenceClass::FactComplete,
         )
     );
-}
-
-#[test]
-fn argv_status_dispatch_recognizes_grouped_short_flags() {
-    let short = fixture("git_status_short.txt");
-    let expected = concat!(
-        " M src/filters/git_status.zig\n",
-        " M git_log.zig\n",
-        " M git_diff.zig\n",
-        " M src/main.zig\n",
-        "M  src/pipeline.zig\n",
-        "A  src/filters/git_reflog.zig\n",
-        "?? tests/fixtures/git_status_short.txt\n",
-        "?? git_reflog.txt\n",
-        "?? git_tag.txt\n",
-        "R  src/old.zig -> src/new.zig\n",
-        "UU src/conflict.zig\n",
-    );
-
-    for argv in [
-        &[b"git".as_slice(), b"status", b"-sb"][..],
-        &[b"git".as_slice(), b"status", b"-bs"][..],
-        &[b"git".as_slice(), b"status"][..],
-    ] {
-        assert_eq!(
-            git::dispatch_argv(argv, &short, b"", 0, false).unwrap(),
-            tapas::filters::FilterOutput::new(
-                expected.as_bytes().to_vec(),
-                EvidenceClass::FactComplete,
-            ),
-            "{argv:?}"
-        );
-    }
 }
 
 #[test]
@@ -563,7 +517,7 @@ fn argv_status_dispatch_marks_a_clean_tree_across_upstream_shapes() {
             "# HEAD:abc1234 (clean)\n",
         ),
         (
-            // Unrecognized lines are dropped, but git still declared the tree clean, so
+            // An unrecognized line stays, and git still declared the tree clean, so
             // the marker rests on that claim rather than on the parse succeeding.
             concat!(
                 "On branch main\n",
@@ -572,7 +526,7 @@ fn argv_status_dispatch_marks_a_clean_tree_across_upstream_shapes() {
                 "\nnothing to commit, working tree clean\n",
             )
             .as_bytes(),
-            "# main =origin/main (clean)\n",
+            "# main =origin/main (clean)\nIt took 2.00 seconds to enumerate untracked files.\n",
         ),
     ];
 
@@ -843,19 +797,17 @@ fn argv_status_dispatch_withholds_the_clean_marker_without_gits_own_claim() {
             // untracked files. It says this whenever tracked files are clean, so it is
             // not evidence that the tree as a whole holds nothing to report.
             b"On branch main\n\nnothing to commit (use -u to show untracked files)\n",
-            "# main\n",
+            "# main\nnothing to commit (use -u to show untracked files)\n",
         ),
         (
-            // A repo with no commits yet. `No commits yet` is itself dropped -- a
-            // pre-existing gap this pins only to the extent of the marker being
-            // withheld, which is what stops the bare line reading as a whole answer.
+            // A repo with no commits yet.
             concat!(
                 "On branch main\n",
                 "\nNo commits yet\n",
                 "\nnothing to commit (create/copy files and use \"git add\" to track)\n",
             )
             .as_bytes(),
-            "# main\n",
+            "# main\nNo commits yet\nnothing to commit (create/copy files and use \"git add\" to track)\n",
         ),
     ];
 
@@ -1242,13 +1194,13 @@ fn argv_verbose_branch_preserves_equal_tips_and_other_remotes() {
 }
 
 #[test]
-fn argv_plain_branch_still_compacts_matching_origin_names() {
-    let input = b"* main\n  remotes/origin/HEAD -> origin/main\n  remotes/origin/main\n  remotes/upstream/main\n";
+fn argv_plain_branch_keeps_remote_entries_of_unknown_tips() {
+    let input = b"* main\n  remotes/origin/HEAD -> origin/main\n  remotes/origin/main\n";
     assert_eq!(
         git::dispatch_argv(&[b"git", b"branch", b"-a"], input, b"", 0, false)
             .unwrap()
             .bytes,
-        b"* main =o\n remotes/origin/HEAD -> origin/main\n remotes/upstream/main\n"
+        b"* main\n remotes/origin/HEAD -> origin/main\n remotes/origin/main\n"
     );
 }
 
@@ -1422,7 +1374,7 @@ fn argv_commit_dispatch_matches_the_pinned_oracle() {
     assert_eq!(
         git::dispatch_argv(&[b"git", b"commit"], &input, b"", 0, false).unwrap(),
         tapas::filters::FilterOutput::new(
-            b"c 6b68b6d main feat: add a.txt\n+1/-0 files=1\n+ a.txt\n".to_vec(),
+            b"c 6b68b6d main (root-commit) feat: add a.txt\n+1/-0 files=1\n+ a.txt\n".to_vec(),
             EvidenceClass::FactComplete,
         )
     );
@@ -2010,4 +1962,152 @@ fn log_stat_limits_ambiguous_rows_to_their_own_commit() {
     );
     assert_eq!(output.bytes, expected.as_bytes());
     assert_eq!(output.evidence, EvidenceClass::PotentiallyLossy);
+}
+
+fn applied(argv: &[&[u8]], stdout: &str, stderr: &str) -> (String, String) {
+    let output =
+        git::dispatch_streams_argv(argv, stdout.as_bytes(), stderr.as_bytes(), 0, false).unwrap();
+    (
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn status_keeps_the_directory_of_every_path() {
+    let input = concat!(
+        "On branch main\n",
+        "\n",
+        "Changes not staged for commit:\n",
+        "  (use \"git add <file>...\" to update what will be committed)\n",
+        "\tmodified:   src/app/file_1.txt\n",
+        "\tmodified:   src/app/file_2.txt\n",
+        "\tmodified:   src/app/file_3.txt\n",
+        "\n",
+        "Unmerged paths:\n",
+        "\tboth added:      src/app/both\n",
+        "\n",
+        "Ignored files:\n",
+        "  (use \"git add -f <file>...\" to include in what will be committed)\n",
+        "\ttarget/\n",
+    );
+
+    assert_eq!(
+        applied(&[b"git", b"status", b"--ignored"], input, "").0,
+        "# main\nM src/app/file_1.txt\nM src/app/file_2.txt\nM src/app/file_3.txt\nAA src/app/both\n!! target/\n"
+    );
+}
+
+#[test]
+fn status_verbose_keeps_the_patch_as_git_printed_it() {
+    let patch = concat!(
+        "diff --git a/code.rs b/code.rs\n",
+        "--- a/code.rs\n",
+        "+++ b/code.rs\n",
+        "@@ -1,3 +1,3 @@\n",
+        " \n",
+        "-  (old)\n",
+        "+  (new)\n",
+        "\t\n",
+    );
+    let input =
+        format!("On branch main\n\nChanges to be committed:\n\tmodified:   code.rs\n\n{patch}");
+
+    assert_eq!(
+        applied(&[b"git", b"status", b"-v"], &input, "").0,
+        format!("# main\nS code.rs\n{patch}")
+    );
+}
+
+#[test]
+fn merge_keeps_every_file_name_and_file_change() {
+    let input = concat!(
+        "Updating f9295a4..aadc6b2\n",
+        "Fast-forward\n",
+        " docs/guide_1.md                       | 1 +\n",
+        " docs/guide_2.md                       | 1 +\n",
+        " logo.png                              | Bin 0 -> 12 bytes\n",
+        " src/app/{file_8.txt => renamed_8.txt} | 0\n",
+        " 4 files changed, 2 insertions(+)\n",
+        " create mode 100644 docs/guide_1.md\n",
+        " create mode 100755 run.sh\n",
+        " mode change 100644 => 100755 src/app/file_6.txt\n",
+        " rename src/app/{file_8.txt => renamed_8.txt} (100%)\n",
+    );
+
+    assert_eq!(
+        applied(&[b"git", b"merge", b"topic"], input, "").0,
+        concat!(
+            "@ ff f9295a4..aadc6b2\n",
+            "docs/guide_1.md |1\n",
+            "docs/guide_2.md |1\n",
+            " logo.png                              | Bin 0 -> 12 bytes\n",
+            "src/app/{file_8.txt => renamed_8.txt} |0\n",
+            "+2/-0 files=4\n",
+            "+ docs/guide_1.md\n",
+            " create mode 100755 run.sh\n",
+            " mode change 100644 => 100755 src/app/file_6.txt\n",
+            " rename src/app/{file_8.txt => renamed_8.txt} (100%)\n",
+        )
+    );
+}
+
+#[test]
+fn commit_names_every_created_and_deleted_file() {
+    let input = concat!(
+        "[main (root-commit) 6c9401f] add modules\n",
+        " Author: A changed name <a@example.invalid>\n",
+        " 3 files changed, 1 insertion(+)\n",
+        " create mode 100644 pkg/new/mod_1.py\n",
+        " create mode 100644 pkg/new/mod_2.py\n",
+        " delete mode 100644 pkg/new/mod_3.py\n",
+    );
+
+    assert_eq!(
+        applied(&[b"git", b"commit"], input, "").0,
+        concat!(
+            "c 6c9401f main (root-commit) add modules\n",
+            " Author: A changed name <a@example.invalid>\n",
+            "+1/-0 files=3\n",
+            "+ pkg/new/mod_1.py\n",
+            "+ pkg/new/mod_2.py\n",
+            "- pkg/new/mod_3.py\n",
+        )
+    );
+}
+
+#[test]
+fn checkout_keeps_warnings_and_drops_the_detached_head_advice() {
+    let stderr = concat!(
+        "warning: unable to rmdir 'vendor/lib': Directory not empty\n",
+        "Note: switching to 'ce99f34'.\n",
+        "\n",
+        "You are in 'detached HEAD' state.\n",
+        "Turn off this advice by setting config variable advice.detachedHead to false\n",
+        "\n",
+        "HEAD is now at ce99f34 initial\n",
+    );
+    assert_eq!(
+        applied(&[b"git", b"checkout", b"ce99f34"], "", stderr).1,
+        "warning: unable to rmdir 'vendor/lib': Directory not empty\n^ detached ce99f34 initial\n"
+    );
+    assert_eq!(
+        applied(&[b"git", b"switch", b"main"], "", "Already on 'main'\n").1,
+        "Already on 'main'\n"
+    );
+}
+
+#[test]
+fn rebase_keeps_skipped_commit_warnings() {
+    let stderr = concat!(
+        "warning: skipped previously applied commit 919db1f\n",
+        "hint: use --reapply-cherry-picks to include skipped commits\n",
+        "hint: Disable this message with \"git config set advice.skippedCherryPicks false\"\n",
+        "Rebasing (1/1)\rSuccessfully rebased and updated refs/heads/main.\n",
+    );
+
+    assert_eq!(
+        applied(&[b"git", b"rebase", b"origin/main"], "", stderr).1,
+        "warning: skipped previously applied commit 919db1f\n@ rebased main\n"
+    );
 }

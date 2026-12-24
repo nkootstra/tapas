@@ -1,5 +1,3 @@
-use crate::filters::is_newline;
-
 pub(super) fn apply_add(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
     process_add_stream(stdout, &mut output);
@@ -52,96 +50,98 @@ fn process_add_stream(input: &[u8], output: &mut Vec<u8>) {
     }
 }
 
+/// Shortens the branch messages and drops the detached-HEAD advice; every other
+/// line is a fact and stays.
 pub(super) fn apply_checkout(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    for raw in stderr.split(is_newline) {
-        let line = raw.trim_ascii();
-        if line.starts_with(b"Switched to") {
-            if let Some(open) = line.iter().position(|byte| *byte == b'\'') {
-                let after = &line[open + 1..];
-                if let Some(close) = after.iter().position(|byte| *byte == b'\'') {
-                    output.extend_from_slice(b"^ ");
-                    output.extend_from_slice(&after[..close]);
-                    output.push(b'\n');
-                }
+    for stream in [stderr, stdout] {
+        // Only a block whose end is present is recognized as advice.
+        let has_advice_end = find_subslice(stream, ADVICE_END).is_some();
+        let mut in_advice = false;
+        for line in stream.split(is_newline) {
+            let line = line.strip_suffix(b"\r").unwrap_or(line);
+            if in_advice {
+                in_advice = !line.starts_with(ADVICE_END);
+            } else if has_advice_end
+                && starts_with_any(line, &[b"Note: switching to ", b"Note: checking out "])
+            {
+                in_advice = true;
+            } else if !line.is_empty() && !line.starts_with(b"  (use \"git ") {
+                write_checkout_line(&mut output, line);
             }
-        } else if let Some(rest) = line.strip_prefix(b"HEAD is now at ") {
-            let split = rest
-                .iter()
-                .position(|byte| *byte == b' ')
-                .unwrap_or(rest.len());
-            output.extend_from_slice(b"^ detached ");
-            output.extend_from_slice(&rest[..split.min(7)]);
-            let subject = rest[split..].trim_ascii();
-            if !subject.is_empty() {
-                output.push(b' ');
-                output.extend_from_slice(subject);
-            }
-            output.push(b'\n');
-        } else if let Some(rest) = line.strip_prefix(b"Your branch is up to date with '")
-            && let Some(close) = rest.iter().position(|byte| *byte == b'\'')
-        {
-            output.extend_from_slice(b"= ");
-            output.extend_from_slice(&rest[..close]);
-            output.push(b'\n');
-        }
-    }
-    for raw in stdout.split(is_newline) {
-        let line = raw.strip_suffix(b"\r").unwrap_or(raw);
-        if line.len() >= 2 && line[1] == b'\t' {
-            output.push(if line[0] == b'D' { b'd' } else { line[0] });
-            output.push(b' ');
-            output.extend_from_slice(&line[2..]);
-            output.push(b'\n');
         }
     }
     output
 }
 
+const ADVICE_END: &[u8] = b"Turn off this advice by setting config variable advice.detachedHead";
+
+fn write_checkout_line(output: &mut Vec<u8>, line: &[u8]) {
+    let quoted = |prefix: &[u8], suffix: &[u8]| {
+        line.strip_prefix(prefix)
+            .and_then(|rest| rest.strip_suffix(suffix))
+    };
+    let (sigil, value): (&[u8], &[u8]) = if let Some(name) = quoted(b"Switched to branch '", b"'") {
+        (b"^ ", name)
+    } else if let Some(name) = quoted(b"Switched to a new branch '", b"'") {
+        (b"^ new ", name)
+    } else if let Some(name) = quoted(b"Switched to and reset branch '", b"'") {
+        (b"^ reset ", name)
+    } else if let Some(head) = line.strip_prefix(b"HEAD is now at ") {
+        (b"^ detached ", head)
+    } else if let Some(name) = quoted(b"Your branch is up to date with '", b"'.") {
+        (b"= ", name)
+    } else if line.len() > 2 && line[0].is_ascii_uppercase() && line[1] == b'\t' {
+        output.push(if line[0] == b'D' { b'd' } else { line[0] });
+        (b" ", &line[2..])
+    } else {
+        (b"", line)
+    };
+    output.extend_from_slice(sigil);
+    output.extend_from_slice(value);
+    output.push(b'\n');
+}
+
+/// Drops the progress counter and the skipped-commit advice; every other line
+/// stays.
 pub(super) fn apply_rebase(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    if stdout.is_empty() {
-        scan_rebase(stderr, &mut output);
-    } else {
-        scan_rebase(stdout, &mut output);
-        if !stderr.is_empty() {
-            scan_rebase(stderr, &mut output);
+    for stream in [stdout, stderr] {
+        // Git rewrites its progress line with a bare carriage return.
+        for line in stream.split(|byte| matches!(byte, b'\r' | b'\n')) {
+            if line.is_empty()
+                || line.starts_with(b"Rebasing (") && line.ends_with(b")")
+                || starts_with_any(
+                    line,
+                    &[
+                        b"hint: use --reapply-cherry-picks ",
+                        b"hint: Disable this message with ",
+                    ],
+                )
+            {
+                continue;
+            }
+            let (sigil, value): (&[u8], &[u8]) =
+                if let Some(branch) = line.strip_prefix(b"Successfully rebased and updated ") {
+                    let branch = branch.strip_suffix(b".").unwrap_or(branch);
+                    let branch = branch.strip_prefix(b"refs/heads/").unwrap_or(branch);
+                    (b"@ rebased ", branch)
+                } else if let Some(branch) = line
+                    .strip_prefix(b"Current branch ")
+                    .and_then(|rest| rest.strip_suffix(b" is up to date."))
+                {
+                    (b"@ up-to-date ", branch)
+                } else if let Some(subject) = line.strip_prefix(b"Applying: ") {
+                    (b"r ", subject)
+                } else {
+                    (b"", line)
+                };
+            output.extend_from_slice(sigil);
+            output.extend_from_slice(value);
+            output.push(b'\n');
         }
     }
     output
-}
-
-fn scan_rebase(input: &[u8], output: &mut Vec<u8>) {
-    let mut index = 0;
-    while index < input.len() {
-        if matches!(input[index], b'\r' | b'\n') {
-            index += 1;
-            continue;
-        }
-        let line_end = input[index..]
-            .iter()
-            .position(|byte| matches!(byte, b'\r' | b'\n'))
-            .map_or(input.len(), |end| index + end);
-        let line = &input[index..line_end];
-        if let Some(branch) = line.strip_prefix(b"Successfully rebased and updated ") {
-            let branch = branch.strip_suffix(b".").unwrap_or(branch);
-            let branch = branch.strip_prefix(b"refs/heads/").unwrap_or(branch);
-            output.extend_from_slice(b"@ rebased ");
-            output.extend_from_slice(branch);
-            output.push(b'\n');
-        } else if let Some(rest) = line.strip_prefix(b"Current branch ") {
-            if find_subslice(rest, b" is up to date").is_some() {
-                output.extend_from_slice(b"@ up-to-date\n");
-            }
-        } else if let Some(subject) = line.strip_prefix(b"Applying: ") {
-            output.extend_from_slice(b"r ");
-            output.extend_from_slice(subject);
-            output.push(b'\n');
-        } else if line.starts_with(b"CONFLICT (") {
-            emit_conflict(output, line);
-        }
-        index = line_end;
-    }
 }
 
 pub(super) fn apply_stash(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
@@ -225,62 +225,5 @@ fn write_stash_body(prefix: &[u8], after_on: &[u8], output: &mut Vec<u8>) {
     output.push(b'\n');
 }
 
-pub(super) fn apply_status_short(input: &[u8]) -> Vec<u8> {
-    let mut output = Vec::with_capacity(input.len());
-    let mut previous_xy = [0, 0];
-    let mut previous_dir: &[u8] = b"";
-    let mut run_len = 0;
-    for line in input.split(is_newline) {
-        if line.is_empty() {
-            continue;
-        }
-        if !is_short_status_line(line) {
-            output.extend_from_slice(line);
-            output.push(b'\n');
-            run_len = 0;
-            continue;
-        }
-        let xy = [line[0], line[1]];
-        let path = &line[3..];
-        let rename = matches!(xy[0], b'R' | b'C');
-        let dir = if rename { b"" } else { parent_dir(path) };
-        let same_run =
-            run_len > 0 && !rename && !dir.is_empty() && xy == previous_xy && dir == previous_dir;
-        output.extend_from_slice(&xy);
-        output.push(b' ');
-        if same_run {
-            output.extend_from_slice(&path[dir.len()..]);
-            run_len += 1;
-        } else {
-            output.extend_from_slice(path);
-            previous_xy = xy;
-            previous_dir = dir;
-            run_len = usize::from(!rename);
-        }
-        output.push(b'\n');
-    }
-    output
-}
-
-pub(super) fn matches_status_short(input: &[u8]) -> bool {
-    input
-        .split(is_newline)
-        .any(|line| line.starts_with(b"## ") || is_short_status_line(line))
-}
-
-fn is_short_status_line(line: &[u8]) -> bool {
-    line.len() >= 4
-        && line[2] == b' '
-        && matches!(
-            line[0],
-            b' ' | b'M' | b'A' | b'D' | b'R' | b'C' | b'U' | b'?' | b'!' | b'T'
-        )
-        && matches!(
-            line[1],
-            b' ' | b'M' | b'A' | b'D' | b'R' | b'C' | b'U' | b'?' | b'!' | b'T'
-        )
-}
-
 use super::find_subslice;
-use super::merge::emit_conflict;
-use super::status::parent_dir;
+use crate::filters::{is_newline, starts_with_any};
