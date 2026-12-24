@@ -434,6 +434,14 @@ cargo build --locked --profile z
 cargo test --locked
 ```
 
+Published binaries also rebuild Rust's standard library without the code that names functions in a crash backtrace, which makes them about a quarter smaller. The build flags are unstable, so `RUSTC_BOOTSTRAP=1` allows them on the pinned compiler. To build the same way, use your own target:
+
+```sh
+rustup component add rust-src
+RUSTC_BOOTSTRAP=1 cargo build --locked --profile z --target aarch64-apple-darwin \
+  -Zbuild-std=std,panic_abort -Zbuild-std-features=
+```
+
 Runtime crates are limited to `libc` at the Unix process boundary and vetted `sha2` for plugin integrity. Tapas makes no telemetry or network calls at runtime; the compaction metrics described under "Verification" stay in a local file and are never sent anywhere.
 
 CI produces checksummed release-profile artifacts for:
