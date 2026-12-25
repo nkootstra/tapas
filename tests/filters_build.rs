@@ -639,6 +639,36 @@ fn gradle_and_maven_wrappers_match_the_pinned_failure_oracles() {
         .as_bytes()
     );
 
+    let kotlin = concat!(
+        "> Task :app:compileKotlin\n",
+        "w: file:///r/app/src/Cart.kt:3:7 'fun total()' is deprecated.\n",
+        "w: file:///r/app/src/Cart.kt:9:1 Redundant call.\n",
+        "w: file:///r/app/src/Cart.kt:12:7 'fun total()' is deprecated.\n",
+        "w: file:///r/app/src/Cart.kt:12:7 'fun total()' is deprecated.\n",
+        "w: file:///r/app/test/CartTest.kt:5:2 'fun total()' is deprecated.\n",
+        "w: file:///r/app/test/CartTest.kt:8:4 Unused variable.\n",
+        "w: file:///r/app/test/CartTest.kt:9:4 Unused variable.\n",
+        "w: -Xjvm-default is deprecated.\n",
+        "BUILD SUCCESSFUL in 2s\n",
+    );
+    assert_eq!(
+        String::from_utf8(
+            build::dispatch_streams_argv(&[b"gradle", b"build"], kotlin.as_bytes(), b"", 0, false)
+                .unwrap()
+                .stdout
+        )
+        .unwrap(),
+        concat!(
+            "w: 'fun total()' is deprecated. (in file:///r/app/)\n",
+            "  src/Cart.kt:3:7 :12:7\n",
+            "  test/CartTest.kt:5:2\n",
+            "w: file:///r/app/src/Cart.kt:9:1 Redundant call.\n",
+            "w: file:///r/app/test/CartTest.kt:8:4 :9:4 Unused variable.\n",
+            "w: -Xjvm-default is deprecated.\n",
+            "BUILD SUCCESSFUL in 2s\n",
+        )
+    );
+
     let maven = fixture("mvn_build_failed.txt");
     let maven_expected = concat!(
         "[ERROR] /src/main/java/Main.java:[10,5] cannot find symbol\n",

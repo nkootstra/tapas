@@ -2,6 +2,8 @@ use std::collections::HashSet;
 
 use crate::filters::{is_newline, starts_with_any};
 
+use super::warnings::{Warning, group_warnings};
+
 #[derive(Default)]
 struct GradleState {
     in_cause_block: bool,
@@ -17,7 +19,7 @@ pub(super) fn compact_gradle(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     if output.is_empty() {
         b"gradle ok\n".to_vec()
     } else {
-        output
+        group_warnings(&output, parse_kotlin_warning)
     }
 }
 
@@ -122,6 +124,7 @@ fn is_gradle_failure_context(line: &[u8]) -> bool {
 /// download. Everything else stays.
 pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
     find_subslice(input, b"> Task :")?;
+    let input = &group_warnings(input, parse_kotlin_warning);
     let mut warnings = HashSet::new();
     let mut output = Vec::with_capacity(input.len());
     // A task name is printed again whenever its output continues.
@@ -150,6 +153,28 @@ pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
         output.extend_from_slice(task);
     }
     Some(output)
+}
+
+/// `w: file:///r/A.kt:1:2 Text`. The position ends with the space, which keeps
+/// several of them apart.
+fn parse_kotlin_warning(line: &[u8]) -> Option<Warning<'_>> {
+    let line = line.trim_ascii_end();
+    let place = line.strip_prefix(b"w: ")?;
+    let end = place.iter().position(|byte| *byte == b' ')? + 1;
+    let (place, text) = place.split_at(end);
+    let digits = |end: usize| {
+        let start = place[..end].iter().rposition(|byte| *byte == b':')?;
+        let number = &place[start + 1..end];
+        (!number.is_empty() && number.iter().all(u8::is_ascii_digit)).then_some(start)
+    };
+    let start = digits(digits(end - 1)?)?;
+    Some(Warning {
+        mark: b"w: ",
+        path: &place[..start],
+        position: &place[start..],
+        separator: b"",
+        text,
+    })
 }
 
 /// Lines of the build itself, which no task printed.

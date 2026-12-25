@@ -313,6 +313,7 @@ mod package_tool;
 mod prisma;
 mod rake;
 pub(super) mod sphinx;
+mod warnings;
 
 use dotnet::{compact_dotnet, compact_evidence, has_recognized_failure, matches_build_output};
 use exact::trim_ascii_start;
