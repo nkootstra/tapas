@@ -573,7 +573,7 @@ fn rake_tasks_machine_and_malformed_output_are_route_owned_passthrough() {
 }
 
 #[test]
-fn gradle_and_maven_wrappers_match_the_pinned_failure_oracles() {
+fn gradle_wrappers_match_the_pinned_failure_oracles() {
     let gradle_cases: &[(&[&[u8]], &str, &str)] = &[
         (
             &[b"gradle", b"build"],
@@ -587,23 +587,26 @@ fn gradle_and_maven_wrappers_match_the_pinned_failure_oracles() {
                 "e: /home/user/MyApp/app/src/main/java/com/example/myapp/MainActivity.kt: (42, 5): Unresolved reference: MyService\n",
                 "e: /home/user/MyApp/app/src/main/java/com/example/myapp/MainActivity.kt: (56, 17): Type mismatch: inferred type is String but Int was expected\n",
                 "BUILD FAILED in 12s\n",
+                "2 actionable tasks: 2 executed\n",
             ),
         ),
         (
             &[b"gradlew", b"test"],
             "gradle_test_failed.txt",
             concat!(
+                "> Task :app:testDebugUnitTest\n",
                 "com.example.myapp.CalculatorTest > testSubtraction FAILED\n",
-                "java.lang.AssertionError: expected:<3> but was:<-1>\n",
-                "at org.junit.Assert.fail(Assert.java:89)\n",
-                "at org.junit.Assert.assertEquals(Assert.java:197)\n",
-                "at com.example.myapp.CalculatorTest.testSubtraction(CalculatorTest.kt:25)\n",
+                "    java.lang.AssertionError: expected:<3> but was:<-1>\n",
+                "        at org.junit.Assert.fail(Assert.java:89)\n",
+                "        at org.junit.Assert.assertEquals(Assert.java:197)\n",
+                "        at com.example.myapp.CalculatorTest.testSubtraction(CalculatorTest.kt:25)\n",
                 "com.example.myapp.MainViewModelTest > loadDataError FAILED\n",
-                "kotlin.NotImplementedError: An operation is not implemented: TODO\n",
-                "at com.example.myapp.MainViewModelTest.loadDataError(MainViewModelTest.kt:45)\n",
+                "    kotlin.NotImplementedError: An operation is not implemented: TODO\n",
+                "        at com.example.myapp.MainViewModelTest.loadDataError(MainViewModelTest.kt:45)\n",
                 "5 tests completed, 2 failed\n",
                 "There were failing tests. See the report at: file:///home/user/MyApp/app/build/reports/tests/testDebugUnitTest/index.html\n",
                 "BUILD FAILED in 22s\n",
+                "4 actionable tasks: 1 executed, 3 up-to-date\n",
             ),
         ),
     ];
@@ -668,24 +671,32 @@ fn gradle_and_maven_wrappers_match_the_pinned_failure_oracles() {
             "BUILD SUCCESSFUL in 2s\n",
         )
     );
+}
 
-    let maven = fixture("mvn_build_failed.txt");
-    let maven_expected = concat!(
-        "[ERROR] /src/main/java/Main.java:[10,5] cannot find symbol\n",
-        "symbol: method foo()\n",
-        "BUILD FAILURE\n",
-        "[INFO] Total time: 2.543 s\n",
-    );
-    for command in [b"mvn".as_slice(), b"mvnw"] {
-        assert_eq!(
-            build::dispatch_streams_argv(&[command, b"package"], &maven, b"", 1, false).unwrap(),
-            StreamFilterOutput::new(
-                maven_expected.as_bytes().to_vec(),
-                Vec::new(),
-                EvidenceClass::FactComplete,
-            ),
-            "command {command:?}",
-        );
+#[test]
+fn failed_gradle_and_maven_builds_keep_a_reason_the_filter_does_not_know() {
+    for (command, routine, reason) in [
+        (
+            "gradle",
+            "> Task :compileJava UP-TO-DATE\n",
+            "> Task :test\nThe daemon disappeared\n",
+        ),
+        (
+            "gradlew",
+            "> Task :compileJava UP-TO-DATE\n",
+            "> Task :spotlessCheck FAILED\n* What went wrong:\n\
+             > The following files had format violations:\n      src/A.java\n",
+        ),
+        (
+            "mvn",
+            "[INFO] --- jar:3.4:jar (default) @ a ---\n",
+            "[INFO] --- exec:3.1:java (default) @ a ---\nout of memory\n[INFO] BUILD FAILURE\n",
+        ),
+    ] {
+        let report = [routine, reason].concat();
+        let argv = [command.as_bytes(), b"verify"];
+        let output = build::dispatch_streams_argv(&argv, report.as_bytes(), b"", 1, false).unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), reason);
     }
 }
 
