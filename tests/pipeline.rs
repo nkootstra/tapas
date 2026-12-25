@@ -354,3 +354,9 @@ fn fused_default_routes_preserve_filter_identity_and_evidence() {
         assert_ne!(dispatch.bytes.as_ref(), input);
     }
 }
+
+#[test]
+fn a_drawn_table_is_not_taken_for_a_tree() {
+    let table = "┌───┬─────┐\n│ a │  b  │\n├───┼─────┤\n│ 1 │ x y │\n└───┴─────┘\n";
+    assert_eq!(pipeline::filter_bytes(table.as_bytes()), table.as_bytes());
+}
