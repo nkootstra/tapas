@@ -296,6 +296,38 @@ fn gh_failed_log_without_step_names_shows_only_steps_with_an_error() {
     );
     assert!(shown(&log, b"--log").contains("HEAD is now at 62863c7"));
 
+    // Only what the tools in the step say about passing work goes.
+    let mixed = [
+        "##[group]Run ./test.sh",
+        "shell: /usr/bin/bash -e {0}",
+        "##[endgroup]",
+        "    Checking app v0.1.0 (/app)",
+        "starting servers",
+        "running 2 tests",
+        "test one ... ok",
+        "test two ... ok (12ms)",
+        "test three ... FAILED",
+        "        PASS [   0.008s] (1/2) app four",
+        "    Starting 2 tests across 1 binary",
+        "        FAIL [   0.008s] (2/2) app five",
+        "     Summary [   0.010s] 2 tests run: 1 passed, 1 failed",
+        "##[error]Process completed with exit code 1.",
+    ];
+    assert_eq!(
+        shown(&job(&mixed), b"--log-failed")
+            .lines()
+            .collect::<Vec<_>>()[1..],
+        [
+            "Run ./test.sh",
+            "shell: /usr/bin/bash -e {0}",
+            "starting servers",
+            "test three ... FAILED",
+            "        FAIL [   0.008s] (2/2) app five",
+            "     Summary [   0.010s] 2 tests run: 1 passed, 1 failed",
+            "##[error]Process completed with exit code 1.",
+        ]
+    );
+
     // Without an error there is nothing that tells which step failed.
     let log = job(&[&checkout[..], &cleanup].concat());
     assert!(shown(&log, b"--log-failed").contains("HEAD is now at 62863c7"));

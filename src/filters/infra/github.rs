@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, test_tools::compact_failed_output};
 
 pub(super) fn compact_gh(argv: &[&[u8]], stdout: &[u8]) -> Option<Vec<u8>> {
     let arg1 = argv.get(1).copied().unwrap_or_default();
@@ -433,6 +433,7 @@ fn compact_gh_log(stdout: &[u8], failed_only: bool) -> Option<Vec<u8>> {
                 format!("(tapas: omitted {omitted} lines of steps without an error)\n").as_bytes(),
             );
         }
+        let mut body = Vec::new();
         let mut title = Vec::new();
         for line in shown.into_iter().flatten() {
             let text = strip_visible_colors(&strip_ansi(line.text));
@@ -440,12 +441,16 @@ fn compact_gh_log(stdout: &[u8], failed_only: bool) -> Option<Vec<u8>> {
             // The title of a step repeats the first line of its command.
             let repeated = std::mem::take(&mut title) == text;
             if !text.is_empty() && text != b"##[endgroup]" && !repeated {
-                append_line(&mut output, text.strip_prefix(b"##[group]").unwrap_or(text));
+                append_line(&mut body, text.strip_prefix(b"##[group]").unwrap_or(text));
             }
             if let Some(command) = text.strip_prefix(b"##[group]Run ") {
                 title = command.to_vec();
             }
         }
+        if failed_only {
+            body = compact_failed_output(&body);
+        }
+        output.extend_from_slice(&body);
     }
     Some(output)
 }

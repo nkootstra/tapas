@@ -16,6 +16,12 @@ pub(super) fn matches_pytest(input: &[u8]) -> bool {
     false
 }
 
+/// Shortens the report of a failed run and keeps what other tools printed.
+pub(super) fn compact_failed(input: &[u8]) -> Option<Vec<u8>> {
+    (matches_pytest(input) && has_pytest_failure(input) && !quiet_has_details(input))
+        .then(|| compact_failures(input))
+}
+
 pub(super) fn apply_pytest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     if quiet_has_details(stdout) || quiet_has_details(stderr) {
         return None;
