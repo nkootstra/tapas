@@ -8,9 +8,22 @@ use std::ops::Range;
 /// This is not a shell parser. A pipeline stays inside one span, and the text of
 /// a heredoc with a quoted marker stays between spans. Other syntax that
 /// could hide a boundary, capture or redirect the output of later commands, or
-/// run a command repeatedly returns `None`, which leaves the whole call alone.
+/// run a command repeatedly returns `None`.
 pub(super) fn split(call: &[u8]) -> Option<Vec<Range<usize>>> {
     let mut commands = Vec::new();
+    scan(call, &mut commands)?;
+    Some(commands)
+}
+
+/// The commands before the first syntax that `split` does not know. The shell
+/// has finished those by the time it gets there.
+pub(super) fn split_leading(call: &[u8]) -> Vec<Range<usize>> {
+    let mut commands = Vec::new();
+    let _ = scan(call, &mut commands);
+    commands
+}
+
+fn scan(call: &[u8], commands: &mut Vec<Range<usize>>) -> Option<()> {
     let mut start = 0;
     let mut index = 0;
     let mut quote = None;
@@ -29,7 +42,9 @@ pub(super) fn split(call: &[u8]) -> Option<Vec<Range<usize>>> {
             }
         } else if byte == b'\\' {
             width = 2;
-        } else if byte == b'`' || rest.starts_with(b"$(") || rest.starts_with(b"${") {
+        } else if rest.starts_with(b"$(") {
+            width = substitution_width(rest)?;
+        } else if byte == b'`' || rest.starts_with(b"${") {
             return None;
         } else if quote.is_some() {
             if byte == b'"' {
@@ -74,6 +89,8 @@ pub(super) fn split(call: &[u8]) -> Option<Vec<Range<usize>>> {
                 b'&' if rest.get(1) != Some(&b'>')
                     && (previous != Some(b'>') || call[..index].ends_with(b"\\>")) =>
                 {
+                    // `a && b &` runs `a` in the background too.
+                    commands.clear();
                     return None;
                 }
                 b';' => 1,
@@ -82,7 +99,7 @@ pub(super) fn split(call: &[u8]) -> Option<Vec<Range<usize>>> {
                 _ => 0,
             };
             if separator > 0 {
-                push_command(&mut commands, call, start..index)?;
+                push_command(commands, call, start..index)?;
                 start = index + separator;
                 width = separator;
             }
@@ -90,10 +107,45 @@ pub(super) fn split(call: &[u8]) -> Option<Vec<Range<usize>>> {
         index += width;
     }
     if quote.is_some() || marker.is_some() {
+        commands.clear();
         return None;
     }
-    push_command(&mut commands, call, start..call.len())?;
-    Some(commands)
+    push_command(commands, call, start..call.len())
+}
+
+/// The length of the `$(...)` that `text` starts with. Its commands stay as
+/// written. `None` for text that can hold a `)` that does not close it.
+fn substitution_width(text: &[u8]) -> Option<usize> {
+    let mut depth = 0;
+    let mut quoted = false;
+    let mut index = 1;
+    while let Some(&byte) = text.get(index) {
+        let rest = &text[index..];
+        index += match byte {
+            b'\\' => 2,
+            b'`' | b'#' | b'\n' | b'\r' => return None,
+            _ if rest.starts_with(b"${") || rest.starts_with(b"$'") => return None,
+            _ if rest.starts_with(b"$(") => substitution_width(rest)?,
+            b'"' => {
+                quoted = !quoted;
+                1
+            }
+            _ if quoted => 1,
+            b'\'' => 2 + rest[1..].iter().position(|byte| *byte == b'\'')?,
+            _ if rest.starts_with(b"<<") || rest.starts_with(b"case") => return None,
+            b'(' => {
+                depth += 1;
+                1
+            }
+            b')' if depth == 1 => return Some(index + 1),
+            b')' => {
+                depth -= 1;
+                1
+            }
+            _ => 1,
+        };
+    }
+    None
 }
 
 /// The marker of `<<'EOF'` or `<<"EOF"`, from the quote on. The shell expands
@@ -137,6 +189,11 @@ fn push_command(commands: &mut Vec<Range<usize>>, call: &[u8], span: Range<usize
 /// Whether a command opens a loop or conditional, or can redirect or background
 /// what follows it. Zsh allows `for x in a; cmd`, so `do` is no reliable marker.
 fn runs_later_text_differently(command: &[u8]) -> bool {
+    // A substitution can hold spaces, so its end is not found by word.
+    let substitutes = command.windows(2).any(|pair| pair == b"$(");
+    if command.starts_with(b"$(") {
+        return true;
+    }
     for word in command.split(u8::is_ascii_whitespace) {
         let word: Vec<u8> = word
             .iter()
@@ -152,6 +209,7 @@ fn runs_later_text_differently(command: &[u8]) -> bool {
             // `LC_ALL=C exec` and `>file exec` still run `exec`.
             word if word.contains(&b'<') || word.contains(&b'>') => return true,
             word if word.contains(&b'=') => {}
+            _ if substitutes => {}
             _ => return false,
         }
     }
