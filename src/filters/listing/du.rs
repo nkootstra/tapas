@@ -202,14 +202,13 @@ pub(super) fn apply_du(input: &[u8], sort_descending: bool) -> Vec<u8> {
         );
     }
     if omitted > 0 {
+        output.extend_from_slice(format!("+{omitted} more: ").as_bytes());
         if human {
             write_human_size(&mut output, remaining);
         } else {
             output.extend_from_slice(remaining.to_string().as_bytes());
         }
-        output.extend_from_slice(b"\t(+");
-        output.extend_from_slice(omitted.to_string().as_bytes());
-        output.extend_from_slice(b")\n");
+        output.extend_from_slice(b" (--raw for all)\n");
     }
     output
 }
@@ -233,24 +232,11 @@ fn common_path_prefix(rows: &[DuRow<'_>]) -> usize {
 }
 
 fn write_du_row(output: &mut Vec<u8>, row: DuRow<'_>, strip_prefix: usize) {
-    if let Some(unit) = row.unit {
-        write_rounded_number(output, row.number);
-        output.push(unit);
-    } else {
-        output.extend_from_slice(row.number);
-    }
+    output.extend_from_slice(row.number);
+    output.extend(row.unit);
     output.push(b'\t');
     output.extend_from_slice(&row.path[strip_prefix..]);
     output.push(b'\n');
-}
-
-fn write_rounded_number(output: &mut Vec<u8>, number: &[u8]) {
-    if number.contains(&b'.') || number.len() <= 2 {
-        output.extend_from_slice(number);
-        return;
-    }
-    output.extend_from_slice(&number[..2]);
-    output.resize(output.len() + number.len() - 2, b'0');
 }
 
 fn write_human_size(output: &mut Vec<u8>, bytes: u64) {
