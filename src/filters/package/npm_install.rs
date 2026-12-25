@@ -15,22 +15,19 @@ pub(super) fn compact_npm_install(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         return output;
     }
     let mut output = Vec::new();
-    let mut kept_lines = 0usize;
     for input in [stdout, stderr] {
         for raw in input.split(is_newline) {
             let clean = strip_ansi(raw);
             let line = trim_ascii(&clean);
-            if should_keep_install_line(line) {
-                output.extend_from_slice(line);
-                output.push(b'\n');
-                kept_lines += 1;
+            if !line.is_empty() && should_keep_install_line(line) {
+                append_line(&mut output, kept_text(&clean));
             }
         }
     }
     if output.is_empty() {
         output.extend_from_slice(b"up to date\n");
     }
-    head_tail(output, kept_lines, 40, 20)
+    output
 }
 
 fn looks_like_pnpm(input: &[u8]) -> bool {
@@ -47,6 +44,6 @@ fn looks_like_pnpm(input: &[u8]) -> bool {
 }
 use super::bun_yarn::{compact_bun_yarn, looks_like_npm};
 use super::exact::trim_ascii;
-use super::npm::{compact_npm, head_tail, should_keep_install_line};
+use super::npm::{compact_npm, kept_text, should_keep_install_line};
 use super::pnpm::{self, looks_like_bun_yarn};
-use super::{find_subslice, strip_ansi};
+use super::{append_line, find_subslice, strip_ansi};

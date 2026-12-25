@@ -294,6 +294,20 @@ fn pipe_chain_matches_container_package_and_curl_oracles() {
         .as_bytes()
     );
 
+    // Text that only mentions the words of an installer, or only has the shape
+    // of a listing, is not a report.
+    let numbered = (1..=20)
+        .map(|id| format!("{id}\tcustomer {id}\n"))
+        .collect::<String>();
+    for text in [
+        "4f1c2ab added support for scoped packages\n9d3e001 fix the login page\n",
+        "When npm WARN appears, ignore it.\n",
+        "1 Alice paid 40 EUR to Bob for the rent of flat 7\n",
+        &numbered,
+    ] {
+        assert_eq!(pipeline::filter_bytes(text.as_bytes()), text.as_bytes());
+    }
+
     let curl = include_bytes!("regression/fixtures/curl_v_example.stderr.txt");
     assert_eq!(
         pipeline::filter_bytes(curl),

@@ -481,8 +481,14 @@ fn compact_gh_run_view(stdout: &[u8]) -> Vec<u8> {
     output
 }
 
+/// Cuts `build in 2s (ID 123)` to `build`.
+fn gh_job_name(line: &[u8]) -> &[u8] {
+    let line = rfind_subslice(line, b" (ID ").map_or(line, |at| &line[..at]);
+    rfind_subslice(line, b" in ").map_or(line, |at| &line[..at])
+}
+
 fn emit_gh_jobs(lines: &[&[u8]], cursor: &mut usize, output: &mut Vec<u8>) {
-    let mut passed = 0usize;
+    let mut passed = Vec::new();
     let mut details = Vec::new();
     while *cursor < lines.len() && !gh_section(lines[*cursor]) && !gh_footer(lines[*cursor]) {
         let line = lines[*cursor];
@@ -500,7 +506,7 @@ fn emit_gh_jobs(lines: &[&[u8]], cursor: &mut usize, output: &mut Vec<u8>) {
             .get(*cursor + 1)
             .is_some_and(|next| next.starts_with(b"  "));
         if line.starts_with("✓ ".as_bytes()) && !has_steps {
-            passed += 1;
+            passed.push(gh_job_name(&line["✓ ".len()..]));
             *cursor += 1;
             continue;
         }
@@ -526,10 +532,10 @@ fn emit_gh_jobs(lines: &[&[u8]], cursor: &mut usize, output: &mut Vec<u8>) {
             append_line(&mut details, step);
         }
     }
-    if passed > 0 {
-        output.extend_from_slice("✓ ".as_bytes());
-        output.extend_from_slice(passed.to_string().as_bytes());
-        output.extend_from_slice(b" passed\n");
+    if !passed.is_empty() {
+        output.extend_from_slice(format!("✓ {} passed: ", passed.len()).as_bytes());
+        output.extend_from_slice(&passed.join(b", ".as_slice()));
+        output.push(b'\n');
     }
     output.extend_from_slice(&details);
 }
@@ -634,7 +640,7 @@ fn gh_footer(line: &[u8]) -> bool {
 }
 use super::table::collapse_table;
 use super::{append_line, strip_ansi};
-use crate::filters::{find_subslice, memchr};
+use crate::filters::{find_subslice, memchr, rfind_subslice};
 
 #[cfg(test)]
 mod tests {

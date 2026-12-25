@@ -63,6 +63,11 @@ pub(super) fn apply_tree_pipe(input: &[u8]) -> Vec<u8> {
             .map_or(input.len(), |relative| index + relative);
         let line = &input[index..end];
         let prefix_len = tree_prefix_len(line);
+        let has_branch = ["├", "└"]
+            .iter()
+            .any(|branch| find_subslice(&line[..prefix_len], branch.as_bytes()).is_some());
+        // Text next to a tree keeps its indentation.
+        let prefix_len = if has_branch { prefix_len } else { 0 };
         let name = &line[prefix_len..];
         let depth = tree_depth(&line[..prefix_len]);
         if !name.is_empty() {
@@ -89,3 +94,4 @@ pub(super) fn apply_tree_pipe(input: &[u8]) -> Vec<u8> {
     }
     output
 }
+use super::find_subslice;

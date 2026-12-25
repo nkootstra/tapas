@@ -57,15 +57,10 @@ pub(super) fn compact_bun_yarn(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> 
                 }
                 continue;
             }
-            if line.starts_with(b"success Saved ") && find_subslice(line, b"lockfile").is_none()
-                || line.starts_with(b"Done in ")
-                || find_subslice(line, b" installed [").is_some()
-                // Indented ones are the commands a package provides.
-                || clean.starts_with(b"- ")
-                || line.starts_with(b"Removed: ")
-                || line.starts_with(b"Blocked ")
-            {
-                append_line(&mut tail, line);
+            // Indented ones are the commands a package provides.
+            let command = clean.starts_with(b" ") && line.starts_with(b"- ");
+            if !command && !starts_with_any(line, PROGRESS) && should_keep_install_line(line) {
+                append_line(&mut tail, kept_text(&clean));
             }
         }
     }
@@ -75,6 +70,15 @@ pub(super) fn compact_bun_yarn(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> 
     output.extend_from_slice(&tail);
     (!output.is_empty()).then_some(output)
 }
+
+const PROGRESS: &[&[u8]] = &[
+    b"success Saved lockfile",
+    b"Saved lockfile",
+    b"Resolving dependencies",
+    b"Resolved, downloaded and extracted",
+    "├─ ".as_bytes(),
+    "└─ ".as_bytes(),
+];
 
 pub(super) fn first_token(input: &[u8]) -> &[u8] {
     let input = trim_ascii(input);
@@ -107,7 +111,11 @@ pub(super) fn looks_like_npm(input: &[u8]) -> bool {
     ]
     .iter()
     .any(|needle| find_subslice(input, needle).is_some())
+        || input
+            .split(is_newline)
+            .any(|line| has_count_after(line, b"added "))
 }
 use super::exact::trim_ascii;
-use super::npm::write_name_summary;
-use super::{append_line, find_subslice, strip_ansi};
+use super::npm::{kept_text, should_keep_install_line, write_name_summary};
+use super::pip::has_count_after;
+use super::{append_line, find_subslice, starts_with_any, strip_ansi};

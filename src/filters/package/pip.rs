@@ -223,7 +223,7 @@ fn scan_pip_install(
         } else if line.starts_with(b"Downloading ") {
             *downloads += 1;
         } else if let Some(rest) = line.strip_prefix(b"Requirement already satisfied: ") {
-            satisfied.add_counted_sample(satisfied_name(rest));
+            satisfied.add_counted_sample(&satisfied_name(rest));
         } else if let Some(rest) = line.strip_prefix(b"Installing collected packages:") {
             for raw_name in rest.split(|byte| *byte == b',') {
                 installing.add(trim_pip_package_name(raw_name));
@@ -234,7 +234,19 @@ fn scan_pip_install(
     }
 }
 
-fn satisfied_name(input: &[u8]) -> &[u8] {
+/// The requirement and, when pip names it, the installed version.
+fn satisfied_name(input: &[u8]) -> Vec<u8> {
+    let mut name = satisfied_requirement(input).to_vec();
+    if let Some(open) = input.iter().rposition(|byte| *byte == b'(')
+        && input.get(open + 1).is_some_and(u8::is_ascii_digit)
+    {
+        name.push(b' ');
+        name.extend_from_slice(trim_ascii(&input[open..]));
+    }
+    name
+}
+
+fn satisfied_requirement(input: &[u8]) -> &[u8] {
     let input = trim_ascii(input);
     if let Some(index) = find_subslice(input, b" in ") {
         return trim_ascii(&input[..index]);
@@ -329,6 +341,55 @@ impl ByteSliceExt for [u8] {
     }
 }
 
+/// Reports whether a line on its own proves that an installer wrote the input.
+/// Ordinary text can mention the same words, so the line must have the exact form.
+pub(super) fn has_install_summary(input: &[u8]) -> bool {
+    input.split(is_newline).any(|raw| {
+        let line = trim_ascii(raw);
+        [b"added ".as_slice(), b"removed ", b"changed ", b"audited "]
+            .iter()
+            .any(|verb| has_count_after(line, verb))
+            || [
+                b"Packages: +".as_slice(),
+                b"Packages: -",
+                b"Package operations: ",
+                b"Lock file operations: ",
+            ]
+            .iter()
+            .any(|label| {
+                line.strip_prefix(*label)
+                    .and_then(<[u8]>::first)
+                    .is_some_and(u8::is_ascii_digit)
+            })
+            || line.first().is_some_and(u8::is_ascii_digit)
+                && find_subslice(line, b" packages installed [").is_some()
+            || line == b"Already up to date"
+            || starts_with_any(
+                line,
+                &[
+                    b"up to date, audited ".as_slice(),
+                    b"up to date in ",
+                    b"npm error ",
+                    b"npm ERR! ",
+                    b"npm warn ",
+                    b"npm WARN ",
+                    b"success Saved ",
+                    b"Nothing to install, update or remove",
+                    b"No security vulnerability advisories found",
+                    b"Your requirements could not be resolved to ",
+                ],
+            )
+    })
+}
+
+/// Matches `added 12 packages` for the verb `added `.
+pub(super) fn has_count_after(line: &[u8], verb: &[u8]) -> bool {
+    line.strip_prefix(verb).is_some_and(|rest| {
+        let digits = rest.iter().take_while(|byte| byte.is_ascii_digit()).count();
+        digits > 0 && rest[digits..].starts_with(b" package")
+    })
+}
+
 pub(super) fn matches_npm_install(input: &[u8]) -> bool {
     find_subslice(input, b"added ").is_some() && find_subslice(input, b"packages").is_some()
         || has_up_to_date_summary(input)
@@ -379,7 +440,7 @@ fn has_up_to_date_summary(input: &[u8]) -> bool {
 
 use super::bun_yarn::first_token;
 use super::exact::trim_ascii;
-use super::{append_line, find_subslice, strip_ansi};
+use super::{append_line, find_subslice, starts_with_any, strip_ansi};
 
 #[cfg(test)]
 mod tests {

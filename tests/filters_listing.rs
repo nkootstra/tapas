@@ -419,7 +419,7 @@ fn ls_lists_every_name_of_small_directories_in_a_multi_directory_listing() {
     };
     let (first, second) = (names("f"), names("g"));
     let input = format!(
-        "frames/10:\n{}\n\nframes/11:\n{}\n",
+        "frames/10:\n{}\n\nframes/11:\n{}\n\nframes/12:\n",
         first.join("\n"),
         second.join("\n")
     );
@@ -439,6 +439,7 @@ fn ls_lists_every_name_of_small_directories_in_a_multi_directory_listing() {
         );
     }
     assert!(!stdout.contains("omitted"), "{stdout}");
+    assert!(stdout.ends_with("\nframes/12/ (empty)\n"), "{stdout}");
 }
 
 #[test]
@@ -486,28 +487,6 @@ fn find_ls_pipe_filter_preserves_the_final_group_entry() {
     assert_eq!(
         listing::apply_matched(input.as_bytes()).unwrap(),
         FilterOutput::new(expected.to_vec(), EvidenceClass::PotentiallyLossy)
-    );
-}
-
-#[test]
-fn du_pipe_filter_matches_the_pinned_oracle() {
-    let input = fixture("du_sh.txt");
-    let expected = concat!(
-        "5G\t./node_modules\n",
-        "1.2G\t./vendor\n",
-        "234M\t./src\n",
-        "82M\t./build\n",
-        "17K\t./tests\n",
-        "4.0K\t./docs\n",
-    );
-
-    assert!(listing::matches(&input));
-    assert_eq!(
-        listing::apply_matched(&input).unwrap(),
-        FilterOutput::new(
-            expected.as_bytes().to_vec(),
-            EvidenceClass::PotentiallyLossy
-        )
     );
 }
 
@@ -664,6 +643,13 @@ fn tree_dispatch_matches_the_pinned_compact_oracle() {
 #[test]
 fn tree_dispatch_preserves_multiple_roots() {
     for (first, second, input, expected) in [
+        // The count covers what the subdirectory holds.
+        (
+            "src",
+            "empty",
+            "src\n└── api\n    └── v1\n        ├── a\n        ├── b\n        ├── c\n        └── keys\n            ├── d\n            └── e\nempty\n\n4 directories, 5 files\n",
+            "src/\n  api/\n    v1/ (6 entries: a, b, c; 3 omitted; --raw for all)\nempty/\n4 directories, 5 files\n",
+        ),
         (
             "first",
             "second",

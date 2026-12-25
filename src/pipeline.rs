@@ -194,7 +194,6 @@ mod tests {
         let inputs: &[&[u8]] = &[
             b"added 12 packages in 3s",
             b"\nup to date, audited 40 packages",
-            b"x up to date packages",
             b"audited 40 packages",
             b"npm error code E404",
             b"npm ERR! missing script",
@@ -207,10 +206,9 @@ mod tests {
             b"success Saved 1 new dependency.",
             b"Package operations: 1 install",
             b"Lock file operations: 1 install",
-            b"Nothing to install or update",
+            b"Nothing to install, update or remove",
             b"No security vulnerability advisories found",
-            b"Your requirements could not be resolved",
-            b"Done in 1.5s.",
+            b"Your requirements could not be resolved to an installable set of packages.",
         ];
         for input in inputs {
             assert!(

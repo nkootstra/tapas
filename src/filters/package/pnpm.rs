@@ -15,6 +15,7 @@ pub(super) fn compact_install(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     let mut dependency_count = 0usize;
     let mut dev_dependencies = Vec::new();
     let mut dev_dependency_count = 0usize;
+    let mut removed = [Vec::new(), Vec::new()];
     let mut packages = Vec::new();
 
     for input in [stdout, stderr] {
@@ -53,6 +54,17 @@ pub(super) fn compact_install(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
                 }
                 continue;
             }
+            if let Some(rest) = line.strip_prefix(b"- ") {
+                let index = match section {
+                    Section::Dependencies => Some(0),
+                    Section::DevDependencies => Some(1),
+                    Section::None => None,
+                };
+                if let Some(index) = index {
+                    removed[index].push(pnpm_dependency_entry(rest).to_vec());
+                    continue;
+                }
+            }
             section = Section::None;
 
             if let Some(rest) = line
@@ -84,6 +96,9 @@ pub(super) fn compact_install(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
         deprecation_count,
         &deprecations,
     );
+    for (label, names) in [b"deps".as_slice(), b"dev"].into_iter().zip(&removed) {
+        write_name_summary(&mut output, label, b'-', names.len(), names);
+    }
     write_name_summary(&mut output, b"deps", b'+', dependency_count, &dependencies);
     write_name_summary(
         &mut output,

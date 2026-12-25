@@ -12,7 +12,7 @@ pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
 }
 
 pub fn matches(input: &[u8]) -> bool {
-    matches_tree(input) || matches_ls_long(input) || matches_find_ls(input) || matches_du(input)
+    matches_tree(input) || matches_ls_long(input) || matches_find_ls(input)
 }
 
 pub fn apply_matched(input: &[u8]) -> Result<FilterOutput, FilterError> {
@@ -36,12 +36,6 @@ pub(crate) fn try_apply_matched(input: &[u8]) -> Result<Option<FilterOutput>, Fi
     if matches_find_ls(input) {
         return Ok(Some(FilterOutput::new(
             apply_find_ls(input),
-            EvidenceClass::PotentiallyLossy,
-        )));
-    }
-    if matches_du(input) {
-        return Ok(Some(FilterOutput::new(
-            apply_du(input, true),
             EvidenceClass::PotentiallyLossy,
         )));
     }
@@ -114,7 +108,7 @@ pub(crate) fn dispatch_streams_decision(
         let compact = if matches_ls_long(stdout) {
             apply_ls_long(stdout)
         } else {
-            apply_ls_plain(stdout, ls_wants_columns(argv))
+            apply_ls_plain(stdout, ls_layout(argv))
         };
         let Some(compact) = compact else {
             return Ok(StreamFilterDecision::Unchanged);
@@ -263,7 +257,7 @@ mod tree_pipe;
 
 use du::{apply_du, matches_du};
 use find::{apply_find_ls, apply_find_plain, find_has_type_file, matches_find_plain};
-use ls::{apply_ls_plain, ls_wants_columns};
+use ls::{apply_ls_plain, ls_layout};
 use pipe::{apply_ls_long, matches_find_ls, matches_ls_long, matches_tree};
 use rg::{
     apply_rg_files, apply_rg_pattern, matches_rg_files, matches_rg_pattern, rg_is_file_mode,

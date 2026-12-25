@@ -503,7 +503,10 @@ fn gh_detail_routes_preserve_failures_and_fold_repetition() {
         false,
     )
     .unwrap();
-    assert!(contains(&output.stdout, "JOBS\n✓ 3 passed\n".as_bytes()));
+    assert!(contains(
+        &output.stdout,
+        "JOBS\n✓ 3 passed: test (ubuntu-latest), test (macos-latest), fmt-check\n".as_bytes()
+    ));
     assert!(contains(&output.stdout, "  ✓ 7 steps passed\n".as_bytes()));
     assert!(contains(&output.stdout, b"X Enforce release size cap"));
     assert!(contains(
@@ -562,13 +565,13 @@ fn acli_table_and_view_fixtures_match_the_pinned_contract() {
     assert!(contains(&output.stdout, b"ID: 100000001"));
     assert!(contains(
         &output.stdout,
-        b"Body:\n  Anonymized sample page body"
+        b"Body:\nAnonymized sample page body"
     ));
     assert!(contains(
         &output.stdout,
         b"Labels: lorem, ipsum, anonymized"
     ));
-    assert!(!contains(&output.stdout, b"Duis aute irure"));
+    assert!(contains(&output.stdout, b"\nDuis aute irure"));
 }
 
 #[test]

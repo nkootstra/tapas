@@ -1,27 +1,45 @@
 use crate::filters::is_newline;
 
-pub(super) fn ls_wants_columns(argv: &[&[u8]]) -> bool {
-    argv.iter().any(|argument| {
-        if let Some(format) = argument.strip_prefix(b"--format=") {
-            return matches!(format, b"across" | b"commas" | b"horizontal" | b"vertical");
-        }
-        argument.len() >= 2
-            && argument[0] == b'-'
-            && argument[1] != b'-'
-            && argument[1..]
-                .iter()
-                .any(|flag| matches!(flag, b'C' | b'x' | b'm'))
-    })
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum LsLayout {
+    Lines,
+    Columns,
+    Commas,
 }
 
-pub(super) fn apply_ls_plain(input: &[u8], columns: bool) -> Option<Vec<u8>> {
+pub(super) fn ls_layout(argv: &[&[u8]]) -> LsLayout {
+    let mut layout = LsLayout::Lines;
+    for argument in argv {
+        if let Some(format) = argument.strip_prefix(b"--format=") {
+            layout = match format {
+                b"commas" => LsLayout::Commas,
+                b"across" | b"horizontal" | b"vertical" => LsLayout::Columns,
+                _ => LsLayout::Lines,
+            };
+        } else if let [b'-', flags @ ..] = argument
+            && !flags.starts_with(b"-")
+        {
+            for flag in flags {
+                match flag {
+                    b'C' | b'x' => layout = LsLayout::Columns,
+                    b'm' => layout = LsLayout::Commas,
+                    b'1' => layout = LsLayout::Lines,
+                    _ => {}
+                }
+            }
+        }
+    }
+    layout
+}
+
+pub(super) fn apply_ls_plain(input: &[u8], layout: LsLayout) -> Option<Vec<u8>> {
     if input.is_empty() {
         return Some(Vec::new());
     }
     if ls_looks_like_blocks(input) {
-        apply_ls_blocks(input, columns)
+        apply_ls_blocks(input, layout)
     } else {
-        Some(apply_ls_flat(input, columns))
+        Some(apply_ls_flat(input, layout))
     }
 }
 
@@ -53,20 +71,16 @@ fn ls_looks_like_blocks(input: &[u8]) -> bool {
     saw_header && saw_interior_blank
 }
 
-fn apply_ls_flat(input: &[u8], columns: bool) -> Vec<u8> {
+fn apply_ls_flat(input: &[u8], layout: LsLayout) -> Vec<u8> {
     let mut names = Vec::new();
     for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
         if line.is_empty() {
             continue;
         }
-        if columns {
-            tokenize_ls_row(line, &mut names);
-        } else {
-            names.push(line);
-        }
+        push_ls_line(line, layout, &mut names);
     }
-    if columns {
+    if layout != LsLayout::Lines {
         names.sort_unstable();
     }
     let mut output = Vec::with_capacity(input.len());
@@ -78,6 +92,21 @@ fn apply_ls_flat(input: &[u8], columns: bool) -> Vec<u8> {
         output.push(b'\n');
     }
     output
+}
+
+fn push_ls_line<'a>(line: &'a [u8], layout: LsLayout, output: &mut Vec<&'a [u8]>) {
+    match layout {
+        LsLayout::Lines => output.push(line),
+        LsLayout::Columns => tokenize_ls_row(line, output),
+        LsLayout::Commas => {
+            let mut rest = line.strip_suffix(b",").unwrap_or(line);
+            while let Some(comma) = find_subslice(rest, b", ") {
+                push_ls_token(&rest[..comma], output);
+                rest = &rest[comma + 2..];
+            }
+            push_ls_token(rest, output);
+        }
+    }
 }
 
 fn tokenize_ls_row<'a>(line: &'a [u8], output: &mut Vec<&'a [u8]>) {
@@ -103,12 +132,6 @@ fn tokenize_ls_row<'a>(line: &'a [u8], output: &mut Vec<&'a [u8]>) {
                 }
                 index += 1;
             }
-            b',' if index + 1 == line.len() || line.get(index + 1) == Some(&b' ') => {
-                if let Some(token_start) = start.take() {
-                    push_ls_token(&line[token_start..index], output);
-                }
-                index += 1;
-            }
             _ => {
                 start.get_or_insert(index);
                 index += 1;
@@ -127,7 +150,7 @@ fn push_ls_token<'a>(token: &'a [u8], output: &mut Vec<&'a [u8]>) {
     }
 }
 
-fn apply_ls_blocks(input: &[u8], columns: bool) -> Option<Vec<u8>> {
+fn apply_ls_blocks(input: &[u8], layout: LsLayout) -> Option<Vec<u8>> {
     type Segment<'a> = (Option<&'a [u8]>, Vec<&'a [u8]>);
 
     let mut header = None;
@@ -141,7 +164,7 @@ fn apply_ls_blocks(input: &[u8], columns: bool) -> Option<Vec<u8>> {
             continue;
         }
         if previous_blank && line.len() >= 2 && line.ends_with(b":") {
-            if columns {
+            if layout != LsLayout::Lines {
                 entries.sort_unstable();
             }
             segments.push((header, std::mem::take(&mut entries)));
@@ -150,13 +173,9 @@ fn apply_ls_blocks(input: &[u8], columns: bool) -> Option<Vec<u8>> {
             continue;
         }
         previous_blank = false;
-        if columns {
-            tokenize_ls_row(line, &mut entries);
-        } else {
-            entries.push(line);
-        }
+        push_ls_line(line, layout, &mut entries);
     }
-    if columns {
+    if layout != LsLayout::Lines {
         entries.sort_unstable();
     }
     segments.push((header, entries));
@@ -184,6 +203,11 @@ fn flush_ls_segment(output: &mut Vec<u8>, header: Option<&[u8]>, entries: &[&[u8
         .filter(|entry| !matches!(*entry, b"." | b".."))
         .collect();
     if real.is_empty() {
+        if let Some(header) = header {
+            start_output_line(output);
+            output.extend_from_slice(header);
+            output.extend_from_slice(b"/ (empty)");
+        }
         return;
     }
     let Some(header) = header else {
@@ -220,5 +244,6 @@ fn flush_ls_segment(output: &mut Vec<u8>, header: Option<&[u8]>, entries: &[&[u8
         }
     }
 }
+use super::find_subslice;
 use super::pipe::write_omission;
 use super::tree::{start_output_line, write_output_line};

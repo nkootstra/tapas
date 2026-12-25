@@ -3,8 +3,8 @@ use std::cell::LazyCell;
 
 use super::{
     EvidenceClass, FilterError, FilterOutput, StreamFilterDecision, StreamFilterInput,
-    StreamFilterOutput, append_line, byte_after_lines, command_basename, find_subslice,
-    starts_with_any, strip_ansi, trim_ascii_end_space as trim_end,
+    StreamFilterOutput, append_line, command_basename, find_subslice, starts_with_any, strip_ansi,
+    trim_ascii_end_space as trim_end,
 };
 
 const UV_SUMMARY_PREFIXES: &[&[u8]] = &[
@@ -235,7 +235,7 @@ fn compact_uv(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
 }
 
 pub fn matches_pipe(input: &[u8]) -> bool {
-    matches_npm_install(input)
+    has_install_summary(input)
 }
 
 /// Pipe dispatch calls this only after `matches_pipe` accepted the input.
@@ -256,7 +256,7 @@ pub(super) mod tree;
 
 use npm::has_package_error_marker;
 use npm_install::compact_npm_install;
-use pip::{compact_pip, looks_like_pip_install, matches_npm_install};
+use pip::{compact_pip, has_install_summary, looks_like_pip_install, matches_npm_install};
 
 #[cfg(test)]
 mod tests {

@@ -159,7 +159,7 @@ fn write_parent_label(output: &mut Vec<u8>, parent: &[u8]) {
     }
 }
 
-fn nth_field(mut input: &[u8], wanted: usize) -> Option<&[u8]> {
+pub(super) fn nth_field(mut input: &[u8], wanted: usize) -> Option<&[u8]> {
     for index in 0..=wanted {
         input = trim_ascii_start_space(input);
         if input.is_empty() {

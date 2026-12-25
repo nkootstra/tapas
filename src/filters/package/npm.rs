@@ -21,22 +21,9 @@ pub(super) fn compact_npm(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
                 }
                 continue;
             }
-            if line.starts_with(b"npm WARN")
-                || line.starts_with(b"npm warn")
-                || line.starts_with(b"npm ERR!")
-                || line.starts_with(b"npm error")
-                || line.starts_with(b"npm err!")
-                || line.starts_with(b"added ")
-                || line.starts_with(b"removed ")
-                || line.starts_with(b"changed ")
-                || line.starts_with(b"up to date")
-                || line.starts_with(b"up-to-date")
-                || line.starts_with(b"audited ")
-                || line.starts_with(b"found ")
-                || is_audit_line(line)
-            {
-                lines.extend_from_slice(line);
-                lines.push(b'\n');
+            // Install scripts of packages print here too, so only known lines go.
+            if should_keep_install_line(line) {
+                append_line(&mut lines, kept_text(&clean));
             }
         }
     }
@@ -113,23 +100,23 @@ const AUDIT_PREFIXES: &[&[u8]] = &[
     b"Run `npm audit`",
 ];
 
-pub(super) fn should_keep_install_line(_line: &[u8]) -> bool {
-    let line = _line;
-    if is_audit_line(line) {
-        return true;
+/// Reports whether a line is anything but the known progress and advice of an installer.
+pub(super) fn should_keep_install_line(line: &[u8]) -> bool {
+    is_audit_line(line)
+        || !starts_with_any(line, DROPPED_INSTALL_PREFIXES)
+            && find_subslice(line, b" looking for funding").is_none()
+            // `guzzlehttp/guzzle ........ DONE`
+            && !line.ends_with(b". DONE")
+}
+
+/// Output of install scripts keeps its indentation; the installer's own lines do not need it.
+pub(super) fn kept_text(clean: &[u8]) -> &[u8] {
+    let line = trim_ascii(clean);
+    if is_audit_line(line) || find_subslice(line, b" installed [").is_some() {
+        line
+    } else {
+        trim_end(clean)
     }
-    if starts_with_any(line, DROPPED_INSTALL_PREFIXES)
-        || find_subslice(line, b"packages are looking for funding").is_some()
-        || find_subslice(line, b"packages you rely on are looking for funding").is_some()
-    {
-        return false;
-    }
-    if line.starts_with(b"Using version ")
-        || find_subslice(line, b" packages installed [").is_some()
-    {
-        return true;
-    }
-    starts_with_any(line, KEPT_INSTALL_PREFIXES)
 }
 
 const DROPPED_INSTALL_PREFIXES: &[&[u8]] = &[
@@ -153,70 +140,20 @@ const DROPPED_INSTALL_PREFIXES: &[&[u8]] = &[
     b"Updating dependencies",
     b"Installing dependencies from lock file",
     b"Writing lock file",
-    b"Generating ",
+    b"Generating autoload files",
+    b"Generating optimized autoload files",
     b"Verifying lock file",
     b"Running composer ",
     b"Discovered Package:",
     b"Use the `composer ",
     b"./composer.json has been updated",
     b"> @",
+    b"INFO  Discovering packages.",
     b"- Downloading ",
     b"- Installing ",
     b"- Locking ",
     b"- Removing ",
 ];
-
-const KEPT_INSTALL_PREFIXES: &[&[u8]] = &[
-    b"npm WARN",
-    b"npm warn",
-    b"npm ERR!",
-    b"npm error",
-    b"npm err!",
-    b"WARN ",
-    b"ERROR ",
-    b"warn:",
-    b"error:",
-    b"warning ",
-    b"error ",
-    b"added ",
-    b"removed ",
-    b"changed ",
-    b"up to date",
-    b"up-to-date",
-    b"Already up to date",
-    b"audited ",
-    b"found 0 vulnerabilities",
-    b"found ",
-    b"Packages: ",
-    b"Done in ",
-    b"success ",
-    b"Package operations:",
-    b"Lock file operations:",
-    b"Nothing to install",
-    b"No security vulnerability",
-    b"Your requirements could not be resolved",
-];
-
-pub(super) fn head_tail(
-    data: Vec<u8>,
-    line_count: usize,
-    head_lines: usize,
-    tail_lines: usize,
-) -> Vec<u8> {
-    if line_count <= head_lines + tail_lines {
-        return data;
-    }
-    let omitted = line_count - head_lines - tail_lines;
-    let head_end = byte_after_lines(&data, head_lines);
-    let tail_start = byte_after_lines(&data, line_count - tail_lines);
-    let mut output = Vec::with_capacity(data.len());
-    output.extend_from_slice(&data[..head_end]);
-    output.extend_from_slice(b"(tapas: omitted ");
-    output.extend_from_slice(omitted.to_string().as_bytes());
-    output.extend_from_slice(b" relevant lines; rerun with tapas --raw)\n");
-    output.extend_from_slice(&data[tail_start..]);
-    output
-}
 
 pub(super) fn has_package_error_marker(input: &[u8]) -> bool {
     [
@@ -233,4 +170,4 @@ pub(super) fn has_package_error_marker(input: &[u8]) -> bool {
     .any(|needle| find_subslice(input, needle).is_some())
 }
 use super::exact::trim_ascii;
-use super::{byte_after_lines, find_subslice, starts_with_any, strip_ansi};
+use super::{append_line, find_subslice, starts_with_any, strip_ansi, trim_end};
