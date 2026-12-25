@@ -246,6 +246,7 @@ pub const TRANSPARENT_RUNNERS: &[&str] = &[
     "pnpm exec",
     "poetry run",
     "python -m",
+    "timeout",
     "uv run",
     "uvx",
 ];

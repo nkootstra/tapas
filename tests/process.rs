@@ -505,6 +505,12 @@ fn transparent_runners_and_streaming_commands_are_classified_conservatively() {
     assert_eq!(classify(&bunx).logical_argv, &bunx[2..]);
     assert_eq!(classify(&bunx).passthrough_reason, None);
 
+    let timeout: Vec<OsString> = "timeout -k 5 --signal=INT 1.5m cargo test"
+        .split(' ')
+        .map(OsString::from)
+        .collect();
+    assert_eq!(classify(&timeout).logical_argv, &timeout[5..]);
+
     let bunx_dev: Vec<OsString> = ["bunx", "--no-install", "sample-cli", "dev"]
         .into_iter()
         .map(OsString::from)
@@ -536,6 +542,7 @@ fn transparent_runner_classification_supports_four_layers_and_fails_closed_after
 
     for exact in [
         &["npx", "--future", "vite", "dev"][..],
+        &["timeout", "cargo", "test"][..],
         &["npx", "uvx", "bunx", "uv", "run", "npx", "pytest"][..],
     ] {
         let exact = exact.iter().map(OsString::from).collect::<Vec<OsString>>();

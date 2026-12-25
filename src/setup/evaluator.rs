@@ -402,7 +402,7 @@ fn stage_after_line_limit(pipeline: &[u8]) -> Option<Vec<u8>> {
             let argv: Vec<_> = words.iter().map(Vec::as_slice).collect();
             return if crate::filters::listing::has_numbered_hits(&argv) {
                 Some(b"--group-hits".to_vec())
-            } else if reports_line_by_line(&argv)
+            } else if reports_line_by_line(&words)
                 && !crate::invocation_policy::requests_passthrough(&argv)
                 && eligible(command)
             {
@@ -441,10 +441,18 @@ fn limits_lines(stage: &[u8]) -> bool {
 
 /// Commands whose filters drop known noise line by line, so they also work on a
 /// part of the output.
-fn reports_line_by_line(argv: &[&[u8]]) -> bool {
+fn reports_line_by_line(words: &[Vec<u8>]) -> bool {
     const PROGRAMS: &[u8] = b"biome bun bunx cargo eslint go jest mocha npm npx pnpm pytest tsc \
         turbo uv uvx vitest yarn";
-    crate::catalog::is_word(PROGRAMS, crate::catalog::command_basename_bytes(argv[0]))
+    let is_listed = |word: &[u8]| {
+        crate::catalog::is_word(PROGRAMS, crate::catalog::command_basename_bytes(word))
+    };
+    let argv: Vec<_> = words
+        .iter()
+        .map(|word| std::ffi::OsString::from_vec(word.clone()))
+        .collect();
+    let inner = &crate::process::invocation::classify(&argv).logical_argv[0];
+    is_listed(&words[0]) || words[0].ends_with(b"timeout") && is_listed(inner.as_bytes())
 }
 
 /// Cuts a pipeline at its last `|` outside quotes.

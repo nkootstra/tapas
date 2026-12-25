@@ -518,7 +518,7 @@ there. Codex does not rewrite lists.
 
 Claude and OpenCode can recognize supported commands through as many as four
 declared transparent runner layers (for example `npx`, `pnpm exec`, `uv run`,
-`uvx`, or `python -m` for supported tools such as `pytest`, `unittest`, `ruff` and `mypy`).
+`uvx`, `timeout 60`, or `python -m` for supported tools such as `pytest`, `unittest`, `ruff` and `mypy`).
 Ambiguous chains and a fifth runner layer are left unchanged.
 Codex keeps its narrower read-only allowlist.
 

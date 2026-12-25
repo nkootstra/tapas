@@ -116,6 +116,8 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
             b"--bun --no-install --silent --help --version",
             b"",
         )
+    } else if is_any(command, b"timeout gtimeout") {
+        unwrap_timeout(argv)
     } else {
         return RunnerStep::NotRunner;
     };
@@ -509,4 +511,5 @@ pub use policy::{is_raw_curl, requests_exact_output};
 use runners::{
     PYTHON_BOOLEAN, PYTHON_VALUE, UV_BOOLEAN, UV_VALUE, UVX_VALUE, basename, bytes, equals_at,
     has_any_arg, has_arg, is_any, is_any_ascii_case, unwrap_direct, unwrap_subcommand,
+    unwrap_timeout,
 };
