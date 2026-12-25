@@ -138,7 +138,7 @@ fn parse(line: &[u8]) -> Option<Diagnostic> {
 
 /// Repeated messages come first, each after all its places. The rest follow by
 /// file.
-fn emit(diagnostics: &[Diagnostic], output: &mut Vec<u8>) {
+pub(super) fn emit(diagnostics: &[Diagnostic], output: &mut Vec<u8>) {
     let mut by_message: Vec<_> = diagnostics.iter().enumerate().collect();
     by_message.sort_by_key(|(_, diagnostic)| &diagnostic.message);
     let (mut repeated, mut single): (Vec<_>, Vec<_>) = by_message

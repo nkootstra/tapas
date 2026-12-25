@@ -28,7 +28,7 @@ pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
     let arg1 = argv.get(1).copied().unwrap_or_default();
     if matches!(
         command,
-        b"nextest" | b"phpunit" | b"pest" | b"rspec" | b"unittest"
+        b"nextest" | b"phpunit" | b"phpstan" | b"pest" | b"rspec" | b"unittest"
     ) || command == b"artisan" && arg1 == b"test"
         || command == b"cargo" && arg1 == b"nextest" && argv.get(2) == Some(&b"run".as_slice())
         || command == b"dotnet" && arg1 == b"test"
@@ -101,6 +101,7 @@ fn compact_tools_of(script: Script, input: &[u8]) -> Vec<u8> {
         sphinx::compact_in_script,
         codeql::compact_in_script,
         phpunit::compact,
+        phpstan::compact,
         deno::compact,
         ruby::compact_in_script,
         dependabot::compact_in_script,
@@ -203,7 +204,10 @@ pub(crate) fn dispatch_streams_decision(
         }
         return Ok(compact_owned_streams(stdout, stderr, unittest::compact));
     }
-    if matches!(command, b"phpunit" | b"pest" | b"artisan" | b"composer") {
+    if matches!(
+        command,
+        b"phpunit" | b"phpstan" | b"pest" | b"artisan" | b"composer"
+    ) {
         if lossless
             || !streams_are_utf8(stdout, stderr)
             || crate::invocation_policy::requests_passthrough(argv)
@@ -211,7 +215,9 @@ pub(crate) fn dispatch_streams_decision(
             return Ok(StreamFilterDecision::Passthrough);
         }
         return Ok(
-            match compact_owned_streams(stdout, stderr, phpunit::compact) {
+            match compact_owned_streams(stdout, stderr, |input| {
+                phpunit::compact(input).or_else(|| phpstan::compact(input))
+            }) {
                 // Composer also installs packages, which another filter shortens.
                 StreamFilterDecision::Passthrough if command == b"composer" => {
                     StreamFilterDecision::Unchanged
@@ -484,6 +490,7 @@ mod go;
 mod javascript;
 mod jest;
 mod nextest;
+mod phpstan;
 mod phpunit;
 mod pytest;
 mod rspec;
