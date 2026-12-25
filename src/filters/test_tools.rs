@@ -48,6 +48,19 @@ fn is_script_runner(command: &[u8]) -> bool {
     matches!(command, b"npm" | b"pnpm" | b"yarn" | b"bun")
 }
 
+/// Shortens the output of a failed script that can run any tools. Drops only
+/// what those tools print about passing work, and repeats.
+pub(crate) fn compact_failed_output(input: &[u8]) -> Vec<u8> {
+    let mut output = Script::detect(&[input]).compact(input);
+    if let Some(compacted) = nextest::compact(&output) {
+        output = compacted;
+    }
+    if cargo::matches_cargo_test(&output) || cargo::has_progress(&output) {
+        output = cargo::compact(&output);
+    }
+    pytest::compact_failed(&output).unwrap_or(output)
+}
+
 pub fn matches(input: &[u8]) -> bool {
     PIPE_FILTERS.iter().any(|(_, matches, _)| matches(input))
 }

@@ -10,6 +10,12 @@ pub(super) fn matches_cargo_test(input: &[u8]) -> bool {
     })
 }
 
+pub(super) fn has_progress(input: &[u8]) -> bool {
+    [b"\n   Compiling ".as_slice(), b"\n    Checking "]
+        .iter()
+        .any(|status| find_subslice(input, status).is_some())
+}
+
 pub(super) fn apply_cargo_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     let mut output = compact(stdout);
     output.extend_from_slice(&compact(stderr));
@@ -83,7 +89,11 @@ fn closing_name_list(lines: &[&[u8]]) -> Option<usize> {
 
 fn is_cargo_progress(line: &[u8]) -> bool {
     if line.starts_with(b"test ") {
-        return line.ends_with(b" ... ok") || find_subslice(line, b" ... ignored").is_some();
+        // Deno prints the same rows with a time: `test name ... ok (3ms)`.
+        let timed = line.ends_with(b"s)") && find_subslice(line, b" ... ok (").is_some();
+        return timed
+            || line.ends_with(b" ... ok")
+            || find_subslice(line, b" ... ignored").is_some();
     }
     // Quiet mode prints one character for each test.
     if line.starts_with(b".") {
@@ -94,6 +104,7 @@ fn is_cargo_progress(line: &[u8]) -> bool {
     // Cargo ends its status words at the twelfth column.
     [
         b"   Compiling ".as_slice(),
+        b"    Checking ",
         b"    Finished ",
         b"     Running ",
         b"   Doc-tests ",
