@@ -1544,3 +1544,28 @@ fn scripts_that_pass_sum_up_the_chunks_of_a_vite_build() {
         assert_eq!(run(argv, 1), report);
     }
 }
+
+#[test]
+fn make_groups_findings_of_linters_without_a_closing_line() {
+    let report = "flake8 src\n\
+        ./src/cart.py:1:1: F401 'os' imported but unused\n\
+        ./src/cart.py:12:80: E501 line too long (92 > 79 characters)\n\
+        ./src/cart.py:44:80: E501 line too long (92 > 79 characters)\n\
+        ./src/order.py:3:80: E501 line too long (92 > 79 characters)\n\
+        make: *** [lint] Error 1\n\
+        12:00:01: worker started\n\
+        12:00:02: worker started\n\
+        12:00:03: worker started\n";
+    let output =
+        build::dispatch_streams_argv(&[b"make", b"lint"], report.as_bytes(), b"", 2, false)
+            .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "flake8 src\n\
+         ./src/cart.py\n  1:1 F401 'os' imported but unused\n  \
+         12:80, 44:80 E501 line too long (92 > 79 characters)\n\
+         ./src/order.py:3:80: E501 line too long (92 > 79 characters)\n\
+         make: *** [lint] Error 1\n\
+         12:00:01: worker started\n12:00:02: worker started\n12:00:03: worker started\n"
+    );
+}

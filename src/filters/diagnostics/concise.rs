@@ -31,6 +31,47 @@ pub(super) fn classify_concise(input: &[u8]) -> Option<RecognizedStream> {
         .then(|| RecognizedStream::Diagnostics(findings.finish()))
 }
 
+/// ` F401 text` or ` C0114: text`. Log lines can also start with two numbers.
+fn starts_with_code(text: &[u8]) -> bool {
+    let Some(text) = text.strip_prefix(b" ") else {
+        return false;
+    };
+    let letters = text
+        .iter()
+        .take_while(|byte| byte.is_ascii_uppercase())
+        .count();
+    let digits = text[letters..]
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
+    letters > 0 && digits > 1 && matches!(text.get(letters + digits), Some(b' ' | b':'))
+}
+
+/// Groups the findings of linters such as flake8, which print nothing before or
+/// after them, by file. Only touches lines that directly follow each other.
+pub(in crate::filters) fn compact_runs(input: &[u8]) -> Option<Vec<u8>> {
+    let lines: Vec<_> = input.split_inclusive(is_newline).collect();
+    let is_finding = |raw: &&[u8]| {
+        let line = strip_ansi_csi(raw);
+        split_location(line.trim_ascii_end(), true)
+            .is_some_and(|(_, _, text)| starts_with_code(text))
+    };
+    let mut output = Vec::with_capacity(input.len());
+    for run in lines.chunk_by(|a, b| is_finding(a) == is_finding(b)) {
+        let text = run.concat();
+        match (run.len() > 2 && is_finding(&run[0]))
+            .then(|| classify_concise(&text))
+            .flatten()
+        {
+            Some(RecognizedStream::Diagnostics(report)) if report.len() < text.len() => {
+                output.extend(report);
+            }
+            _ => output.extend(text),
+        }
+    }
+    (output.len() < input.len()).then_some(output)
+}
+
 /// Pyright prints each path above its findings and again on every finding:
 /// `  /repo/app.py:7:12 - error: text`.
 pub(super) fn classify_pyright(input: &[u8]) -> Option<RecognizedStream> {

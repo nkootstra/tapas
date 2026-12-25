@@ -22,6 +22,7 @@ mod ruff;
 use ansible::classify_ansible;
 use biome::classify_biome;
 pub(in crate::filters) use biome::{compact_biome_diagnostics, has_biome_report};
+pub(super) use concise::compact_runs;
 use concise::{
     classify_compiler, classify_concise, classify_markdownlint, classify_pyright,
     classify_shellcheck, classify_ty, classify_yamllint,
