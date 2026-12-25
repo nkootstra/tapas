@@ -22,7 +22,15 @@ pub(super) fn compact_bun_yarn(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> 
                 append_line(&mut head, line);
                 continue;
             }
-            if let Some(rest) = line.strip_prefix(b"installed ") {
+            // `+ ms@2.0.0 (v2.1.3 available)`
+            if line.starts_with(b"+ ") && line.ends_with(b")") {
+                append_line(&mut head, line);
+                continue;
+            }
+            if let Some(rest) = line
+                .strip_prefix(b"installed ")
+                .or_else(|| line.strip_prefix(b"+ "))
+            {
                 let package = first_token(rest);
                 if !package.is_empty() {
                     dependency_count += 1;
@@ -51,7 +59,11 @@ pub(super) fn compact_bun_yarn(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> 
             }
             if line.starts_with(b"success Saved ") && find_subslice(line, b"lockfile").is_none()
                 || line.starts_with(b"Done in ")
-                || find_subslice(line, b" packages installed [").is_some()
+                || find_subslice(line, b" installed [").is_some()
+                // Indented ones are the commands a package provides.
+                || clean.starts_with(b"- ")
+                || line.starts_with(b"Removed: ")
+                || line.starts_with(b"Blocked ")
             {
                 append_line(&mut tail, line);
             }
