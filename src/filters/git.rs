@@ -2,7 +2,8 @@ use std::borrow::Cow;
 
 use super::{
     EvidenceClass, FilterError, FilterOutput, StreamFilterDecision, StreamFilterInput,
-    StreamFilterOutput, command_basename, find_subslice, rfind_subslice, strip_ansi,
+    StreamFilterOutput, command_basename, find_subslice, rfind_subslice, starts_with_any,
+    strip_ansi,
 };
 use crate::catalog::words;
 
@@ -142,7 +143,8 @@ fn history_requests_details(args: &[&[u8]]) -> bool {
         b"--parents --children --notes --show-notes --show-signature --numstat --raw \
         --summary --check --decorate --dirstat --dirstat-by-file --cumulative --patch \
         --patch-with-stat --patch-with-raw --diff-merges --cc --dd --remerge-diff \
-        --unified --binary --full-index --word-diff --word-diff-regex --color-words";
+        --unified --binary --full-index --word-diff --word-diff-regex --color-words \
+        --source";
     crate::invocation_policy::options(args)
         .iter()
         .any(|arg| match arg {
@@ -160,10 +162,14 @@ fn history_requests_details(args: &[&[u8]]) -> bool {
         })
 }
 
+fn wants_stat(args: &[&[u8]]) -> bool {
+    has_stat_arg(args) || has_arg(args, b"--shortstat")
+}
+
 fn compact_history(
     args: &[&[u8]],
     stdout: &[u8],
-    compact: fn(&[u8]) -> Option<Vec<u8>>,
+    compact: impl Fn(&[u8]) -> Option<Vec<u8>>,
 ) -> Option<FilterOutput> {
     // Configured log formats and objects shown by ID need not be commit logs.
     if !matches_log(stdout)
@@ -178,11 +184,7 @@ fn compact_history(
     {
         return None;
     }
-    let bytes = if has_stat_arg(args) || has_arg(args, b"--shortstat") {
-        apply_log_stat_compact(stdout)?
-    } else {
-        compact(stdout)?
-    };
+    let bytes = compact(stdout)?;
     // A header without a usable subject can otherwise trigger the CLI's
     // "no output" hint even though Git returned content.
     (!bytes.trim_ascii().is_empty())
@@ -223,6 +225,10 @@ fn try_dispatch_argv(
                 --patch-with-stat",
             )
             .any(|argument| has_arg(args, argument))
+                // Changed words can be marked by color alone.
+                || args
+                    .iter()
+                    .any(|arg| starts_with_any(arg, &[&b"--word-diff"[..], b"--color-words"]))
             {
                 Ok(None)
             } else if has_stat_arg(args) {
@@ -245,7 +251,11 @@ fn try_dispatch_argv(
                 Ok(None)
             } else {
                 Ok(compact_history(args, stdout, |input| {
-                    Some(apply_log_compact(input))
+                    if wants_stat(args) {
+                        apply_log_stat_compact(input)
+                    } else {
+                        Some(apply_log_compact(input))
+                    }
                 }))
             }
         }
@@ -262,7 +272,13 @@ fn try_dispatch_argv(
             if summary || has_format_or_pretty_arg(args) || blob || objects.next().is_some() {
                 Ok(None)
             } else {
-                Ok(compact_history(args, stdout, apply_show))
+                Ok(compact_history(args, stdout, |input| {
+                    if wants_stat(args) {
+                        log::apply_show_stat(input)
+                    } else {
+                        apply_show(input)
+                    }
+                }))
             }
         }
         b"branch" => Ok(Some(FilterOutput::new(
@@ -332,20 +348,8 @@ fn try_dispatch_argv(
             apply_stash(stdout, b""),
             EvidenceClass::FactComplete,
         ))),
-        b"config" => {
-            let args = &argv[1..];
-            if (!has_arg(args, b"--list") && !has_arg(args, b"-l"))
-                || has_arg(args, b"--null")
-                || has_arg(args, b"-z")
-            {
-                Ok(None)
-            } else {
-                Ok(Some(FilterOutput::new(
-                    compact_trimmed_lines(stdout),
-                    EvidenceClass::FactComplete,
-                )))
-            }
-        }
+        // Stored values and messages, where every space counts.
+        b"config" | b"tag" => Ok(None),
         // `git grep` emits one match per line; the output is already compact
         // and actionable, so it is intentionally left byte-exact.
         b"grep" => Ok(None),
@@ -357,16 +361,6 @@ fn try_dispatch_argv(
             compact_shortlog(stdout),
             EvidenceClass::FactComplete,
         ))),
-        b"tag" => {
-            if has_format_or_pretty_arg(&argv[1..]) || has_arg(&argv[1..], b"--column") {
-                Ok(None)
-            } else {
-                Ok(Some(FilterOutput::new(
-                    compact_trimmed_lines(stdout),
-                    EvidenceClass::FactComplete,
-                )))
-            }
-        }
         b"worktree" => {
             if has_arg_or_valued(&argv[1..], b"--porcelain") || has_arg(&argv[1..], b"-z") {
                 Ok(None)
@@ -537,9 +531,9 @@ use diff::apply_diff;
 use log::{apply_log_compact, apply_log_stat_compact, apply_show, matches_log};
 use merge::{apply_merge, matches_merge};
 use refs::{
-    apply_branch, apply_reflog, compact_remote, compact_shortlog, compact_trimmed_lines,
-    compact_worktree, has_arg, has_arg_or_valued, has_format_or_pretty_arg, has_stat_arg,
-    matches_branch, matches_diff, matches_reflog, passthrough,
+    apply_branch, apply_reflog, compact_remote, compact_shortlog, compact_worktree, has_arg,
+    has_arg_or_valued, has_format_or_pretty_arg, has_stat_arg, matches_branch, matches_diff,
+    matches_reflog, passthrough,
 };
 use status::{apply_status, matches_status};
 use transport::{

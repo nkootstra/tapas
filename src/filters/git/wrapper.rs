@@ -156,13 +156,15 @@ pub(super) fn apply_stash(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         {
             write_stash_save(line, &mut output);
         }
-    } else if trimmed.starts_with(b"stash@{") {
-        for line in source
+    } else if !trimmed.is_empty()
+        // With `-p` or `--stat`, the changes follow each entry.
+        && trimmed
+            .trim_ascii_end()
             .split(is_newline)
-            .map(<[u8]>::trim_ascii)
-            .filter(|line| line.starts_with(b"stash@{"))
-        {
-            write_stash_list(line, &mut output);
+            .all(|line| line.starts_with(b"stash@{"))
+    {
+        for line in trimmed.trim_ascii_end().split(is_newline) {
+            write_stash_list(line.trim_ascii(), &mut output);
         }
     } else {
         output.extend_from_slice(stdout);

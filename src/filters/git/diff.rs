@@ -1,4 +1,5 @@
 use crate::filters::{is_newline, starts_with_any};
+use std::borrow::Cow;
 
 pub(super) fn is_patch_header(line: &[u8]) -> bool {
     line.starts_with(b"diff --git ")
@@ -15,8 +16,19 @@ pub(super) fn apply_diff(input: &[u8]) -> Option<Vec<u8>> {
     let mut paths = None;
     let mut remaining: Option<(usize, usize)> = None;
 
+    // Git colors its headers too. In a patch without color, an escape code is
+    // part of the file.
+    let colored = content
+        .split(is_newline)
+        .find(|line| !line.is_empty())
+        .is_some_and(|line| line.starts_with(b"\x1b"));
+
     for raw in content.split(is_newline) {
-        let stripped = strip_ansi(raw);
+        let stripped = if colored {
+            strip_ansi(raw)
+        } else {
+            Cow::Borrowed(raw)
+        };
         let line = stripped.as_ref();
         if let Some((old, new)) = &mut remaining {
             match line.first() {
@@ -68,7 +80,8 @@ pub(super) fn apply_diff(input: &[u8]) -> Option<Vec<u8>> {
             {
                 return None;
             }
-            None
+            // `old -> new` alone reads as a rename.
+            line.starts_with(b"copy from ").then(|| b"copy".to_vec())
         } else if remaining.is_none() && is_diff_metadata(line) {
             None
         } else if line.starts_with(b"Binary files ") && line.ends_with(b" differ") {

@@ -495,7 +495,11 @@ fn emit_gh_jobs(lines: &[&[u8]], cursor: &mut usize, output: &mut Vec<u8>) {
             *cursor += 1;
             continue;
         }
-        if line.starts_with("✓ ".as_bytes()) {
+        // With `--verbose`, the steps of a job that passed follow it.
+        let has_steps = lines
+            .get(*cursor + 1)
+            .is_some_and(|next| next.starts_with(b"  "));
+        if line.starts_with("✓ ".as_bytes()) && !has_steps {
             passed += 1;
             *cursor += 1;
             continue;
@@ -550,24 +554,30 @@ fn emit_gh_annotations(lines: &[&[u8]], cursor: &mut usize, output: &mut Vec<u8>
             continue;
         }
         *cursor += 1;
+        // A message can have several lines. The place comes last.
+        let rest = &lines[*cursor..];
+        let end = rest
+            .iter()
+            .position(|line| gh_section(line) || gh_footer(line))
+            .unwrap_or(rest.len());
+        let place = rest[..end].iter().position(|line| is_annotated_place(line));
+        let mut message = line.to_vec();
         let mut location = None;
-        if *cursor < lines.len()
-            && !lines[*cursor].is_empty()
-            && !is_annotation(lines[*cursor])
-            && !gh_section(lines[*cursor])
-            && !gh_footer(lines[*cursor])
-        {
-            // `build (macos-latest): src/main.c#14`
-            location = Some(lines[*cursor].to_vec());
-            *cursor += 1;
+        if let Some(place) = place {
+            for line in rest[..place].iter().filter(|line| !line.is_empty()) {
+                message.push(b'\n');
+                message.extend_from_slice(line);
+            }
+            location = Some(rest[place].to_vec());
+            *cursor += place + 1;
         }
-        if let Some(group) = groups.iter_mut().find(|group| group.message == line) {
+        if let Some(group) = groups.iter_mut().find(|group| group.message == message) {
             if let Some(location) = location {
                 group.locations.push(location);
             }
         } else {
             groups.push(GhAnnotation {
-                message: line.to_vec(),
+                message,
                 locations: location.into_iter().collect(),
             });
         }
@@ -598,6 +608,15 @@ fn emit_gh_annotations(lines: &[&[u8]], cursor: &mut usize, output: &mut Vec<u8>
     }
 }
 
+/// `build (macos-latest): src/main.c#14`
+fn is_annotated_place(line: &[u8]) -> bool {
+    let digits = line.iter().rev().take_while(|byte| byte.is_ascii_digit());
+    let digits = digits.count();
+    digits > 0
+        && line[..line.len() - digits].ends_with(b"#")
+        && find_subslice(line, b": ").is_some()
+}
+
 fn is_annotation(line: &[u8]) -> bool {
     [&b"! "[..], b"X ", b"- "]
         .iter()
@@ -615,7 +634,7 @@ fn gh_footer(line: &[u8]) -> bool {
 }
 use super::table::collapse_table;
 use super::{append_line, strip_ansi};
-use crate::filters::memchr;
+use crate::filters::{find_subslice, memchr};
 
 #[cfg(test)]
 mod tests {

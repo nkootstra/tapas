@@ -281,6 +281,13 @@ fn tables_mark_repeated_rows_and_empty_cells() {
         run(&[b"ps"], table),
         "USER PID COMMAND\nwww 1 /usr/bin/python app.py  --name  'a  b'\n~ x2\nroot 2 /usr/sbin/nginx\n"
     );
+    assert_eq!(
+        run(
+            &[b"df"],
+            "Filesystem  Used  Mounted on\n/dev/d1     10    /My  App\n"
+        ),
+        "Filesystem Used Mounted on\n/dev/d1 10 /My  App\n"
+    );
 
     let containers = concat!(
         "CONTAINER ID   COMMAND                  STATUS       PORTS                NAMES\n",

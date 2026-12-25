@@ -246,19 +246,21 @@ fn gh_run_log_names_each_step_once() {
 #[test]
 fn gh_run_view_keeps_the_file_and_line_of_annotations() {
     let view = concat!(
-        "X main CI · 123\n\nJOBS\nX lint in 3s (ID 9)\n\nANNOTATIONS\n",
+        "X main CI · 123\n\nJOBS\nX lint in 3s (ID 9)\n",
+        "✓ build in 5s (ID 1)\n  ✓ Set up\n  ✓ Run\n\nANNOTATIONS\n",
         "X unused variable\nlint: src/main.rs#14\n\n",
         "X unused variable\nlint: src/lib.rs#2\n\n",
-        "- Runners are busy.\nlint: .github#1\n\n",
+        "- Runners are busy.\n\n- Wait.\nlint: .github#1\n\n",
     );
     let argv = [&b"gh"[..], b"run", b"view", b"123"];
     let output = infra::dispatch_streams_argv(&argv, view.as_bytes(), b"", 0, false).unwrap();
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         concat!(
-            "X main CI · 123\nJOBS\nX lint in 3s (ID 9)\nANNOTATIONS\n",
+            "X main CI · 123\nJOBS\nX lint in 3s (ID 9)\n",
+            "✓ build in 5s (ID 1)\n  ✓ 2 steps passed\nANNOTATIONS\n",
             "X unused variable  [×2: lint: src/main.rs#14, lint: src/lib.rs#2]\n",
-            "- Runners are busy.  [lint: .github#1]\n",
+            "- Runners are busy.\n- Wait.  [lint: .github#1]\n",
         )
     );
 }

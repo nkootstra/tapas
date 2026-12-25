@@ -3,26 +3,14 @@ use crate::filters::is_newline;
 
 pub(super) fn compact_prettier(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut formatted = Vec::<Vec<u8>>::new();
-    let mut total = 0usize;
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    scan_prettier(stdout, &mut output, &mut formatted, &mut total);
-    scan_prettier(stderr, &mut output, &mut formatted, &mut total);
-    if total > 0 {
+    scan_prettier(stdout, &mut output, &mut formatted);
+    scan_prettier(stderr, &mut output, &mut formatted);
+    if !formatted.is_empty() {
         output.extend_from_slice(b"formatted ");
-        output.extend_from_slice(total.to_string().as_bytes());
+        output.extend_from_slice(formatted.len().to_string().as_bytes());
         output.extend_from_slice(b": ");
-        for (index, path) in formatted.iter().enumerate() {
-            if index > 0 {
-                output.extend_from_slice(b", ");
-            }
-            output.extend_from_slice(path);
-        }
-        if total > formatted.len() {
-            output.extend_from_slice(b", ... (+");
-            output.extend_from_slice((total - formatted.len()).to_string().as_bytes());
-            output.push(b')');
-        }
-        output.push(b'\n');
+        append_line(&mut output, &formatted.join(&b", "[..]));
     }
     output
 }
@@ -43,12 +31,7 @@ fn is_prettier_status(line: &[u8]) -> bool {
         || find_subslice(line, b"No files matching").is_some()
 }
 
-fn scan_prettier(
-    input: &[u8],
-    output: &mut Vec<u8>,
-    formatted: &mut Vec<Vec<u8>>,
-    total: &mut usize,
-) {
+fn scan_prettier(input: &[u8], output: &mut Vec<u8>, formatted: &mut Vec<Vec<u8>>) {
     for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = clean.trim_ascii_end();
@@ -57,10 +40,7 @@ fn scan_prettier(
         }
         if let Some((path, changed)) = parse_prettier_write(line) {
             if changed {
-                *total += 1;
-                if formatted.len() < 8 {
-                    formatted.push(path.to_vec());
-                }
+                formatted.push(path.to_vec());
             }
         } else if is_prettier_status(line) {
             append_line(output, line);

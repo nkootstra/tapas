@@ -1,4 +1,6 @@
-use super::super::{append_line, contains_any, find_subslice, strip_ansi_csi as strip_ansi};
+use super::super::{
+    append_line, contains_any, find_subslice, rfind_subslice, strip_ansi_csi as strip_ansi,
+};
 use crate::filters::is_newline;
 
 pub(super) fn matches_lint(input: &[u8]) -> bool {
@@ -43,7 +45,7 @@ pub(in crate::filters) fn compact_lint_rows(input: &[u8]) -> Vec<u8> {
         }
         let row = line.trim_ascii_start();
         if is_lint_row(row) {
-            append_collapsed(&mut output, row);
+            append_row(&mut output, row);
         } else {
             append_line(&mut output, line);
         }
@@ -73,13 +75,20 @@ fn is_lint_row(line: &[u8]) -> bool {
         .any(|name| severity.starts_with(name))
 }
 
-fn append_collapsed(output: &mut Vec<u8>, line: &[u8]) {
-    let mut previous_space = false;
-    for byte in line {
-        if *byte != b' ' || !previous_space {
-            output.push(*byte);
-        }
-        previous_space = *byte == b' ';
+/// Drops the padding after the place and the severity, and before the rule. The
+/// message keeps its spaces.
+fn append_row(output: &mut Vec<u8>, mut row: &[u8]) {
+    for _ in 0..2 {
+        let end = row.iter().position(|byte| *byte == b' ');
+        let (field, rest) = row.split_at(end.unwrap_or(row.len()));
+        output.extend_from_slice(field);
+        output.push(b' ');
+        row = rest.trim_ascii_start();
     }
-    output.push(b'\n');
+    if let Some(padding) = rfind_subslice(row, b"  ") {
+        output.extend_from_slice(row[..padding].trim_ascii_end());
+        output.push(b' ');
+        row = &row[padding + 2..];
+    }
+    append_line(output, row);
 }

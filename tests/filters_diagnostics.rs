@@ -91,10 +91,12 @@ fn ruff_full_reports_keep_rule_location_and_help_without_source() {
         "help: Remove unused import: `os`\n",
         "\n",
         "invalid-syntax: Expected `)`, found newline\n",
-        " --> src/bad.py:1:13\n",
+        " --> src/bad.py:2:2\n",
         "  |\n",
         "1 | def f(x:\n",
-        "  |         ^\n",
+        "  |      - opened here\n",
+        "2 | a\n",
+        "  |  ^\n",
         "  |\n",
         "\n",
         "Found 2 errors.\n",
@@ -114,7 +116,8 @@ fn ruff_full_reports_keep_rule_location_and_help_without_source() {
             "--> src/app.py:1:8\n",
             "help: Remove unused import: `os`\n",
             "invalid-syntax: Expected `)`, found newline\n",
-            "--> src/bad.py:1:13\n",
+            "--> src/bad.py:2:2\n",
+            "line 1 |      - opened here\n",
             "Found 2 errors.\n",
         )
     );
@@ -170,6 +173,8 @@ fn rubocop_keeps_offenses_and_summary() {
         "Inspecting 1 file\n",
         "C\n",
         "\n",
+        "An error occurred while Lint/X cop was inspecting /r/b.rb:1:0.\n",
+        "\n",
         "Offenses:\n",
         "\n",
         "app/models/user.rb:3:7: C: [Correctable] Style/StringLiterals: Prefer single-quoted strings.\n",
@@ -183,6 +188,7 @@ fn rubocop_keeps_offenses_and_summary() {
     assert_eq!(
         output.stderr,
         concat!(
+            "An error occurred while Lint/X cop was inspecting /r/b.rb:1:0.\n",
             "app/models/user.rb:3:7: C: [Correctable] Style/StringLiterals: Prefer single-quoted strings.\n",
             "1 file inspected, 1 offense detected, 1 offense autocorrectable\n",
         )
@@ -282,7 +288,7 @@ fn ruff_groups_diagnostics_by_path_without_losing_locations() {
 fn eslint_keeps_whole_messages_and_the_fix_hint_directly_and_in_scripts() {
     let report = concat!(
         "\n/repo/src/app.ts\n",
-        "  1:7   error    'unused' is assigned a value but never used  no-unused-vars\n",
+        "  1:7   error    'a  b' is assigned a value but never used  no-unused-vars\n",
         "  2:10  \x1b[33mwarning\x1b[39m  Cannot access refs during render\n",
         "\n",
         "  > 2 |   ref.current\n",
@@ -292,7 +298,7 @@ fn eslint_keeps_whole_messages_and_the_fix_hint_directly_and_in_scripts() {
     );
     let shown = concat!(
         "/repo/src/app.ts\n",
-        "1:7 error 'unused' is assigned a value but never used no-unused-vars\n",
+        "1:7 error 'a  b' is assigned a value but never used no-unused-vars\n",
         "2:10 warning Cannot access refs during render\n",
         "  > 2 |   ref.current\n",
         "Pass the value instead  react-hooks/refs\n",
@@ -374,6 +380,7 @@ fn precommit_shows_passed_hooks_only_when_they_printed_something() {
         "- hook id: lint\n",
         "- duration: 0s\n",
         "\n",
+        "Applying 0001_initial...Passed\n",
         "warning: deprecated option\n",
         "\n",
     );
@@ -387,7 +394,7 @@ fn precommit_shows_passed_hooks_only_when_they_printed_something() {
     .unwrap();
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "[WARNING] Unstaged files detected.\nlint Passed\nwarning: deprecated option\npassed: 2 hooks\n"
+        "[WARNING] Unstaged files detected.\nlint Passed\nApplying 0001_initial...Passed\nwarning: deprecated option\npassed: 2 hooks\n"
     );
 }
 
@@ -449,8 +456,8 @@ fn prettier_colored_check_and_write_modes_match_compact_contract() {
     let output =
         diagnostics::dispatch_streams_argv(&[b"prettier", b"--write", b"."], &write, b"", 0, false)
             .unwrap();
-    assert!(contains(&output.stdout, b"formatted 10:"));
-    assert!(contains(&output.stdout, b"(+2)"));
+    assert!(contains(&output.stdout, b"formatted 10: f00.ts, "));
+    assert!(contains(&output.stdout, b", f09.ts\n"));
     assert!(!contains(&output.stdout, b"26ms"));
 }
 

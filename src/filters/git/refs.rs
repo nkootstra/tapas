@@ -48,7 +48,7 @@ pub(super) fn has_format_or_pretty_arg(argv: &[&[u8]]) -> bool {
     })
 }
 
-pub(super) fn compact_trimmed_lines(input: &[u8]) -> Vec<u8> {
+fn compact_trimmed_lines(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     for line in input.split(is_newline) {
         let line = line.trim_ascii();
