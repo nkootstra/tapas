@@ -478,6 +478,7 @@ fn gh_failed_log_without_step_names_shows_only_steps_with_an_error() {
             "--- FAIL: TestSeven (0.00s)",
             "FAIL\texample.com/app\t0.012s",
             "printed between two packages ×3",
+            "(tapas: omitted what 1 passed test printed; -run NAME shows it)",
             "=== RUN   TestCutOff",
             "##[error]Process completed with exit code 1.",
         ]
