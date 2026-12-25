@@ -240,75 +240,27 @@ pub(super) fn apply_reflog(input: &[u8]) -> Vec<u8> {
     output
 }
 
+/// Removes the column padding. Local and remote branches all stay: a shared
+/// name does not say that they point at the same commit.
 pub(super) fn apply_branch(input: &[u8]) -> Vec<u8> {
-    let has_remotes = find_subslice(input, b"remotes/").is_some();
-    let mut locals = HashSet::new();
-    let mut origins = HashSet::new();
-    if has_remotes {
-        for raw in input.split(is_newline) {
-            let line = raw.strip_suffix(b"\r").unwrap_or(raw);
-            let Some(token) = plain_branch_name(line) else {
-                continue;
-            };
-            if let Some(name) = token.strip_prefix(b"remotes/origin/") {
-                if name != b"HEAD" {
-                    origins.insert(name);
-                }
-            } else if !token.starts_with(b"remotes/") {
-                locals.insert(token);
-            }
-        }
-    }
-
     let mut output = Vec::with_capacity(input.len());
     for raw in input.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
-        if line.is_empty() {
+        if line.is_empty() || write_verbose_branch_line(&mut output, line) {
             continue;
         }
-        let mut marker: &[u8] = b"";
-        if has_remotes && let Some(token) = plain_branch_name(line) {
-            if let Some(name) = token.strip_prefix(b"remotes/origin/") {
-                if name != b"HEAD" && locals.contains(name) {
-                    continue;
-                }
-            } else if !token.starts_with(b"remotes/") && origins.contains(token) {
-                marker = b" =o";
-            }
-        }
-        if write_verbose_branch_line(&mut output, line, marker) {
-            continue;
-        }
-        if let Some(name) = line.strip_prefix(b"* ") {
-            output.extend_from_slice(b"* ");
-            output.extend_from_slice(name);
-            output.extend_from_slice(marker);
-            output.push(b'\n');
-        } else if line.starts_with(b"  ") {
+        if line.starts_with(b"  ") {
             output.push(b' ');
             output.extend_from_slice(line.trim_ascii_start());
-            output.extend_from_slice(marker);
-            output.push(b'\n');
         } else {
             output.extend_from_slice(line);
-            output.push(b'\n');
         }
+        output.push(b'\n');
     }
     output
 }
 
-fn plain_branch_name(line: &[u8]) -> Option<&[u8]> {
-    let rest = if let Some(rest) = line.strip_prefix(b"* ") {
-        rest
-    } else if line.starts_with(b" ") {
-        line.trim_ascii_start()
-    } else {
-        return None;
-    };
-    (!rest.is_empty() && !rest.contains(&b' ')).then_some(rest)
-}
-
-fn write_verbose_branch_line(output: &mut Vec<u8>, line: &[u8], marker: &[u8]) -> bool {
+fn write_verbose_branch_line(output: &mut Vec<u8>, line: &[u8]) -> bool {
     let current = line.starts_with(b"* ");
     if !current && !line.starts_with(b"  ") {
         return false;
@@ -320,21 +272,18 @@ fn write_verbose_branch_line(output: &mut Vec<u8>, line: &[u8], marker: &[u8]) -
     if sha_start == 0 {
         return false;
     }
-    let branch = rest[..sha_start].trim_ascii_end();
-    let after_branch = rest[sha_start..].trim_ascii_start();
-    let sha = &after_branch[..7];
+    let after_branch = &rest[sha_start..];
     let tail = after_branch[7..].trim_ascii_start();
     if current {
         output.extend_from_slice(b"* ");
     }
-    output.extend_from_slice(branch);
+    output.extend_from_slice(rest[..sha_start].trim_ascii_end());
     output.push(b' ');
-    output.extend_from_slice(sha);
+    output.extend_from_slice(&after_branch[..7]);
     if !tail.is_empty() {
         output.push(b' ');
-        write_compact_verbose_tail(output, tail);
+        output.extend_from_slice(tail);
     }
-    output.extend_from_slice(marker);
     output.push(b'\n');
     true
 }
@@ -350,30 +299,6 @@ fn find_sha7_token(line: &[u8]) -> Option<usize> {
     })
 }
 
-fn write_compact_verbose_tail(output: &mut Vec<u8>, tail: &[u8]) {
-    let Some(rest) = tail.strip_prefix(b"[") else {
-        output.extend_from_slice(tail);
-        return;
-    };
-    let Some(end) = rest.iter().position(|byte| *byte == b']') else {
-        output.extend_from_slice(tail);
-        return;
-    };
-    let upstream = &rest[..end];
-    output.push(b'@');
-    if let Some(upstream) = upstream.strip_suffix(b": gone") {
-        output.extend_from_slice(upstream);
-        output.extend_from_slice(b" gone");
-    } else {
-        output.extend_from_slice(upstream);
-    }
-    let subject = rest[end + 1..].trim_ascii_start();
-    if !subject.is_empty() {
-        output.push(b' ');
-        output.extend_from_slice(subject);
-    }
-}
 use super::diff::first_nonempty_line;
 use super::log::find_diff_start;
 use super::{EvidenceClass, FilterOutput, find_subslice};
-use std::collections::HashSet;

@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, starts_with_any};
 
 pub(super) fn matches_commit(input: &[u8]) -> bool {
     first_nonempty_line(input).is_some_and(is_commit_summary_header)
@@ -33,101 +33,48 @@ pub(super) fn apply_commit(input: &[u8]) -> Vec<u8> {
     let Some(space) = inner.iter().rposition(|byte| *byte == b' ') else {
         return Vec::new();
     };
-    let sha = &inner[space + 1..];
-    let mut branch = &inner[..space];
-    if let Some(paren) = find_subslice(branch, b" (") {
-        branch = &branch[..paren];
-    }
     let subject = header[bracket + 1..].trim_ascii_start();
     let mut output = Vec::with_capacity(input.len());
     output.extend_from_slice(b"c ");
-    output.extend_from_slice(sha);
+    output.extend_from_slice(&inner[space + 1..]);
     output.push(b' ');
-    output.extend_from_slice(branch);
+    output.extend_from_slice(&inner[..space]);
     output.push(b' ');
     output.extend_from_slice(subject);
     output.push(b'\n');
 
-    let mut stats_found = false;
-    for line in lines.by_ref() {
-        if line.is_empty() {
-            continue;
-        }
-        let trimmed = line.trim_ascii_start();
-        if find_subslice(trimmed, b" changed").is_some() {
-            write_summary(&mut output, trimmed);
-            stats_found = true;
-            break;
-        }
-        output.extend_from_slice(line);
-        output.push(b'\n');
-    }
-    if !stats_found {
-        return group_file_entries(&output);
-    }
-    for line in lines {
-        if line.is_empty() {
-            continue;
-        }
-        let trimmed = line.trim_ascii_start();
-        if let Some(rest) = trimmed.strip_prefix(b"create mode ") {
-            output.extend_from_slice(b"+ ");
-            output.extend_from_slice(skip_mode_number(rest));
-        } else if let Some(rest) = trimmed.strip_prefix(b"delete mode ") {
-            output.extend_from_slice(b"- ");
-            output.extend_from_slice(skip_mode_number(rest));
-        } else {
-            output.extend_from_slice(line);
-        }
-        output.push(b'\n');
-    }
-    group_file_entries(&output)
-}
-
-fn group_file_entries(input: &[u8]) -> Vec<u8> {
-    let lines: Vec<&[u8]> = input
-        .split(is_newline)
-        .filter(|line| !line.is_empty())
-        .collect();
-    let mut output = Vec::with_capacity(input.len());
-    let mut index = 0;
-    while index < lines.len() {
-        let line = lines[index];
-        if line.len() >= 3 && matches!(line[0], b'+' | b'-') && line[1] == b' ' {
-            let dir = parent_dir(&line[2..]);
-            if !dir.is_empty() {
-                let mut end = index + 1;
-                while end < lines.len()
-                    && lines[end].len() >= 3
-                    && lines[end][0] == line[0]
-                    && lines[end][1] == b' '
-                    && parent_dir(&lines[end][2..]) == dir
-                {
-                    end += 1;
-                }
-                if end - index >= 3 {
-                    output.extend_from_slice(&line[..2]);
-                    output.extend_from_slice(dir);
-                    output.extend_from_slice(b" x");
-                    output.extend_from_slice((end - index).to_string().as_bytes());
-                    output.push(b'\n');
-                    index = end;
-                    continue;
-                }
-            }
-        }
-        output.extend_from_slice(line);
-        output.push(b'\n');
-        index += 1;
+    for line in lines.filter(|line| !line.is_empty()) {
+        write_commit_line(&mut output, line);
     }
     output
 }
 
-pub(super) fn skip_mode_number(input: &[u8]) -> &[u8] {
-    input
-        .iter()
-        .position(|byte| *byte == b' ')
-        .map_or(input, |space| &input[space + 1..])
+/// Writes one line of git's report below a commit or merge header. The summary
+/// and the ordinary-file create and delete rows are shortened; every other line,
+/// including renames and mode changes, stays.
+pub(super) fn write_commit_line(output: &mut Vec<u8>, line: &[u8]) {
+    let (sigil, path): (&[u8], &[u8]) =
+        if let Some(path) = line.strip_prefix(b" create mode 100644 ") {
+            (b"+ ", path)
+        } else if let Some(path) = line.strip_prefix(b" delete mode 100644 ") {
+            (b"- ", path)
+        } else if is_summary(line) {
+            write_summary(output, line);
+            return;
+        } else {
+            (b"", line)
+        };
+    output.extend_from_slice(sigil);
+    output.extend_from_slice(path);
+    output.push(b'\n');
+}
+
+fn is_summary(line: &[u8]) -> bool {
+    let Some(rest) = line.strip_prefix(b" ") else {
+        return false;
+    };
+    let digits = rest.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    digits > 0 && starts_with_any(&rest[digits..], &[b" file changed", b" files changed"])
 }
 
 pub(super) fn write_summary(output: &mut Vec<u8>, line: &[u8]) {
@@ -162,4 +109,3 @@ fn number_before_marker<'a>(input: &'a [u8], marker: &[u8]) -> Option<&'a [u8]> 
 }
 use super::diff::first_nonempty_line;
 use super::find_subslice;
-use super::status::parent_dir;
