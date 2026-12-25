@@ -188,6 +188,25 @@ fn push_collapsed_whitespace(output: &mut Vec<u8>, input: &[u8]) {
     }
 }
 
+/// Prints a line that follows itself once, with its count. Short lines stay,
+/// because they are often part of code or a diff.
+pub(crate) fn fold_repeated_lines(input: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(input.len());
+    let mut lines = input.split_inclusive(|byte| *byte == b'\n').peekable();
+    while let Some(line) = lines.next() {
+        let mut count = 1;
+        while lines.next_if_eq(&line).is_some() {
+            count += 1;
+        }
+        if count > 2 && line.len() > 16 {
+            append_output_line(&mut output, trim_end(&line[..line.len() - 1]), count);
+        } else {
+            (0..count).for_each(|_| output.extend_from_slice(line));
+        }
+    }
+    output
+}
+
 fn append_output_line(output: &mut Vec<u8>, line: &[u8], count: usize) {
     output.extend_from_slice(line);
     if count > 1 {

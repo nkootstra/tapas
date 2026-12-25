@@ -1,6 +1,7 @@
 use super::{
     EvidenceClass, FilterError, FilterOutput, StreamFilterDecision, StreamFilterInput,
-    StreamFilterOutput, append_line, command_basename, contains_any, find_subslice, strip_ansi,
+    StreamFilterOutput, append_line, command_basename, contains_any, find_subslice, generic,
+    strip_ansi,
 };
 use crate::signals::Signals;
 
@@ -52,7 +53,7 @@ fn is_script_runner(command: &[u8]) -> bool {
 /// what those tools print about passing work, and repeats.
 pub(crate) fn compact_failed_output(input: &[u8]) -> Vec<u8> {
     let tasks = script::compact_turbo(input).or_else(|| script::compact_pnpm(input));
-    compact_tools(tasks.as_deref().unwrap_or(input))
+    generic::fold_repeated_lines(&compact_tools(tasks.as_deref().unwrap_or(input)))
 }
 
 fn compact_tools(input: &[u8]) -> Vec<u8> {
