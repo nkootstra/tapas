@@ -327,7 +327,12 @@ fn wrapper_forwards_signals_to_the_dedicated_child_process_group() {
         0
     );
     let status = wait_for_child(&mut tapas);
-    let received = std::fs::read_to_string(&receipt_path).unwrap_or_default();
+    // The descendant can still be writing when the wrapper has exited.
+    let mut received = String::new();
+    while received.is_empty() && started.elapsed() < Duration::from_secs(2) {
+        received = std::fs::read_to_string(&receipt_path).unwrap_or_default();
+        std::thread::sleep(Duration::from_millis(10));
+    }
     if status.code() != Some(128 + libc::SIGTERM) || received != "received" {
         // SAFETY: on failure, stop the synchronized descendant so the test cannot leak it.
         let _ = unsafe { libc::kill(descendant_pid, libc::SIGKILL) };
