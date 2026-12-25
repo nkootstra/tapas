@@ -104,6 +104,7 @@ fn compact_tools_of(script: Script, input: &[u8]) -> Vec<u8> {
         phpstan::compact,
         deno::compact,
         ruby::compact_in_script,
+        catalog_routes::compact_ctest_in_script,
         dependabot::compact_in_script,
     ] {
         if let Some(compacted) = compact(&output) {
@@ -301,6 +302,15 @@ pub(crate) fn dispatch_streams_decision(
             &|input| catalog_routes::matches_ctest(input, b""),
             &catalog_routes::compact_ctest,
         ));
+    }
+
+    if command == b"ctest" && exit_code != 0 {
+        return match catalog_routes::compact_ctest_in_script(stdout) {
+            Some(bytes) => {
+                StreamFilterDecision::compacted(bytes, stderr, EvidenceClass::FactComplete)
+            }
+            None => Ok(StreamFilterDecision::Unchanged),
+        };
     }
 
     if command == b"pytest" {
