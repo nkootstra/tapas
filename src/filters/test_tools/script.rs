@@ -3,6 +3,7 @@ use super::{append_line, compact_js_test, find_subslice, jest, matches_js_test, 
 use crate::filters::diagnostics::{
     compact_biome_diagnostics, compact_lint_rows, has_biome_report, has_lint_totals,
 };
+use crate::filters::package::publish::compact_published;
 use crate::filters::{is_newline, starts_with_any};
 use std::collections::HashMap;
 
@@ -56,8 +57,10 @@ impl Script {
         if self.js_test {
             output = compact_js_test(&output);
         }
-        if let Some(compacted) = compact_playwright_in_script(&output) {
-            output = compacted;
+        for compact in [compact_playwright_in_script, compact_published] {
+            if let Some(compacted) = compact(&output) {
+                output = compacted;
+            }
         }
         output
     }

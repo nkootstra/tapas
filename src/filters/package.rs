@@ -253,6 +253,7 @@ mod npm;
 mod npm_install;
 mod pip;
 mod pnpm;
+pub(crate) mod publish;
 pub(super) mod tree;
 
 use npm::has_package_error_marker;
