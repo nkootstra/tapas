@@ -269,11 +269,19 @@ fn file_marks(line: &[u8]) -> Option<(bool, &[u8])> {
 }
 
 fn progress_body(line: &[u8]) -> Option<&[u8]> {
-    let body = line.strip_suffix(b"%]")?;
-    let index = body.iter().rposition(|b| *b == b'[')?;
-    let percent = body[index + 1..].trim_ascii_start();
-    matches!(percent, [b'0'..=b'9'] | [b'0'..=b'9', b'0'..=b'9'] | b"100")
-        .then(|| body[..index].trim_ascii_end())
+    let line = line.strip_suffix(b"]")?;
+    let index = line.iter().rposition(|b| *b == b'[')?;
+    let progress = line[index + 1..].trim_ascii_start();
+    let is_number = |text: &[u8]| !text.is_empty() && text.iter().all(u8::is_ascii_digit);
+    // `[ 65/12641]` with the count style.
+    let valid = match progress.iter().position(|b| *b == b'/') {
+        Some(slash) => is_number(&progress[..slash]) && is_number(&progress[slash + 1..]),
+        None => matches!(
+            progress,
+            [b'0'..=b'9', b'%'] | [b'0'..=b'9', b'0'..=b'9', b'%'] | b"100%"
+        ),
+    };
+    valid.then(|| line[..index].trim_ascii_end())
 }
 
 // Verbose progress rows can follow a failure without a separating blank
@@ -412,7 +420,58 @@ fn compact_failures(input: &[u8]) -> Vec<u8> {
         }
     }
     drop_logged_records(&mut output, stderr, log);
-    output
+    fold_log_runs(output)
+}
+
+/// Shortens a long run of log records from one source line. Warnings and
+/// errors stay, and so does a run with other lines in it.
+fn fold_log_runs(output: Vec<u8>) -> Vec<u8> {
+    const SHOWN: usize = 3;
+    const LONG: usize = 10;
+    if [b"INFO ".as_slice(), b"DEBUG "]
+        .iter()
+        .all(|level| find_subslice(&output, level).is_none())
+    {
+        return output;
+    }
+    let lines: Vec<&[u8]> = output.split_inclusive(is_newline).collect();
+    let mut folded = Vec::with_capacity(output.len());
+    let mut start = 0;
+    while start < lines.len() {
+        let source = info_source(lines[start]);
+        let mut end = start + 1;
+        while source.is_some() && end < lines.len() && info_source(lines[end]) == source {
+            end += 1;
+        }
+        let hidden = match source {
+            Some((_, source)) if end - start >= LONG => Some((start + SHOWN..end - SHOWN, source)),
+            _ => None,
+        };
+        for (index, line) in lines.iter().enumerate().take(end).skip(start) {
+            match &hidden {
+                Some((range, source)) if range.contains(&index) => {
+                    if index == range.start {
+                        let count = format!("[{} more from ", range.len());
+                        folded.extend_from_slice(count.as_bytes());
+                        folded.extend_from_slice(source);
+                        folded.extend_from_slice(b"]\n");
+                    }
+                }
+                _ => folded.extend_from_slice(line),
+            }
+        }
+        start = end;
+    }
+    folded
+}
+
+/// The level and `logger:file.py:12` of a record below a warning.
+fn info_source(line: &[u8]) -> Option<(&[u8], &[u8])> {
+    let line = line.trim_ascii_end();
+    let (level, _, message) = logged_record(line)?;
+    let before = &line[..line.len() - message.len() - 1];
+    let start = before.iter().rposition(|b| *b == b' ')? + 1;
+    matches!(level, b"DEBUG" | b"INFO").then_some((level, &before[start..]))
 }
 
 /// Drops the records of `Captured stderr` that the `Captured log` after it
