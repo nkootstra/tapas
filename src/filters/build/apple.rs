@@ -1,114 +1,189 @@
-use crate::filters::is_newline;
+use super::exact::strip_ansi;
+use super::{append_line, contains_any, find_subslice, trim_ascii_end, trim_ascii_start};
+use crate::filters::{is_newline, starts_with_any};
 
-pub(super) fn compact_apple_build(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
-    let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    for input in [stdout, stderr] {
-        scan_apple_build(input, &mut output);
-    }
-    if output.is_empty() && !stdout.is_empty() && stderr.is_empty() {
-        b"ok\n".to_vec()
-    } else {
-        output
+/// `swift build` and `swift test`, and any `xcodebuild` action that ends with a
+/// `** BUILD SUCCEEDED **` line. `xcodebuild -list` and the like stay as they are.
+pub(super) fn is_apple_build(argv: &[&[u8]], stdout: &[u8], stderr: &[u8]) -> bool {
+    match super::command_basename(argv[0]) {
+        b"swift" => matches!(argv.get(1), Some(&(b"build" | b"test"))),
+        b"xcodebuild" => [stdout, stderr].into_iter().any(|input| {
+            input
+                .split(is_newline)
+                .any(|line| line.starts_with(b"** ") && line.trim_ascii_end().ends_with(b" **"))
+        }),
+        _ => false,
     }
 }
 
-fn scan_apple_build(input: &[u8], output: &mut Vec<u8>) {
-    if input.is_empty() {
-        return;
-    }
+/// Drops the steps a build ran, tests that passed and the source around a
+/// diagnostic. Every other line stays, so what a script or test printed does too.
+pub(super) fn compact_apple_build(input: &[u8]) -> Vec<u8> {
+    let mut output = Vec::new();
+    // `xcodebuild` prints a step's name, then the indented commands it ran.
+    let mut step: Option<Vec<u8>> = None;
+    let mut in_step = false;
+    let mut testing = false;
+    let mut drop_totals = false;
+    let mut diagnostic = Vec::new();
+    let mut source: Option<Vec<u8>> = None;
     for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = trim_ascii_end(&clean);
-        let trimmed = trim_ascii_start(line);
-        if should_keep_apple_build(trimmed) {
-            append_line(output, line);
+        let text = trim_ascii_start(line);
+        if text.is_empty() {
+            continue;
+        }
+        if (in_step && is_step_command(line)) || (step.is_some() && line.starts_with(b"    cd /")) {
+            step = None;
+            in_step = true;
+            continue;
+        }
+        in_step = false;
+        if let Some(name) = step.take() {
+            append_line(&mut output, &name);
+        }
+
+        if !diagnostic.is_empty()
+            && let Some((numbered, code)) = source_row(text)
+        {
+            if numbered {
+                source = Some(line.to_vec());
+            } else if !code.is_empty() {
+                if let Some(source) = source.take() {
+                    append_line(&mut output, &source);
+                }
+                if !repeats_diagnostic(code, &diagnostic) {
+                    append_line(&mut output, line);
+                }
+            }
+            continue;
+        }
+        source = None;
+        diagnostic.clear();
+        testing |= starts_with_any(line, &[b"Test Suite '", b"Test Case '", "◇ ".as_bytes()]);
+        if contains_any(line, &[b": error: ", b": warning: ", b": note: "]) {
+            diagnostic.extend_from_slice(line);
+            append_line(&mut output, line);
+            continue;
+        }
+
+        if let Some(suite) = text.strip_prefix(b"Test Suite '") {
+            let whole_run = starts_with_any(suite, &[b"All tests'", b"Selected tests'"]);
+            let started = find_subslice(suite, b"' started at ").is_some();
+            drop_totals = !whole_run && !started;
+            if whole_run && !started {
+                append_line(&mut output, line);
+            }
+        } else if drop_totals && text.starts_with(b"Executed ") {
+            drop_totals = false;
+        } else if is_apple_noise(line, text) {
+            in_step = !testing;
+        } else if !testing && line.first().is_some_and(u8::is_ascii_uppercase) {
+            step = Some(line.to_vec());
+        } else {
+            append_line(&mut output, line);
         }
     }
+    if let Some(name) = step {
+        append_line(&mut output, &name);
+    }
+    output
 }
 
-fn should_keep_apple_build(line: &[u8]) -> bool {
-    contains_ignore_ascii_case(line, b"error:")
-        || contains_ignore_ascii_case(line, b"warning:")
+fn is_step_command(line: &[u8]) -> bool {
+    line.strip_prefix(b"    ").is_some_and(|command| {
+        starts_with_any(
+            command,
+            &[
+                b"/",
+                b"cd ",
+                b"builtin-",
+                b"export ",
+                b"write-file ",
+                b"Signing Identity: ",
+            ],
+        )
+    })
+}
+
+/// Splits `2 | code` and `  |  `- warning: …` into whether the row has a line
+/// number and what follows the bar.
+fn source_row(text: &[u8]) -> Option<(bool, &[u8])> {
+    let digits = text.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let code = trim_ascii_start(&text[digits..]).strip_prefix(b"|")?;
+    Some((digits > 0, trim_ascii_start(code)))
+}
+
+/// The compiler prints its message again below the source line.
+fn repeats_diagnostic(marker: &[u8], diagnostic: &[u8]) -> bool {
+    marker
+        .strip_prefix(b"`- ")
+        .or_else(|| marker.strip_prefix(b"|- "))
+        .is_some_and(|message| find_subslice(diagnostic, message).is_some())
+}
+
+fn is_apple_noise(line: &[u8], text: &[u8]) -> bool {
+    if text.starts_with(b"Test Case '") || text.starts_with(b"Test case '") {
+        return text.ends_with(b"' started.")
+            || contains_any(text, &[b"' passed (", b"' passed on '", b"' skipped ("]);
+    }
+    if text.starts_with("◇ ".as_bytes()) {
+        return text.ends_with(b" started.");
+    }
+    if let Some(passed) = text.strip_prefix("✔ ".as_bytes()) {
+        return !passed.starts_with(b"Test run ")
+            && find_subslice(passed, b" passed after ").is_some();
+    }
+    is_swift_progress(text)
         || contains_any(
             line,
             &[
-                b"** BUILD FAILED **".as_slice(),
-                b"** BUILD SUCCEEDED **",
-                b"** TEST FAILED **",
-                b"** TEST SUCCEEDED **",
-                b"SwiftCompile",
-                b"CompileSwift",
-                b"Failing tests:",
-                b"Test Suite",
-                b"Executed ",
+                b" IDETestOperationsObserverDebug: ",
+                b"] Starting appintentsmetadataprocessor export",
+                b"] Extracted no relevant App Intents symbols",
+            ],
+        )
+        || starts_with_any(
+            line,
+            &[
+                b"    Target '",
+                "        ➜ ".as_bytes(),
+                b"Build description path: ",
+                b"Build description signature: ",
+                b"Building for debugging...",
+                b"Building for production...",
+                b"Command line invocation:",
+                b"ComputePackagePrebuildTargetDependencyGraph",
+                b"ComputeTargetDependencyGraph",
+                b"CreateBuildDescription",
+                b"CreateBuildOperation",
+                b"CreateBuildRequest",
+                b"ExecuteExternalTool /",
+                b"GatherProvisioningInputs",
+                b"Prepare packages",
+                b"Resolve Package Graph",
+                b"SendProjectDescription",
+                b"SwiftCompile normal ",
+                b"SwiftDriverJobDiscovery ",
+                b"SwiftEmitModule normal ",
+                b"SwiftExplicitDependency",
+                b"note: Building targets in ",
+                b"note: Target dependency graph ",
+                "↳ Target Platform: ".as_bytes(),
+                "↳ Testing Library Version: ".as_bytes(),
             ],
         )
 }
 
-pub(super) fn compact_package_tool(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
-    let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    for input in [stdout, stderr] {
-        scan_package_tool(input, &mut output);
-    }
-    if output.is_empty() && !stdout.is_empty() && stderr.is_empty() {
-        b"ok\n".to_vec()
-    } else {
-        output
-    }
-}
-
-fn scan_package_tool(input: &[u8], output: &mut Vec<u8>) {
-    if input.is_empty() {
-        return;
-    }
-    for raw in input.split(is_newline) {
-        let clean = strip_ansi(raw);
-        let line = trim_ascii_end(&clean);
-        if should_keep_package_tool(trim_ascii_start(line)) {
-            append_line(output, line);
-        }
-    }
-}
-
-fn should_keep_package_tool(line: &[u8]) -> bool {
-    if line.starts_with(b"Preparing packages") {
+/// `[3/4] Compiling Lib Lib.swift`
+fn is_swift_progress(text: &[u8]) -> bool {
+    let Some(rest) = text.strip_prefix(b"[") else {
         return false;
-    }
-    let package_delta = matches!(line.first(), Some(b'+' | b'-'))
-        && find_subslice(line.get(1..).unwrap_or_default(), b"==").is_some();
-    package_delta
-        || find_subslice(line, b"ERR!").is_some()
-        || find_subslice(line, b"WARN").is_some()
-        || [
-            b"error".as_slice(),
-            b"failed",
-            b"deprecated",
-            b"vulnerab",
-            b"added ",
-            b"removed ",
-            b"changed ",
-            b"packages",
-            b"done in",
-        ]
+    };
+    let count = rest
         .iter()
-        .any(|needle| contains_ignore_ascii_case(line, needle))
-        || line.starts_with(b"\xe2\x9c\x93")
-        || line.starts_with(b"\xe2\x9c\x95")
+        .take_while(|byte| byte.is_ascii_digit() || **byte == b'/')
+        .count();
+    count >= 3 && rest[count..].starts_with(b"] ")
 }
-
-pub(super) fn matches_gradle(input: &[u8]) -> bool {
-    [
-        b"BUILD FAILED".as_slice(),
-        b"BUILD SUCCESSFUL",
-        b"FAILURE: Build failed",
-        b"> Task ",
-        b" tests completed",
-    ]
-    .iter()
-    .any(|needle| find_subslice(input, needle).is_some())
-}
-use super::exact::strip_ansi;
-use super::{
-    append_line, contains_any, contains_ignore_ascii_case, find_subslice, trim_ascii_end,
-    trim_ascii_start,
-};

@@ -83,9 +83,22 @@ pub(crate) fn dispatch_streams_decision(
     {
         return StreamFilterDecision::compacted(tree, stderr, EvidenceClass::FactComplete);
     }
+    if apple::is_apple_build(argv, stdout, stderr) {
+        let output = StreamFilterOutput::new(
+            apple::compact_apple_build(stdout),
+            apple::compact_apple_build(stderr),
+            compact_evidence(exit_code),
+        );
+        return Ok(if output.stdout.is_empty() && output.stderr.is_empty() {
+            StreamFilterDecision::Unchanged
+        } else {
+            StreamFilterDecision::Applied(output)
+        });
+    }
     if exit_code != 0
         && !stderr.is_empty()
-        && !(has_recognized_failure(stdout) || has_recognized_failure(stderr))
+        && !(has_recognized_failure(&exact::strip_ansi(stdout))
+            || has_recognized_failure(&exact::strip_ansi(stderr)))
     {
         return Ok(StreamFilterDecision::Unchanged);
     }
@@ -142,7 +155,7 @@ pub(crate) fn dispatch_streams_decision(
         }
     }
     let generic_build_route = matches!(command, b"make" | b"ninja")
-        || command == b"cargo" && matches!(arg1, b"build" | b"check" | b"clippy")
+        || command == b"cargo" && matches!(arg1, b"build" | b"check" | b"clippy" | b"install")
         || command == b"go" && arg1 == b"build"
         || command == b"zig" && arg1 == b"build";
     if generic_build_route && matches_build_compact(stdout, stderr) {
@@ -201,14 +214,6 @@ pub(crate) fn dispatch_streams_decision(
             &compact_maven,
         ));
     }
-    if matches!(command, b"swift" | b"xcodebuild") {
-        return Ok(StreamFilterDecision::compact_single_stream(
-            stdout,
-            stderr,
-            compact_evidence(exit_code),
-            &compact_apple_build,
-        ));
-    }
     if matches!(command, b"poetry" | b"pnpm" | b"npx" | b"bunx")
         && (has_package_prelude(stdout) || has_package_prelude(stderr))
     {
@@ -263,15 +268,16 @@ mod exact;
 mod frontend;
 mod java;
 mod native;
+mod package_tool;
 mod prisma;
 mod rake;
 
-use apple::{compact_apple_build, compact_package_tool, matches_gradle};
 use dotnet::{compact_dotnet, compact_evidence, has_recognized_failure, matches_build_output};
 use exact::trim_ascii_start;
 use frontend::{compact_build_output, matches_build_compact};
 use java::{compact_gradle, compact_maven, matches_maven};
 use native::compact_build;
+use package_tool::{compact_package_tool, matches_gradle};
 
 #[cfg(test)]
 mod tests {
