@@ -277,11 +277,31 @@ fn compact_platform(input: &[u8]) -> Option<Vec<u8>> {
 const PLATFORM_SUMMARY: &[u8] = b"Test run summary: ";
 const FROM: &[u8] = b"  from ";
 
+/// Which node of MSBuild works on which project, with more than one node:
+/// `13:4>Project "/r/A.csproj" (13:4) is building "/r/B.csproj" (26:3) on node 1`
+fn is_node_progress(line: &[u8]) -> bool {
+    if line.starts_with(b"Creating directory \"") {
+        return line.ends_with(b"\".");
+    }
+    let digits = line
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit() || **byte == b':')
+        .count();
+    let Some(row) = line[digits..].strip_prefix(b">").filter(|_| digits > 0) else {
+        return false;
+    };
+    row == b"CoreClean:"
+        || row.starts_with(b"Project \"") && find_subslice(row, b" on node ").is_some()
+        // A failed project ends with `-- FAILED.`
+        || row.starts_with(b"Done Building Project \"") && row.ends_with(b").")
+}
+
 fn is_dotnet_noise(line: &[u8]) -> bool {
     line.starts_with(b"Passed ") && line.ends_with(b"]")
         || line.ends_with(b"projects are up-to-date for restore.")
         || line.ends_with(b" test files matched the specified pattern.")
         || line.ends_with(b".dll") && find_subslice(line, b" -> ").is_some()
+        || is_node_progress(line)
         || line.starts_with(b"[xUnit.net ")
             && [
                 &b"] xUnit.net VSTest Adapter"[..],
