@@ -22,11 +22,10 @@ impl Script {
     /// on the other.
     pub(super) fn detect(streams: &[&[u8]]) -> Self {
         let any = |test: &dyn Fn(&[u8]) -> bool| streams.iter().any(|stream| test(stream));
-        let jest = any(&jest::has_totals);
         Self {
             tsc: any(&tsc::has_errors),
-            jest,
-            js_test: !jest && any(&matches_js_test),
+            jest: any(&jest::has_totals),
+            js_test: any(&matches_js_test),
             npm_error: any(&|stream| find_subslice(stream, NPM_FAILURE).is_some()),
             biome: any(&has_biome_report),
             eslint: any(&has_lint_totals),
@@ -51,7 +50,9 @@ impl Script {
         }
         if self.jest {
             output = jest::compact(&output);
-        } else if self.js_test {
+        }
+        // A test of Node's runner can itself start vitest.
+        if self.js_test {
             output = compact_js_test(&output);
         }
         output
