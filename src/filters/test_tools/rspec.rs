@@ -56,8 +56,7 @@ pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let mut output = Vec::new();
-    // The documentation format has no line of only dots, F and stars, and its
-    // passing examples cannot be told from printed text.
+    // The documentation format has no line of only dots, F and stars.
     let preamble = &input[..report.unwrap_or(finished)];
     let progress = |byte: &u8| matches!(byte, b'.' | b'F' | b'*');
     let is_progress = |line: &[u8]| !line.is_empty() && line.iter().all(progress);
@@ -69,6 +68,10 @@ pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
                 output.extend_from_slice(line);
             }
         }
+    } else if !preamble.trim_ascii().is_empty() {
+        let output = super::ruby::compact_in_script(input).unwrap_or_else(|| input.to_vec());
+        // Without its outline the report starts with the blank line below it.
+        return Some(output.strip_prefix(b"\n").unwrap_or(&output).to_vec());
     }
     output.extend_from_slice(&input[report.unwrap_or(finished)..]);
     Some(output)
