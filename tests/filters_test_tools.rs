@@ -198,7 +198,7 @@ fn vitest_shortens_failures_beside_totals_on_the_other_stream() {
 #[test]
 fn passing_vitest_runs_keep_skips_coverage_and_errors() {
     let cases = [
-        ("      Tests  2 passed (2)\n", "all tests passed\n"),
+        ("      Tests  2 passed (2)\n", "Tests  2 passed (2)\n"),
         (
             "      Tests  1 passed | 1 skipped (2)\n",
             "Tests  1 passed | 1 skipped (2)\n",
@@ -222,7 +222,51 @@ fn passing_vitest_runs_keep_skips_coverage_and_errors() {
 }
 
 #[test]
-fn passing_node_test_keeps_coverage() {
+fn passed_script_keeps_what_its_linter_and_tests_printed() {
+    let lint = "/r/a.js\n  3:7  warning  'x' is never used  no-unused-vars\n";
+    let command = "> shop@1.0.0 test\n> eslint . && test\n\n";
+    let jest = |tree: &str, end: &str| {
+        format!(
+            "PASS src/a.test.js\n{tree}\nTest Suites: 1 passed, 1 total\n\
+             Tests:       2 passed, 2 total\nSnapshots:   0 total\nTime:        0.5 s\n{end}"
+        )
+    };
+    let hung = "A worker process has failed to exit gracefully.\n";
+    for (report, expected) in [
+        (
+            format!(
+                "{command}{}",
+                jest("  cart\n    \u{2713} adds (2 ms)\n", "")
+            ),
+            "Tests:       2 passed, 2 total\n".to_owned(),
+        ),
+        (
+            format!(
+                "{command}{lint}\n{}",
+                jest("  \u{25cb} skipped pays\n", hung)
+            ),
+            format!(
+                "{lint}  \u{25cb} skipped pays\nTest Suites: 1 passed, 1 total\n\
+                 Tests:       2 passed, 2 total\n{hung}"
+            ),
+        ),
+        (
+            format!(
+                "{command}{lint}\n  cart\n    tax\n      \u{2714} adds\ntotal 41\n    \
+                 - pays\n\n  1 passing (3ms)\n  1 pending\n"
+            ),
+            format!("{lint}total 41\n    - pays\n1 passing (3ms)\n1 pending\n"),
+        ),
+    ] {
+        let output =
+            test_tools::dispatch_streams_argv(&[b"npm", b"test"], report.as_bytes(), b"", 0, false)
+                .unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    }
+}
+
+#[test]
+fn passing_node_test_keeps_coverage_and_printed_text() {
     let output = test_tools::dispatch_streams_argv(
         &[b"node", b"--test"],
         concat!(
@@ -245,7 +289,7 @@ fn passing_node_test_keeps_coverage() {
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         concat!(
-            "# tests 1\n# pass 1\n# fail 0\n",
+            "# debug total\n# tests 1\n# pass 1\n# fail 0\n",
             "# start of coverage report\n",
             "# file    | line % | uncovered\n",
             "# cart.js |  41.20 | 3-9\n",
@@ -1936,19 +1980,6 @@ fn passing_summary_with_nonzero_exit_is_preserved() {
 
 #[test]
 fn explicit_test_success_summaries_still_compact() {
-    let cases: &[(&[&[u8]], &[u8])] = &[(&[b"jest"], b"Tests:       3 passed, 3 total\n")];
-
-    for &(argv, input) in cases {
-        let output = test_tools::dispatch_streams_argv(argv, input, b"", 0, false).unwrap();
-        assert_eq!(output.stdout, b"all tests passed\n", "argv {argv:?}");
-        assert_eq!(output.stderr, Vec::<u8>::new(), "argv {argv:?}");
-        assert_eq!(
-            output.evidence,
-            EvidenceClass::FactComplete,
-            "argv {argv:?}"
-        );
-    }
-
     let cargo = test_tools::dispatch_streams_argv(
         &[b"cargo", b"test"],
         b"test result: ok. 1 passed; 0 failed; 0 ignored; finished in 0.01s\n",

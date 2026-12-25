@@ -463,9 +463,6 @@ fn apply_test_compaction(
     let Some(bytes) = compact(report, b"") else {
         return StreamFilterDecision::Unchanged;
     };
-    if exit_code != 0 && bytes == b"all tests passed\n" {
-        return StreamFilterDecision::Unchanged;
-    }
     let (stdout, stderr) = if in_stdout {
         (bytes, stderr.to_vec())
     } else {
