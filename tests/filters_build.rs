@@ -1052,7 +1052,7 @@ fn command_paths_and_failure_boundaries_are_preserved() {
 }
 
 #[test]
-fn build_truncation_notice_names_tapas_raw_mode() {
+fn a_failed_web_build_keeps_every_error() {
     let mut input = b"webpack 5.0 compiled with 201 errors\n".to_vec();
     for index in 0..201 {
         input.extend_from_slice(format!("ERROR in src/file-{index}.js\n").as_bytes());
@@ -1060,18 +1060,9 @@ fn build_truncation_notice_names_tapas_raw_mode() {
 
     let output = build::dispatch_streams_argv(&[b"webpack"], &input, b"", 1, false).unwrap();
 
-    assert!(
-        output
-            .stdout
-            .windows(b"(tapas: omitted ".len())
-            .any(|window| window == b"(tapas: omitted ")
-    );
-    assert!(
-        output
-            .stdout
-            .windows(b"rerun with tapas --raw".len())
-            .any(|window| window == b"rerun with tapas --raw")
-    );
+    let errors = output.stdout.split(|byte| *byte == b'\n');
+    let errors = errors.filter(|line| line.starts_with(b"ERROR in "));
+    assert_eq!(errors.count(), 201);
 }
 
 #[test]

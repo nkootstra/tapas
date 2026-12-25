@@ -173,17 +173,6 @@ pub(crate) fn contains_ignore_ascii_case(haystack: &[u8], needle: &[u8]) -> bool
     })
 }
 
-pub(crate) fn byte_after_lines(data: &[u8], line_count: usize) -> usize {
-    if line_count == 0 {
-        return 0;
-    }
-    data.iter()
-        .enumerate()
-        .filter(|(_, byte)| **byte == b'\n')
-        .nth(line_count - 1)
-        .map_or(data.len(), |(index, _)| index + 1)
-}
-
 pub(crate) fn trim_ascii_end_space(mut input: &[u8]) -> &[u8] {
     while input
         .last()

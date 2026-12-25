@@ -192,9 +192,8 @@ fn apply_ls_blocks(input: &[u8], layout: LsLayout) -> Option<Vec<u8>> {
     }
 }
 
-/// A directory block with at most this many entries keeps every name; larger
-/// blocks keep the first three and report how many were omitted.
-const LIST_ALL_MAX_ENTRIES: usize = 50;
+/// How many names of a directory block are shown. The rest is counted.
+const MAX_NAMES: usize = 50;
 
 fn flush_ls_segment(output: &mut Vec<u8>, header: Option<&[u8]>, entries: &[&[u8]]) {
     let real: Vec<_> = entries
@@ -222,11 +221,7 @@ fn flush_ls_segment(output: &mut Vec<u8>, header: Option<&[u8]>, entries: &[&[u8
         output.extend_from_slice(b"/ (");
         output.extend_from_slice(real.len().to_string().as_bytes());
         output.extend_from_slice(b" entries: ");
-        let shown = if real.len() <= LIST_ALL_MAX_ENTRIES {
-            real.len()
-        } else {
-            3
-        };
+        let shown = real.len().min(MAX_NAMES);
         for (position, entry) in real.iter().take(shown).enumerate() {
             if position > 0 {
                 output.extend_from_slice(b", ");
