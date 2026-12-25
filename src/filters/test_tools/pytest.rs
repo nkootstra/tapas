@@ -1,3 +1,5 @@
+use std::collections::{HashMap, VecDeque};
+
 use crate::filters::{is_newline, is_space};
 
 pub(super) fn matches_pytest(input: &[u8]) -> bool {
@@ -5,6 +7,7 @@ pub(super) fn matches_pytest(input: &[u8]) -> bool {
         || find_subslice(input, b"passed in ").is_some()
         || find_subslice(input, b"failed in ").is_some()
         || find_subslice(input, b"short test summary info").is_some()
+        || has_failure_section(input)
     {
         return true;
     }
@@ -14,6 +17,11 @@ pub(super) fn matches_pytest(input: &[u8]) -> bool {
         });
     }
     false
+}
+
+/// Whether pytest's details start here. Options can hide its summary.
+fn has_failure_section(input: &[u8]) -> bool {
+    contains_any(input, &[b"== FAILURES ==", b"== ERRORS =="])
 }
 
 /// Shortens the report of a failed run and keeps what other tools printed.
@@ -314,7 +322,8 @@ fn quiet_has_details(input: &[u8]) -> bool {
 
 /// Shortens a report line by line. Dropped are blank lines, frames, progress
 /// that the summary repeats, the source above a failing line, underlines of a
-/// whole expression, the link to pytest's manual, and reasons in the summary that the details already show.
+/// whole expression, the link to pytest's manual, reasons in the summary that
+/// the details already show, and log records on stderr that the log repeats.
 /// Everything else stays, including what the tests printed.
 fn compact_failures(input: &[u8]) -> Vec<u8> {
     let text = strip_ansi(input);
@@ -334,6 +343,9 @@ fn compact_failures(input: &[u8]) -> Vec<u8> {
     let mut running = true;
     let mut captured = false;
     let mut summary = false;
+    // The phase and start of the last captured stderr, and the start of its log.
+    let mut stderr: Option<(&[u8], usize)> = None;
+    let mut log = None;
     // Where the source above a possible failing line starts in the output.
     let mut source = None;
     let mut previous: &[u8] = b"";
@@ -343,6 +355,7 @@ fn compact_failures(input: &[u8]) -> Vec<u8> {
             continue;
         }
         if let Some(title) = wide_title(line, b"==").or_else(|| wide_title(line, b"__")) {
+            drop_logged_records(&mut output, stderr.take(), log.take());
             running = title == b"test session starts";
             captured = false;
             summary = title == b"short test summary info";
@@ -353,6 +366,16 @@ fn compact_failures(input: &[u8]) -> Vec<u8> {
             continue;
         }
         if let Some(title) = framed_title(line, b"---") {
+            if log.is_some() {
+                drop_logged_records(&mut output, stderr.take(), log.take());
+            }
+            if let Some(phase) = title.strip_prefix(b"Captured stderr ") {
+                stderr = Some((phase, output.len()));
+            } else if let Some(phase) = title.strip_prefix(b"Captured log ")
+                && stderr.is_some_and(|(shown, _)| shown == phase)
+            {
+                log = Some(output.len());
+            }
             captured |= title.starts_with(b"Captured ");
             source = None;
             append_line(&mut output, title);
@@ -388,7 +411,106 @@ fn compact_failures(input: &[u8]) -> Vec<u8> {
             _ => append_line(&mut output, line),
         }
     }
+    drop_logged_records(&mut output, stderr, log);
     output
+}
+
+/// Drops the records of `Captured stderr` that the `Captured log` after it
+/// repeats with their source line. Equal records are paired in order, so
+/// their number stays visible.
+fn drop_logged_records(output: &mut Vec<u8>, stderr: Option<(&[u8], usize)>, log: Option<usize>) {
+    let (Some((_, start)), Some(log)) = (stderr, log) else {
+        return;
+    };
+    let mut logged = HashMap::<_, VecDeque<_>>::new();
+    let (_, records) = split_records(&output[log..], logged_record);
+    for (record, rest) in records {
+        logged.entry(record).or_default().push_back(rest);
+    }
+    let (title, records) = split_records(&output[start..log], stderr_record);
+    let mut kept = title.to_vec();
+    for (record, rest) in records {
+        let repeated = logged.get_mut(&record).and_then(VecDeque::pop_front);
+        if let Some(rest) = repeated.and_then(|repeated| rest.strip_prefix(repeated)) {
+            kept.extend_from_slice(rest);
+        } else {
+            let (level, name, message) = record;
+            append_line(&mut kept, &[level, name, message].join(&b':'));
+            kept.extend_from_slice(rest);
+        }
+    }
+    // Only the title is left.
+    if kept.iter().filter(|b| **b == b'\n').count() == 1 {
+        kept.clear();
+    }
+    output.splice(start..log, kept);
+}
+
+/// The level, logger and message of a log record.
+type Record<'a> = (&'a [u8], &'a [u8], &'a [u8]);
+
+/// Splits a section into the lines before its first record, and each record
+/// with the lines up to the next one.
+fn split_records(
+    section: &[u8],
+    parse: fn(&[u8]) -> Option<Record<'_>>,
+) -> (&[u8], Vec<(Record<'_>, &[u8])>) {
+    let mut records = Vec::<(Record<'_>, usize, usize)>::new();
+    let mut end = 0;
+    let mut first = section.len();
+    for raw in section.split_inclusive(is_newline) {
+        let start = end;
+        end += raw.len();
+        if let Some(record) = parse(raw.trim_ascii_end()) {
+            match records.last_mut() {
+                Some(last) => last.2 = start,
+                None => first = start,
+            }
+            records.push((record, end, section.len()));
+        }
+    }
+    let records = records
+        .into_iter()
+        .map(|(record, start, end)| (record, &section[start..end]))
+        .collect();
+    (&section[..first], records)
+}
+
+fn is_level(word: &[u8]) -> bool {
+    matches!(
+        word,
+        b"DEBUG" | b"INFO" | b"WARNING" | b"ERROR" | b"CRITICAL"
+    )
+}
+
+/// Parses `LEVEL:logger:message`, the default format of Python's logging.
+fn stderr_record(line: &[u8]) -> Option<Record<'_>> {
+    let mut parts = line.splitn(3, |b| *b == b':');
+    let record = (parts.next()?, parts.next()?, parts.next()?);
+    is_level(record.0).then_some(record)
+}
+
+/// Parses `LEVEL  logger:file.py:12 message`, the default format of pytest.
+/// A project can add a time before the level and a thread after it.
+fn logged_record(line: &[u8]) -> Option<Record<'_>> {
+    let mut level = None;
+    let mut rest = line;
+    while let Some(end) = rest.iter().position(|b| *b == b' ') {
+        let (word, after) = (&rest[..end], &rest[end + 1..]);
+        rest = after;
+        let Some(level) = level else {
+            level = is_level(word).then_some(word);
+            continue;
+        };
+        let mut parts = word.rsplitn(3, |b| *b == b':');
+        if let (Some(number), Some(_), Some(name)) = (parts.next(), parts.next(), parts.next())
+            && !number.is_empty()
+            && number.iter().all(u8::is_ascii_digit)
+        {
+            return Some((level, name, after));
+        }
+    }
+    None
 }
 
 /// The title of a frame. Pytest keeps one frame character on each side of a
@@ -452,7 +574,8 @@ fn is_whole_underline(line: &[u8], code: &[u8]) -> bool {
 }
 
 fn has_pytest_failure(input: &[u8]) -> bool {
-    find_subslice(input, b"FAILED").is_some()
+    has_failure_section(input)
+        || find_subslice(input, b"FAILED").is_some()
         || find_subslice(input, b"ERROR").is_some()
         || input
             .split(is_newline)
