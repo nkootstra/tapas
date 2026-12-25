@@ -1157,6 +1157,41 @@ fn playwright_keeps_printed_text_and_flaky_tests() {
 }
 
 #[test]
+fn playwright_prints_an_error_once_when_a_retry_repeats_it() {
+    let attempt = |title: &str, received: u8, file: &str| {
+        format!(
+            "    {title}Error: expect(received).toBe(expected)\n    Received: {received}\n\
+             \u{20}       at /repo/a.spec.js:3:19\n    Error Context: test-results/{file}.md\n"
+        )
+    };
+    let report = |second: &str| {
+        format!(
+            "Running 1 test using 1 worker\n  1) a.spec.js:3:1 › adds\n{}{second}{}  1 failed\n",
+            attempt("", 0, "adds"),
+            attempt("Retry #2\n    ", 7, "adds-retry2")
+        )
+    };
+    let output = test_tools::dispatch_streams_argv(
+        &[b"playwright", b"test"],
+        report(&format!(
+            "{}    test-results/trace.zip\n    Usage:\n\n        \
+             npx playwright show-trace test-results/trace.zip\n",
+            attempt("Retry #1\n    ", 0, "adds-retry1")
+        ))
+        .as_bytes(),
+        b"",
+        1,
+        false,
+    );
+    assert_eq!(
+        String::from_utf8(output.unwrap().stdout).unwrap(),
+        report(
+            "    Retry #1: the same error\n    Error Context: test-results/adds-retry1.md\n    test-results/trace.zip\n"
+        )
+    );
+}
+
+#[test]
 fn nextest_keeps_slow_leaky_and_flaky_tests_of_a_passing_run() {
     let input = concat!(
         "\x1b[32m    Starting\x1b[0m 1 test across 1 binary\n",

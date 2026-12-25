@@ -124,7 +124,61 @@ pub(super) fn compact_playwright(input: &[u8]) -> Vec<u8> {
             append_line(&mut output, line);
         }
     }
+    without_equal_retries(&output)
+}
+
+/// Prints an error once when each retry of a test failed with the same one. The
+/// files that a retry attached stay, without the command that opens a trace.
+fn without_equal_retries(input: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(input.len());
+    let mut lines = input.split_inclusive(is_newline).peekable();
+    let mut first: Option<Vec<&[u8]>> = None;
+    while let Some(line) = lines.next() {
+        let text = line.trim_ascii();
+        // `Usage:` and `npx playwright show-trace FILE`, below the line with FILE.
+        if text == b"Usage:"
+            && let Some(file) = output.trim_ascii_end().rsplit(is_newline).next()
+            && let file = file.trim_ascii()
+            && lines
+                .next_if(|line| {
+                    let line = line.trim_ascii();
+                    find_subslice(line, b"playwright show-trace ").is_some() && line.ends_with(file)
+                })
+                .is_some()
+        {
+            continue;
+        }
+        let retry = text
+            .strip_prefix(b"Retry #")
+            .is_some_and(|number| !number.is_empty() && number.iter().all(u8::is_ascii_digit));
+        output.extend_from_slice(line);
+        if !retry && !is_failure_title(text) {
+            continue;
+        }
+        let mut error = Vec::new();
+        while let Some(line) = lines.next_if(|line| !ends_error(line.trim_ascii())) {
+            error.push(line);
+        }
+        if retry && !error.is_empty() && first.as_ref() == Some(&error) {
+            output.truncate(output.trim_ascii_end().len());
+            output.extend_from_slice(b": the same error\n");
+            continue;
+        }
+        output.extend(error.concat());
+        if !retry {
+            first = Some(error);
+        }
+    }
     output
+}
+
+/// Whether what a test attached, its next retry or the next failure starts here.
+fn ends_error(line: &[u8]) -> bool {
+    line.starts_with(b"attachment #")
+        || line.starts_with(b"Error Context: ")
+        || line.starts_with(b"Retry #")
+        || is_failure_title(line)
+        || playwright_summary(line)
 }
 
 /// `1) a.spec.js:3:1 › name ─────` without the rule at the end.
