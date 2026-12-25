@@ -7,8 +7,9 @@ pub(super) fn compact_dotnet(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     output
 }
 
-/// Drops the progress of `dotnet`, passed tests, the frames of its test runner and
-/// the second copy of each compiler message. What a build step printed itself stays.
+/// Drops the progress of `dotnet`, passed tests, the frames of its test runner,
+/// the second copy of each compiler message, and what its code and file already
+/// tell. What a build step printed itself stays.
 pub(in crate::filters) fn compact(stdout: &[u8], stderr: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let failed: HashSet<&[u8]> = stdout
         .split(is_newline)
@@ -16,6 +17,15 @@ pub(in crate::filters) fn compact(stdout: &[u8], stderr: &[u8]) -> (Vec<u8>, Vec
         .filter_map(|line| line.rsplitn(2, |byte| *byte == b'[').nth(1))
         .map(<[u8]>::trim_ascii)
         .collect();
+    // Only `dotnet restore` itself has no other result.
+    let restored_first = [
+        b"Build succeeded.".as_slice(),
+        b"Build FAILED.",
+        b"Passed!",
+        b"Failed!",
+    ]
+    .iter()
+    .any(|result| find_subslice(stdout, result).is_some());
     let mut messages = HashSet::new();
     let mut compact = |input: &[u8]| {
         let mut output = Vec::with_capacity(input.len());
@@ -38,17 +48,64 @@ pub(in crate::filters) fn compact(stdout: &[u8], stderr: &[u8]) -> (Vec<u8>, Vec
             let message = !in_failed_test
                 && (contains_ignore_ascii_case(text, b": error ")
                     || contains_ignore_ascii_case(text, b": warning "));
+            let shown = if message {
+                short_message(line)
+            } else {
+                line.to_vec()
+            };
             if !text.is_empty()
                 && !is_dotnet_noise(text)
+                && !(restored_first && text.starts_with(b"Restored ") && text.ends_with(b")."))
                 && !announced
-                && (!message || messages.insert(text.to_vec()))
+                && (!message || messages.insert(trim_ascii(&shown).to_vec()))
             {
-                append_line(&mut output, line);
+                append_line(&mut output, &shown);
             }
         }
         output
     };
     (compact(stdout), compact(stderr))
+}
+
+/// Leaves out the documentation link, which the code names, and the project when
+/// the file is inside its folder. A project with several targets shows which.
+/// `/r/app/A.cs(1,2): warning CA1819: Text (https://…/ca1819) [/r/app/app.csproj::TargetFramework=net9.0]`
+fn short_message(line: &[u8]) -> Vec<u8> {
+    const LINK: &[u8] = b" (https://learn.microsoft.com/";
+    let parts = line
+        .strip_suffix(b"]")
+        .and_then(|line| Some(line.split_at(line.windows(2).rposition(|part| part == b" [")?)));
+    let Some((mut message, project)) = parts else {
+        return line.to_vec();
+    };
+    if let Some(at) = find_subslice(message, LINK)
+        && message[at + 2..].iter().position(|byte| *byte == b')') == Some(message.len() - at - 3)
+    {
+        message = &message[..at];
+    }
+    let (path, target) = match find_subslice(project, b"::TargetFramework=") {
+        Some(at) => (
+            &project[2..at],
+            &project[at + b"::TargetFramework=".len()..],
+        ),
+        None => (&project[2..], b"".as_slice()),
+    };
+    let folder = path
+        .iter()
+        .rposition(|byte| matches!(byte, b'/' | b'\\'))
+        .map_or(b"".as_slice(), |at| &path[..=at]);
+    // `##[warning]` can come before the path.
+    let inside = !folder.is_empty() && find_subslice(message, folder).is_some_and(|at| at < 16);
+    let mut output = message.to_vec();
+    if !inside {
+        output.extend_from_slice(project);
+        output.push(b']');
+    } else if !target.is_empty() {
+        output.extend_from_slice(b" [");
+        output.extend_from_slice(target);
+        output.push(b']');
+    }
+    output
 }
 
 fn is_dotnet_noise(line: &[u8]) -> bool {
