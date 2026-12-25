@@ -1039,6 +1039,49 @@ fn docker_buildkit_counts_each_completed_step_once() {
 }
 
 #[test]
+fn docker_build_keeps_warnings_and_every_image() {
+    let progress = concat!(
+        "#1 [internal] load build definition from Dockerfile\n",
+        "#1 WARNING: FromAsCasing: 'as' and 'FROM' keywords' casing do not match (line 1)\n",
+        "#1 DONE 0.0s\n\n",
+        "#2 [2/2] RUN npm ci\n",
+        "#2 4.211 npm warn deprecated request@2.88.2\n",
+        "#2 6.002 3 vulnerabilities (1 moderate, 2 high)\n",
+        "#2 DONE 6.4s\n\n",
+        "#3 exporting layers 0.1s done\n",
+        "#3 writing image sha256:9f0c done\n",
+        "#3 naming to docker.io/library/app:1.4.2 done\n",
+        "#3 naming to docker.io/library/app:latest done\n",
+        "#3 DONE 0.1s\n",
+    );
+    let argv = [&b"docker"[..], b"build", b"."];
+    let output = build::dispatch_streams_argv(&argv, b"", progress.as_bytes(), 0, false).unwrap();
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        concat!(
+            "BuildKit: 3 steps completed\n",
+            "WARNING: FromAsCasing: 'as' and 'FROM' keywords' casing do not match (line 1)\n",
+            "npm warn deprecated request@2.88.2\n",
+            "3 vulnerabilities (1 moderate, 2 high)\n",
+            "writing image sha256:9f0c done\n",
+            "image: docker.io/library/app:1.4.2\n",
+            "image: docker.io/library/app:latest\n",
+        )
+    );
+}
+
+#[test]
+fn docker_pull_drops_the_progress_of_each_layer() {
+    let pull = b"latest: Pulling from library/alpine\n4bcff63911fc: Pulling fs layer\n4bcff63911fc: Pull complete\nDigest: sha256:1e42\nStatus: Downloaded newer image for alpine:latest\n";
+    let argv = [&b"docker"[..], b"pull", b"alpine"];
+    let output = build::dispatch_streams_argv(&argv, pull, b"", 0, false).unwrap();
+    assert_eq!(
+        output.stdout,
+        b"latest: Pulling from library/alpine\nDigest: sha256:1e42\nStatus: Downloaded newer image for alpine:latest\n"
+    );
+}
+
+#[test]
 fn docker_buildkit_routes_compact_only_successful_recognized_human_progress() {
     let success = fixture("docker_buildkit_success.txt");
     for argv in [
