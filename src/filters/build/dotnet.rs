@@ -63,13 +63,110 @@ pub(in crate::filters) fn compact(stdout: &[u8], stderr: &[u8]) -> (Vec<u8>, Vec
                 append_line(&mut output, &shown);
             }
         }
-        output
+        group_warnings(output)
     };
     let platform = compact_platform(stdout);
     (
         compact(platform.as_deref().unwrap_or(stdout)),
         compact(stderr),
     )
+}
+
+/// Shows a warning that several lines have once, with the files and positions
+/// below it. Errors stay where they are.
+fn group_warnings(input: Vec<u8>) -> Vec<u8> {
+    // The files of each warning in order, each with its `(line,column)`s.
+    let mut groups = HashMap::<&[u8], Vec<(&[u8], Vec<&[u8]>)>>::new();
+    for line in input.split(is_newline) {
+        if let Some(warning) = Warning::parse(line) {
+            let files = groups.entry(warning.text).or_default();
+            match files.iter_mut().find(|(file, _)| *file == warning.path) {
+                Some((_, positions)) => positions.push(warning.position),
+                None => files.push((warning.path, vec![warning.position])),
+            }
+        }
+    }
+    if groups.values().map(Vec::len).sum::<usize>() == 0 {
+        return input;
+    }
+    let mut output = Vec::with_capacity(input.len());
+    for line in input.split_inclusive(is_newline) {
+        let Some(Warning { mark, text, .. }) = Warning::parse(line) else {
+            output.extend_from_slice(line);
+            continue;
+        };
+        let Some(files) = groups.remove(text) else {
+            continue;
+        };
+        output.extend_from_slice(mark);
+        if let [(path, positions)] = files.as_slice() {
+            output.extend_from_slice(path);
+            output.extend_from_slice(&positions.concat());
+            output.extend_from_slice(b": ");
+            append_line(&mut output, text);
+            continue;
+        }
+        let folder = common_folder(&files);
+        output.extend_from_slice(text);
+        if folder > 0 {
+            output.extend_from_slice(b" (in ");
+            output.extend_from_slice(&files[0].0[..folder]);
+            output.push(b')');
+        }
+        output.push(b'\n');
+        for (path, positions) in &files {
+            output.extend_from_slice(b"  ");
+            output.extend_from_slice(&path[folder..]);
+            append_line(&mut output, &positions.concat());
+        }
+    }
+    output
+}
+
+/// `##[warning]/r/A.cs(1,2): warning CA1819: Text`
+struct Warning<'a> {
+    mark: &'a [u8],
+    path: &'a [u8],
+    position: &'a [u8],
+    text: &'a [u8],
+}
+
+impl<'a> Warning<'a> {
+    fn parse(line: &'a [u8]) -> Option<Self> {
+        const MARK: &[u8] = b"##[warning]";
+        let line = line.trim_ascii_end();
+        let end = find_subslice(line, b"): warning ")? + 1;
+        let start = line[..end].iter().rposition(|byte| *byte == b'(')?;
+        let position = &line[start..end];
+        let is_position = position[1..position.len() - 1]
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || *byte == b',');
+        let (mark, path) = line[..start].split_at(if line.starts_with(MARK) {
+            MARK.len().min(start)
+        } else {
+            0
+        });
+        (is_position && !path.is_empty()).then_some(Self {
+            mark,
+            path,
+            position,
+            text: &line[end + 2..],
+        })
+    }
+}
+
+/// The length of the folder that all files are in.
+fn common_folder(files: &[(&[u8], Vec<&[u8]>)]) -> usize {
+    let first = files[0].0;
+    let same = files[1..]
+        .iter()
+        .map(|(path, _)| path.iter().zip(first).take_while(|(a, b)| a == b).count())
+        .min()
+        .unwrap_or(0);
+    first[..same]
+        .iter()
+        .rposition(|byte| matches!(byte, b'/' | b'\\'))
+        .map_or(0, |at| at + 1)
 }
 
 /// Shortens what `dotnet` printed in a script.
