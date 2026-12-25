@@ -743,6 +743,7 @@ fn swift_test_keeps_failures_skips_and_printed_text() {
 fn swift_build_shows_the_marked_source_line_once() {
     let stdout = concat!(
         "[3/4] Compiling Lib Lib.swift\n",
+        "[3 / 4] Lib\n",
         "/repo/Lib.swift:2:26: warning: variable 'x' was never mutated\n",
         "1 | public func add() {}\n",
         "2 | public func warn() { var x = 1 }\n",

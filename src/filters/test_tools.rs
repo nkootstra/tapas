@@ -60,6 +60,7 @@ fn compact_tools(input: &[u8]) -> Vec<u8> {
         nextest::compact,
         dotnet::compact_in_script,
         java::compact_in_script,
+        apple::compact_in_script,
         phpunit::compact,
     ] {
         if let Some(compacted) = compact(&output) {
@@ -412,7 +413,7 @@ mod script;
 mod tsc;
 mod unittest;
 
-use super::build::{dotnet, java};
+use super::build::{apple, dotnet, java};
 use cargo::{apply_cargo_test, matches_cargo_test};
 use go::{apply_go_test, matches_go_test};
 use javascript::{apply_js_test, compact_js_test, matches_js_test};
