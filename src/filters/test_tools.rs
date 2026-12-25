@@ -41,7 +41,16 @@ pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
     }
     matches!(
         command,
-        b"pytest" | b"jest" | b"vitest" | b"mocha" | b"tsc" | b"vue-tsc" | b"ctest" | b"playwright"
+        b"pytest"
+            | b"jest"
+            | b"vitest"
+            | b"mocha"
+            | b"tsc"
+            | b"vue-tsc"
+            | b"svelte-check"
+            | b"astro"
+            | b"ctest"
+            | b"playwright"
     ) || command == b"cargo" && arg1 == b"test"
         || command == b"go" && arg1 == b"test"
         || command == b"node" && arg1 == b"--test"
@@ -367,7 +376,8 @@ pub(crate) fn dispatch_streams_decision(
         Some((matches_jest, apply_jest))
     } else if js_test {
         Some((matches_js_test, apply_js_test))
-    } else if matches!(command, b"tsc" | b"vue-tsc") && stream_matches(stdout, stderr, matches_tsc)
+    } else if matches!(command, b"tsc" | b"vue-tsc" | b"svelte-check" | b"astro")
+        && stream_matches(stdout, stderr, matches_tsc)
     {
         Some((matches_tsc, apply_tsc))
     } else if command == b"go" && arg1 == b"test" && matches_go_test(stderr) {
@@ -479,6 +489,7 @@ mod pytest;
 mod rspec;
 mod ruby;
 mod script;
+mod svelte_check;
 mod traceback;
 mod tsc;
 mod unittest;
