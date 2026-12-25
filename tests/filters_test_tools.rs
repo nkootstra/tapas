@@ -1,4 +1,4 @@
-use tapas::filters::{EvidenceClass, FilterOutput, StreamFilterOutput, test_tools};
+use tapas::filters::{EvidenceClass, FilterOutput, StreamFilterOutput, build, test_tools};
 mod common;
 use common::fixture;
 
@@ -1423,6 +1423,90 @@ Ran 4 tests in 0.001s
 FAILED (errors=1)
 "
     );
+}
+
+#[test]
+fn minitest_drops_passed_tests_and_keeps_the_seed_failures_and_printed_text() {
+    let report = "\
+Finished in 0.000477s, 69182.5048 runs/s, 64989.6257 assertions/s.
+
+  1) Failure:
+UserTest#test_wrong [a_test.rb:4]:
+Expected: 1
+  Actual: 2
+
+33 runs, 31 assertions, 1 failures, 0 errors, 1 skips
+";
+    for (progress, kept) in [
+        ("..........printed here\nF..S\n", "..........printed here\n"),
+        (
+            "UserTest#test_a = 0.00 s = .\nUserTest#test_wrong = 0.00 s = F\n",
+            "UserTest#test_wrong = 0.00 s = F\n",
+        ),
+    ] {
+        let input = format!(
+            "Run options: --seed 1\n\n# Running:\n\n{progress}\n{report}\n\
+            You have skipped tests. Run with --verbose for details.\n"
+        );
+        let output = build::dispatch_streams_argv(
+            &[b"rake", b"test"],
+            input.as_bytes(),
+            b"rake aborted!\n",
+            1,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!("Run options: --seed 1\n\n{kept}\n{report}\n")
+        );
+        assert_eq!(output.stderr, b"rake aborted!\n");
+    }
+}
+
+#[test]
+fn rspec_outline_in_a_script_goes_only_when_it_holds_every_example() {
+    let run = |printed: &str, examples: usize| {
+        let input = format!(
+            "\
+env:
+  RAILS_ENV: test
+bundle exec rspec
+Users::Api
+  #show
+    finds a user
+WARN: slow query
+    fails for a guest (FAILED - 1)
+{printed}Sign in page
+  loads
+
+Failures:
+
+  1) Users::Api#show fails for a guest
+
+Finished in 0.5 seconds (files took 1 second to load)
+{examples} examples, 1 failure
+"
+        );
+        let output =
+            build::dispatch_streams_argv(&[b"rake"], input.as_bytes(), b"", 1, false).unwrap();
+        (input, String::from_utf8(output.stdout).unwrap())
+    };
+
+    let (input, output) = run("", 3);
+    let report = &input[input.find("\nFailures:").unwrap()..];
+    assert_eq!(
+        output,
+        format!(
+            "env:\n  RAILS_ENV: test\nbundle exec rspec\nWARN: slow query\nSign in page\n{report}"
+        )
+    );
+
+    // A line that is not an example makes the outline uncertain.
+    let (input, output) = run("    from app/user.rb\n", 3);
+    assert_eq!(output, input);
+    let (input, output) = run("", 4);
+    assert_eq!(output, input);
 }
 
 #[test]

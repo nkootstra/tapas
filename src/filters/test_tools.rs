@@ -68,6 +68,7 @@ fn compact_tools(input: &[u8]) -> Vec<u8> {
         sphinx::compact_in_script,
         codeql::compact_in_script,
         phpunit::compact,
+        ruby::compact_in_script,
     ] {
         if let Some(compacted) = compact(&output) {
             output = compacted;
@@ -395,6 +396,11 @@ fn streams_are_utf8(stdout: &[u8], stderr: &[u8]) -> bool {
 
 /// Compacts each stream that holds a report. The other one, often warnings,
 /// stays as it is.
+/// The Minitest and RSpec runs that a Ruby task runner starts.
+pub(super) fn compact_ruby_tests(stdout: &[u8], stderr: &[u8]) -> StreamFilterDecision {
+    compact_owned_streams(stdout, stderr, ruby::compact_in_script)
+}
+
 fn compact_owned_streams(
     stdout: &[u8],
     stderr: &[u8],
@@ -425,6 +431,7 @@ mod nextest;
 mod phpunit;
 mod pytest;
 mod rspec;
+mod ruby;
 mod script;
 mod traceback;
 mod tsc;
