@@ -2111,3 +2111,27 @@ fn rebase_keeps_skipped_commit_warnings() {
         "warning: skipped previously applied commit 919db1f\n@ rebased main\n"
     );
 }
+
+#[test]
+fn global_options_before_the_subcommand_do_not_hide_it() {
+    let input = "On branch main\n\nnothing to commit, working tree clean\n";
+
+    for argv in [
+        &[b"git".as_slice(), b"-C", b"sub", b"status"][..],
+        &[
+            b"git",
+            b"--no-pager",
+            b"-c",
+            b"core.quotePath=false",
+            b"status",
+        ],
+        &[b"git", b"--git-dir=.git", b"--work-tree", b".", b"status"],
+    ] {
+        assert_eq!(applied(argv, input, "").0, "# main (clean)\n", "{argv:?}");
+    }
+    // An unknown option may take the next word as its value.
+    assert_eq!(
+        applied(&[b"git", b"--exec-path", b"status"], input, "").0,
+        input
+    );
+}
