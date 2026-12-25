@@ -45,6 +45,7 @@ pub(crate) fn dispatch_streams_decision(
     let command = command_basename(argv[0]);
     let arg1 = argv.get(1).copied().unwrap_or_default();
     if is_task_runner(command)
+        || runs_in_container(command, argv)
         || matches!(
             command,
             b"bundle" | b"deno" | b"lerna" | b"nx" | b"pdm" | b"poetry" | b"sphinx-build"
@@ -71,6 +72,20 @@ pub(crate) fn dispatch_streams_decision(
         }
     }
     dispatch_known(argv, stdout, stderr, exit_code)
+}
+
+/// `docker compose exec api sh -c "cd app && pytest"`
+fn runs_in_container(command: &[u8], argv: &[&[u8]]) -> bool {
+    let starts = |words: &[&[u8]]| {
+        words
+            .iter()
+            .any(|word| crate::catalog::is_word(b"exec run", word))
+    };
+    match argv.get(1) {
+        Some(&b"exec") => matches!(command, b"docker" | b"docker-compose"),
+        Some(&b"compose") => command == b"docker" && starts(&argv[2..]),
+        _ => command == b"docker-compose" && starts(&argv[1..]),
+    }
 }
 
 fn is_task_runner(command: &[u8]) -> bool {

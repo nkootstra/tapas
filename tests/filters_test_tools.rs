@@ -2895,6 +2895,9 @@ fn task_runners_shorten_the_test_reports_between_their_own_lines() {
         &[b"deno", b"task", b"test"],
         &[b"nx", b"run-many", b"-t", b"test"],
         &[b"lerna", b"run", b"test"],
+        &[b"docker", b"exec", b"api", b"sh", b"-c", b"pytest"],
+        &[b"docker", b"compose", b"run", b"api", b"./test"],
+        &[b"docker-compose", b"exec", b"api", b"./test"],
         &[b"npm", b"test"],
         &[b"npm", b"run", b"check"],
     ] {

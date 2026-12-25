@@ -574,12 +574,32 @@ fn commands_that_start_a_tool_run_the_tool_they_name() {
         ("c8 vitest run", 1),
         ("pdm run pytest", 2),
         ("hatch run ruff check", 2),
+        ("pipenv run pytest", 2),
+        ("conda run -n api pytest", 4),
+        ("corepack pnpm test", 1),
+        ("xvfb-run -a playwright test", 2),
+        ("mise exec node@22 -- vitest run", 4),
+        ("nix develop .#ci -c cargo test", 4),
+        ("docker exec -w /app -e CI=1 api pytest", 7),
+        ("docker compose -f dev.yml exec -T api python -m pytest", 9),
+        ("docker-compose run --rm api npm test", 4),
+        ("docker run --rm -v .:/app node:22 npm test", 6),
+        ("kubectl -n dev exec deploy/api -c web -- pytest", 8),
         // Other subcommands and scripts are not runners.
         ("pdm install", 0),
         ("coverage report", 0),
         ("bundle install", 0),
         ("php -l phpunit", 0),
         ("php artisan migrate", 0),
+        ("corepack enable", 0),
+        // A terminal, an unknown program or an option that changes the program.
+        ("docker exec -it api psql", 0),
+        ("kubectl exec -it api -- psql", 0),
+        ("docker run --rm api serve", 0),
+        ("docker run --entrypoint npm node:22 test", 0),
+        // A server or a program that asks questions.
+        ("docker run -p80:80 api make serve", 0),
+        ("docker run -i node:22 npm init", 0),
     ] {
         let argv: Vec<OsString> = line.split(' ').map(OsString::from).collect();
         let classified = classify(&argv);
@@ -1285,6 +1305,7 @@ fn expanded_interactive_lifecycle_policies_inherit_the_terminal() {
         &["poetry", "-C", "api", "run", "pytest"],
         &["pdm", "sync"],
         &["pdm", "run", "pytest"],
+        &["docker", "run", "--rm", "api", "pytest"],
         &["vue-tsc", "--noEmit"],
         &["psql", "--command", "select 1"],
         &["psql", "-Atcselect 1"],
