@@ -85,15 +85,19 @@ fn marked_column(source: &[u8], line: &[u8]) -> Option<usize> {
     (marked && indent >= 4 && !source.trim_ascii_start().starts_with(b"...")).then(|| indent - 3)
 }
 
-/// The part of the source line above `^~~~`.
+/// The part of the source line above `^~~~`, or everything from there on when
+/// the line holds that text more than once.
 fn marked_text(source: &[u8], line: &[u8]) -> Vec<u8> {
     let length = line.trim_ascii().len();
-    String::from_utf8_lossy(source)
-        .chars()
-        .skip(line.len() - length)
-        .take(length)
-        .collect::<String>()
-        .into_bytes()
+    let source = String::from_utf8_lossy(source);
+    let rest: String = source.chars().skip(line.len() - length).collect();
+    let marked: String = rest.chars().take(length).collect();
+    let text = if source.matches(&marked).count() == 1 {
+        marked
+    } else {
+        rest
+    };
+    text.into_bytes()
 }
 
 fn diagnostic(line: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {

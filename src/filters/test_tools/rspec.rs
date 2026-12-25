@@ -55,14 +55,16 @@ pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let mut output = Vec::new();
-    // Progress starts with a dot, F or star. The documentation format starts with
-    // a name, and its passing examples cannot be told from printed text.
+    // The documentation format has no line of only dots, F and stars, and its
+    // passing examples cannot be told from printed text.
     let preamble = &input[..report.unwrap_or(finished)];
     let progress = |byte: &u8| matches!(byte, b'.' | b'F' | b'*');
-    if preamble.first().is_some_and(progress) {
+    let is_progress = |line: &[u8]| !line.is_empty() && line.iter().all(progress);
+    if preamble.first().is_some_and(progress) || preamble.split(is_newline).any(is_progress) {
         for line in preamble.split_inclusive(is_newline) {
             let text = line.trim_ascii();
-            if !text.iter().all(progress) {
+            // The seed is printed again at the end.
+            if !text.iter().all(progress) && !text.starts_with(b"Randomized with seed ") {
                 output.extend_from_slice(line);
             }
         }

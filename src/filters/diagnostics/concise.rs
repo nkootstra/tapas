@@ -50,6 +50,7 @@ pub(super) fn classify_pyright(input: &[u8]) -> Option<RecognizedStream> {
             in_finding = true;
         } else if !header.is_empty()
             && line
+                .trim_ascii_start()
                 .strip_prefix(header)
                 .is_some_and(|rest| rest.starts_with(b" - "))
         {
@@ -282,7 +283,9 @@ fn suggested_edit(line: &[u8]) -> Option<&[u8]> {
     let line = line.trim_ascii_start();
     let digits = line.iter().take_while(|byte| byte.is_ascii_digit()).count();
     let edit = line[digits..].trim_ascii_start();
-    starts_with_any(edit, &[b"- ".as_slice(), b"+ "]).then_some(edit)
+    // The line that is added or removed can be empty.
+    (matches!(edit, b"-" | b"+") || starts_with_any(edit, &[b"- ".as_slice(), b"+ "]))
+        .then_some(edit)
 }
 
 /// Clang and gcc print `path:line:column: error: text` with the source below

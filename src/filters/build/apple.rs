@@ -27,13 +27,18 @@ pub(super) fn compact_apple_build(input: &[u8]) -> Vec<u8> {
     let mut drop_totals = false;
     let mut diagnostic = Vec::new();
     let mut source: Option<Vec<u8>> = None;
+    // Blank lines between two lines that a test printed.
+    let mut blank_lines = 0;
+    let mut text_end = None;
     for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = trim_ascii_end(&clean);
         let text = trim_ascii_start(line);
         if text.is_empty() {
+            blank_lines += 1;
             continue;
         }
+        let blank_lines = std::mem::take(&mut blank_lines);
         if (in_step && is_step_command(line)) || (step.is_some() && line.starts_with(b"    cd /")) {
             step = None;
             in_step = true;
@@ -82,7 +87,11 @@ pub(super) fn compact_apple_build(input: &[u8]) -> Vec<u8> {
         } else if !testing && line.first().is_some_and(u8::is_ascii_uppercase) {
             step = Some(line.to_vec());
         } else {
+            if testing && text_end == Some(output.len()) {
+                output.resize(output.len() + blank_lines, b'\n');
+            }
             append_line(&mut output, line);
+            text_end = Some(output.len());
         }
     }
     if let Some(name) = step {

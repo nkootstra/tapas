@@ -125,10 +125,12 @@ fn compact_node_test(input: &[u8], keep_text: bool) -> Vec<u8> {
             .iter()
             .all(|total| lines.iter().any(|line| node_total(line) == Some(total)));
     let mut index = 0;
+    let mut in_coverage = false;
     while let Some(line) = lines.get(index) {
         let line = line.trim_ascii_end();
         let text = line.trim_ascii_start();
         index += 1;
+        in_coverage |= line == b"# start of coverage report";
         if text.starts_with(b"ok ") {
             let details = &lines[index..];
             if details
@@ -158,10 +160,14 @@ fn compact_node_test(input: &[u8], keep_text: bool) -> Vec<u8> {
             || is_node_progress(text)
             || is_dependency_frame(text)
             || is_node_yaml_frame(text)
-            || !keep_text && line.starts_with(b"#")
+            || !keep_text && !in_coverage && line.starts_with(b"#")
+            || line
+                .strip_prefix(b"# ")
+                .is_some_and(|rule| rule.iter().all(|byte| *byte == b'-'))
         {
             continue;
         }
+        in_coverage &= line != b"# end of coverage report";
         append_line(&mut output, line);
     }
     output

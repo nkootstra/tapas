@@ -97,11 +97,18 @@ pub(super) fn compact_turbo(input: &[u8]) -> Option<Vec<u8>> {
             if !tasks.iter().any(|(task, _)| *task == name) {
                 tasks.push((name, Vec::new()));
             }
-        } else if let Some((text, body)) = tasks.iter_mut().find_map(|(name, body)| {
+        } else if let Some((name, body)) = tasks
+            .iter_mut()
+            .filter(|(name, _)| {
+                raw.strip_prefix(*name)
+                    .is_some_and(|text| text.starts_with(b":"))
+            })
+            // `web:build:types: text` also starts with the task `web:build`.
+            .max_by_key(|(name, _)| name.len())
+        {
             // Trailing spaces tell a tool's own blank lines from the end of its report.
-            let text = raw.strip_prefix(*name)?.strip_prefix(b":")?;
-            Some((text.strip_prefix(b" ").unwrap_or(text), body))
-        }) {
+            let text = &raw[name.len() + 1..];
+            let text = text.strip_prefix(b" ").unwrap_or(text);
             append_line(body, text);
         } else if !line.is_empty() && !is_turbo_banner(line) {
             append_line(
