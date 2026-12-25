@@ -1936,10 +1936,7 @@ fn passing_summary_with_nonzero_exit_is_preserved() {
 
 #[test]
 fn explicit_test_success_summaries_still_compact() {
-    let cases: &[(&[&[u8]], &[u8])] = &[
-        (&[b"pytest"], b"===== 2 passed in 0.01s =====\n"),
-        (&[b"jest"], b"Tests:       3 passed, 3 total\n"),
-    ];
+    let cases: &[(&[&[u8]], &[u8])] = &[(&[b"jest"], b"Tests:       3 passed, 3 total\n")];
 
     for &(argv, input) in cases {
         let output = test_tools::dispatch_streams_argv(argv, input, b"", 0, false).unwrap();
@@ -2412,24 +2409,29 @@ fn pytest_trims_clean_verbose_passes_with_plugin_stderr() {
 }
 
 #[test]
-fn pytest_keeps_short_clean_summary_for_partial_verbose_progress() {
-    for first in [
-        "test_a.py::test_one PASSED [ 50%]",
-        "test_a.py::test_one hello\nPASSED [ 50%]",
+fn pytest_shows_what_passed_tests_printed_above_the_total() {
+    for (rows, printed) in [
+        (
+            "test_a.py::test_one PASSED [ 50%]\ntest_a.py::test_two PASSED [100%]\n",
+            "",
+        ),
+        (
+            "test_a.py::test_one total 41\nPASSED [ 50%]\ntest_a.py::test_two PASSED [100%]\n",
+            "test_a.py::test_one total 41\n",
+        ),
+        ("test_a.py total 41\n..\n", "test_a.py total 41\n"),
     ] {
         let report = format!(
-            "===== test session starts =====\nplatform linux\ncollected 2 items\n\n\
-             {first}\ntest_a.py::test_two PASSED [100%]\n\n===== 2 passed in 0.01s =====\n"
+            "===== test session starts =====\nplatform linux\nrootdir: /r\n\
+             seed: 7\ncollected 2 items\n\n{rows}\n===== 2 passed in 0.01s =====\n"
         );
-        let output = test_tools::dispatch_streams_argv(
-            &[b"pytest", b"-v"],
-            report.as_bytes(),
-            b"",
-            0,
-            false,
-        )
-        .unwrap();
-        assert_eq!(output.stdout, b"all tests passed\n");
+        let output =
+            test_tools::dispatch_streams_argv(&[b"pytest"], report.as_bytes(), b"", 0, false)
+                .unwrap();
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!("seed: 7\n{printed}2 passed in 0.01s\n")
+        );
     }
 }
 
@@ -2523,7 +2525,7 @@ fn pytest_still_summarizes_quiet_passes_without_details() {
             false,
         )
         .unwrap();
-        assert_eq!(output.stdout, b"all tests passed\n");
+        assert_eq!(output.stdout, b"4 passed in 0.02s\n");
     }
 }
 
@@ -2654,7 +2656,7 @@ fn pytest_drops_the_passed_rows_of_parallel_runs_and_subtests() {
              test_a.py::test_one PASSED [ 50%]\ntest_a.py::test_two PASSED [100%]\n\n\
              ==== {summary} ====\n"
         );
-        assert_eq!(run(&report, 0), "all tests passed\n");
+        assert_eq!(run(&report, 0), format!("{summary}\n"));
     }
 }
 

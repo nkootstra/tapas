@@ -1542,7 +1542,7 @@ fn a_runner_install_before_the_tool_keeps_its_messages_and_the_tool_filter() {
         .expect("run pytest through uv after an install");
 
     assert_eq!(report.filter_name, "test-tools");
-    assert_eq!(String::from_utf8(stdout).unwrap(), "all tests passed\n");
+    assert_eq!(String::from_utf8(stdout).unwrap(), "2 passed in 0.02s\n");
     assert_eq!(
         stderr,
         b"Installed 1 package in 0.92ms\nwarning: from the tool\n"
