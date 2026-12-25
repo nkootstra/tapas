@@ -937,9 +937,9 @@ fn vitest_watch_unknown_frame_after_recognized_output_only_opens_its_stream_side
     assert!(output.status.success());
     assert_eq!(
         output.stdout,
-        b"all tests passed\n\x1b[2J\x1b[Hcustom watch status\n\x1b[2J\x1b[HTest Suites: 1 passed, 1 total\nTests: 1 passed, 1 total\n"
+        b"Tests: 1 passed, 1 total\n\x1b[2J\x1b[Hcustom watch status\n\x1b[2J\x1b[HTest Suites: 1 passed, 1 total\nTests: 1 passed, 1 total\n"
     );
-    assert_eq!(output.stderr, b"all tests passed\n");
+    assert_eq!(output.stderr, b"Tests: 1 passed, 1 total\n");
 }
 
 #[test]

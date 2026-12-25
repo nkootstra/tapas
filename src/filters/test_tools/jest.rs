@@ -32,31 +32,62 @@ pub(super) fn apply_jest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     if has_jest_failure(&output) {
         return Some(output);
     }
-    let vitest = find_subslice(&output, b"Test Files  ").is_some();
-    if !vitest && !has_jest_success(stdout) && !has_jest_success(stderr) {
+    if find_subslice(&output, b"Test Files  ").is_none()
+        && !has_jest_success(stdout)
+        && !has_jest_success(stderr)
+    {
         return None;
     }
+    let output = without_script_command(&output);
+    let is_count =
+        |line: &[u8]| starts_with_any(line.trim_ascii(), &[b"Tests:".as_slice(), b"Tests  "]);
+    // Coverage, warnings and what the tests logged are beside the totals.
     let is_total = |line: &[u8]| {
-        let line = line.trim_ascii();
-        starts_with_any(line, &[b"Tests:".as_slice(), b"Tests  "])
+        line.is_empty()
+            || is_count(line)
+            || starts_with_any(line, &[b"Test Suites: ".as_slice(), b" Test Files  "])
+            || line.starts_with(b"Snapshots: ")
+                && !contains_any(
+                    line,
+                    &[b"obsolete".as_slice(), b"written", b"updated", b"removed"],
+                )
     };
-    // Vitest prints coverage and what the tests logged beside its totals.
-    if vitest
-        && output
-            .split(is_newline)
-            .any(|line| !line.is_empty() && !is_total(line) && !line.starts_with(b" Test Files  "))
-    {
-        return Some(output);
+    if output.is_empty() {
+        return None;
     }
-    let not_run = output.split(is_newline).find(|line| {
-        is_total(line) && contains_any(line, &[b"skipped".as_slice(), b"todo", b"no tests"])
-    });
-    let mut summary = Vec::new();
-    append_line(
-        &mut summary,
-        not_run.map_or(b"all tests passed", |line| line.trim_ascii()),
-    );
-    Some(summary)
+    if output.split(is_newline).all(is_total)
+        && let Some(count) = output.split(is_newline).find(|line| is_count(line))
+    {
+        let mut summary = Vec::new();
+        append_line(&mut summary, count.trim_ascii());
+        return Some(summary);
+    }
+    Some(output)
+}
+
+/// Drops the lines with which npm, pnpm and Yarn show the script they run.
+pub(super) fn without_script_command(output: &[u8]) -> Vec<u8> {
+    let mut start = 0;
+    for line in output.split_inclusive(is_newline) {
+        if !(line.trim_ascii().is_empty()
+            || starts_with_any(line, &[b"> ".as_slice(), b"$ ", b"yarn run v"]))
+        {
+            break;
+        }
+        start += line.len();
+    }
+    let output = &output[start..];
+    let last = output
+        .trim_ascii_end()
+        .rsplit(is_newline)
+        .next()
+        .unwrap_or_default();
+    let end = if start > 0 && last.starts_with(b"Done in ") {
+        output.trim_ascii_end().len() - last.len()
+    } else {
+        output.len()
+    };
+    output[..end].to_vec()
 }
 
 fn has_jest_success(input: &[u8]) -> bool {
@@ -88,12 +119,29 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
     let mut diff = Diff::None;
     let mut blank_lines = 0;
     let mut index = 0;
+    // The names of the tests in a file that passed.
+    let mut in_passed = false;
     while let Some(line) = lines.get(index) {
         let line = line.trim_ascii_end();
         let text = line.trim_ascii_start();
         index += 1;
         if text.is_empty() {
             blank_lines += 1;
+            in_passed = false;
+            continue;
+        }
+        in_passed = in_passed && line.starts_with(b"  ") || is_passed_file(line);
+        // Skipped tests and what the tests logged have a mark.
+        if in_passed
+            && !starts_with_any(
+                text,
+                &[
+                    "\u{25cb}".as_bytes(),
+                    "\u{270e}".as_bytes(),
+                    "\u{25cf}".as_bytes(),
+                ],
+            )
+        {
             continue;
         }
         let blank_lines = std::mem::take(&mut blank_lines);
@@ -144,6 +192,13 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
     output
 }
 
+/// `PASS src/cart.test.js`, with a space before it in colour.
+fn is_passed_file(line: &[u8]) -> bool {
+    line.strip_prefix(b" ")
+        .unwrap_or(line)
+        .starts_with(b"PASS ")
+}
+
 fn is_progress(line: &[u8], text: &[u8]) -> bool {
     if text.starts_with("\u{23af}".as_bytes()) && text.ends_with("\u{23af}".as_bytes()) {
         // Vitest's rules hold a title or the position of the failure above.
@@ -158,8 +213,7 @@ fn is_progress(line: &[u8], text: &[u8]) -> bool {
         || starts_with_any(
             line,
             &[
-                b"PASS ".as_slice(),
-                b"Time:        ",
+                b"Time:        ".as_slice(),
                 b"Ran all test suites",
                 b" RUN  v",
                 b"   Start at  ",

@@ -63,26 +63,19 @@ fn node_total(line: &[u8]) -> Option<&[u8]> {
 
 pub(super) fn apply_js_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     let output = if matches_node_test(stdout) || matches_node_test(stderr) {
-        [
-            compact_node_test(stdout, false),
-            compact_node_test(stderr, false),
-        ]
-        .concat()
+        [compact_node_test(stdout), compact_node_test(stderr)].concat()
     } else {
         [compact_mocha(stdout, false), compact_mocha(stderr, false)].concat()
     };
-    Some(if output.is_empty() {
-        b"all tests passed\n".to_vec()
-    } else {
-        output
-    })
+    let output = without_script_command(&output);
+    (!output.is_empty()).then_some(output)
 }
 
 /// Compacts the output of a command that failed or did more than test, so its
 /// other lines matter even when no test failed.
 pub(super) fn compact_js_test(input: &[u8]) -> Vec<u8> {
     if matches_node_test(input) {
-        compact_node_test(input, true)
+        compact_node_test(input)
     } else if matches_mocha(input) {
         compact_mocha(input, true)
     } else {
@@ -90,24 +83,24 @@ pub(super) fn compact_js_test(input: &[u8]) -> Vec<u8> {
     }
 }
 
-/// Drops passing tests. A failing run keeps every other line, because what a
-/// test printed can explain why it failed.
-fn compact_mocha(input: &[u8], keep_text: bool) -> Vec<u8> {
+/// Drops passing tests and keeps every other line, such as what a test printed.
+/// The names of the groups help only when a test failed.
+fn compact_mocha(input: &[u8], keep_groups: bool) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
-    let keep_text = keep_text || has_number_summary_line(input, b" failing");
-    for raw in input.split(is_newline) {
-        let stripped = strip_ansi(raw);
-        let line = stripped.trim_ascii_end();
+    let keep_groups = keep_groups || has_number_summary_line(input, b" failing");
+    let lines: Vec<_> = input.split(is_newline).map(strip_ansi).collect();
+    for (index, line) in lines.iter().enumerate() {
+        let line = line.trim_ascii_end();
         let text = line.trim_ascii_start();
         if [b" passing".as_slice(), b" failing", b" pending"]
             .iter()
             .any(|marker| is_number_summary(text, marker))
         {
             append_line(&mut output, text);
-        } else if keep_text
-            && !text.is_empty()
+        } else if !text.is_empty()
             && !starts_with_unicode_pass(text)
             && !is_dependency_frame(text)
+            && (keep_groups || !is_dots(text) && !is_group(&lines[index..]))
         {
             append_line(&mut output, line);
         }
@@ -115,23 +108,41 @@ fn compact_mocha(input: &[u8], keep_text: bool) -> Vec<u8> {
     output
 }
 
-/// Drops passing tests, totals of zero and Node's own stack frames. A failing
-/// run keeps every other line.
-fn compact_node_test(input: &[u8], keep_text: bool) -> Vec<u8> {
+/// The progress of the `dot` reporter.
+fn is_dots(text: &[u8]) -> bool {
+    text.chunks(3).all(|mark| mark == "\u{2024}".as_bytes())
+}
+
+/// Whether the first line names a group: each line below it is indented more,
+/// up to a test.
+fn is_group(lines: &[std::borrow::Cow<'_, [u8]>]) -> bool {
+    let mut indent = 0;
+    for line in lines {
+        let text = line.trim_ascii_start();
+        if text.is_empty() {
+            continue;
+        }
+        let deeper = line.len() - text.len();
+        if deeper <= indent {
+            return false;
+        }
+        if indent > 0 && (starts_with_unicode_pass(text) || text.starts_with(b"- ")) {
+            return true;
+        }
+        indent = deeper;
+    }
+    false
+}
+
+/// Drops passing tests, totals of zero and Node's own stack frames.
+fn compact_node_test(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let lines: Vec<_> = input.split(is_newline).map(strip_ansi).collect();
-    // Older versions of Node print no count of cancelled tests.
-    let keep_text = keep_text
-        || ![b"fail 0".as_slice(), b"cancelled 0"]
-            .iter()
-            .all(|total| lines.iter().any(|line| node_total(line) == Some(total)));
     let mut index = 0;
-    let mut in_coverage = false;
     while let Some(line) = lines.get(index) {
         let line = line.trim_ascii_end();
         let text = line.trim_ascii_start();
         index += 1;
-        in_coverage |= line == b"# start of coverage report";
         if text.starts_with(b"ok ") {
             let details = &lines[index..];
             if details
@@ -161,14 +172,12 @@ fn compact_node_test(input: &[u8], keep_text: bool) -> Vec<u8> {
             || is_node_progress(text)
             || is_dependency_frame(text)
             || is_node_yaml_frame(text)
-            || !keep_text && !in_coverage && line.starts_with(b"#")
             || line
                 .strip_prefix(b"# ")
                 .is_some_and(|rule| rule.iter().all(|byte| *byte == b'-'))
         {
             continue;
         }
-        in_coverage &= line != b"# end of coverage report";
         append_line(&mut output, line);
     }
     output
@@ -238,7 +247,7 @@ fn starts_with_unicode_failure(line: &[u8]) -> bool {
     line.starts_with("✖ ".as_bytes()) || line.starts_with("✕ ".as_bytes())
 }
 
-use super::jest::is_dependency_frame;
+use super::jest::{is_dependency_frame, without_script_command};
 use super::{append_line, find_subslice, strip_ansi};
 
 #[cfg(test)]
