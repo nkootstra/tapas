@@ -2844,6 +2844,7 @@ fn task_runners_shorten_the_test_reports_between_their_own_lines() {
         &[b"just", b"test"],
         &[b"nox"],
         &[b"tox"],
+        &[b"deno", b"task", b"test"],
         &[b"npm", b"test"],
         &[b"npm", b"run", b"check"],
     ] {

@@ -229,6 +229,19 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
         // The console, the server and generators that ask before overwriting.
         return !argv.get(1).map(bytes).is_some_and(is_rails_test);
     }
+    let subcommand = argv.get(1).map(bytes).unwrap_or_default();
+    if command == b"bundle" {
+        // The console, an editor and gems that Bundler starts. The program after
+        // `exec` has its own rule.
+        return !is_any(
+            subcommand,
+            b"exec install update add check --version --help",
+        );
+    }
+    if command == b"deno" && !is_any(subcommand, b"test task --version --help") {
+        // Anything else can be a program or the REPL.
+        return true;
+    }
     if command == b"rubocop" {
         return has_enabled_option(argv, b"--lsp --mcp --server");
     }
