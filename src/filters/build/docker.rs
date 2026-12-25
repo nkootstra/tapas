@@ -88,6 +88,41 @@ pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
     Some(output)
 }
 
+/// `--progress=plain` asks for what the steps print.
+pub(super) fn shows_steps(argv: &[&[u8]]) -> bool {
+    argv.iter().any(|argument| *argument == b"--progress=plain")
+        || argv
+            .windows(2)
+            .any(|pair| pair == [b"--progress".as_slice(), b"plain"])
+}
+
+/// Keeps the name of each step and what it printed, without the numbers.
+pub(super) fn compact_steps(input: &[u8]) -> Option<Vec<u8>> {
+    let mut output = Vec::with_capacity(input.len());
+    let mut names = HashSet::new();
+    let mut steps = false;
+    for raw in input.split_inclusive(is_newline) {
+        let Some((_, text)) = step_line(raw) else {
+            if !raw.trim_ascii().is_empty() {
+                output.extend_from_slice(raw);
+            }
+            continue;
+        };
+        steps = true;
+        let is_name = text.starts_with(b"[");
+        if text.is_empty()
+            || is_progress(text)
+            || text.starts_with(b"DONE ")
+            || text.starts_with(b"[internal] ")
+            || is_name && !names.insert(text)
+        {
+            continue;
+        }
+        append_line(&mut output, without_seconds(text));
+    }
+    steps.then_some(output)
+}
+
 fn is_noteworthy(text: &[u8]) -> bool {
     // The command line of a compiler has flags such as `-Werror=format`, which
     // its warnings can also name.

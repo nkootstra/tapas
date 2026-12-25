@@ -1157,6 +1157,29 @@ fn direct_vite_esbuild_and_cmake_routes_require_finite_argv_and_known_grammar() 
 }
 
 #[test]
+fn docker_build_shows_what_the_steps_print_when_asked_for_plain_progress() {
+    let report = concat!(
+        "#1 [internal] load build definition from Dockerfile\n",
+        "#1 transferring dockerfile: 227B done\n",
+        "#1 DONE 0.0s\n\n",
+        "#4 [2/2] RUN ls /app\n",
+        "#4 0.211 cart.js\n",
+        "#4 DONE 0.3s\n",
+    );
+    for argv in [
+        vec!["docker", "build", "--progress=plain", "."],
+        vec!["docker", "buildx", "build", "--progress", "plain", "."],
+    ] {
+        let argv: Vec<&[u8]> = argv.iter().map(|argument| argument.as_bytes()).collect();
+        let output = build::dispatch_streams_argv(&argv, b"", report.as_bytes(), 0, false).unwrap();
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            "[2/2] RUN ls /app\ncart.js\n"
+        );
+    }
+}
+
+#[test]
 fn docker_buildkit_counts_each_completed_step_once() {
     let progress = b"#2 DONE 0.1s\n#1 DONE 0.2s\n#2 DONE\n#3 exporting layers done\n";
     let output =

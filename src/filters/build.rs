@@ -181,6 +181,17 @@ fn dispatch_known(
     {
         return Ok(StreamFilterDecision::Unchanged);
     }
+    if exit_code == 0 && docker::route(command, argv) && docker::shows_steps(argv) {
+        let [out, err] = [stdout, stderr]
+            .map(|stream| docker::compact_steps(stream).unwrap_or_else(|| stream.to_vec()));
+        let [out, err] =
+            super::test_tools::compact_script_streams(&out, &err).unwrap_or([out, err]);
+        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+            out,
+            err,
+            EvidenceClass::PotentiallyLossy,
+        )));
+    }
     if matches!(command, b"docker" | b"docker-compose")
         && exit_code == 0
         && (stdout.is_empty() != stderr.is_empty())
