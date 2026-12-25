@@ -1393,3 +1393,26 @@ fn cargo_names_the_other_manifests_of_a_repeated_warning_once() {
          consider passing `-Zcargo-lints` to enable this feature.\n"
     );
 }
+
+#[test]
+fn dotnet_shows_a_repeated_warning_once_with_its_files() {
+    let input = "/r/src/Lib/Model/A.cs(2,3): warning CA1819: Use a list [/r/src/Lib/Lib.csproj]\n\
+                 /r/src/Lib/Model/A.cs(5,1): warning CS8625: Cannot be null. [/r/src/Lib/Lib.csproj]\n\
+                 /r/src/Lib/A.cs(7,1): error CS1002: ; expected [/r/src/Lib/Lib.csproj]\n\
+                 /r/src/Lib/B.cs(4,1): warning CA1819: Use a list [/r/src/Lib/Lib.csproj]\n\
+                 /r/src/Lib/Model/A.cs(9,3): warning CA1819: Use a list [/r/src/Lib/Lib.csproj]\n\
+                 /r/src/Lib/Model/A.cs(6,1): warning CS8625: Cannot be null. [/r/src/Lib/Lib.csproj]\n\
+                 /r/src/Lib/B.cs(7,1): error CS1002: ; expected [/r/src/Lib/Lib.csproj]\n\
+                 Build FAILED.\n";
+    let output =
+        build::dispatch_streams_argv(&[b"dotnet", b"build"], input.as_bytes(), b"", 1, false)
+            .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "warning CA1819: Use a list (in /r/src/Lib/)\n  Model/A.cs(2,3)(9,3)\n  B.cs(4,1)\n\
+         /r/src/Lib/Model/A.cs(5,1)(6,1): warning CS8625: Cannot be null.\n\
+         /r/src/Lib/A.cs(7,1): error CS1002: ; expected\n\
+         /r/src/Lib/B.cs(7,1): error CS1002: ; expected\n\
+         Build FAILED.\n"
+    );
+}
