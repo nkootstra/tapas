@@ -499,7 +499,7 @@ filters may stand in between, as in `grep -rn foo src | grep -v test | head -50`
 `head` still picks the same lines and the search can still stop early; only paths that repeat the previous line's path are
 dropped. `--stats` does not count these calls.
 The second exception is for Claude and OpenCode. When a test, build, lint or package command
-feeds `head` or `tail`, as in `cargo test 2>&1 | tail -40`, Tapas adds
+or `gh run view --log-failed` feeds `head` or `tail`, as in `cargo test 2>&1 | tail -40`, Tapas adds
 `| tapas --filter-output cargo test`. That stage does not run the command. It shortens the lines
 that `tail` picked with the filter for that command, and treats them as a failed run, because a
 pipeline hides how the command ended.

@@ -1197,6 +1197,17 @@ fn claude_and_opencode_hooks_shorten_reports_after_tail() {
                 "; echo done",
             ),
             ("timeout 9 npm test | tail -9", "timeout 9 npm test", ""),
+            ("./gradlew test 2>&1 | tail -30", "./gradlew test", ""),
+            (
+                "gh run view 1 --log-failed | tail -50",
+                "gh run view 1 --log-failed",
+                "",
+            ),
+            (
+                "docker build -t x . 2>&1 | tail -20",
+                "docker build -t x .",
+                "",
+            ),
             ("CI=1 npm test 2>&1 | tail -9", "npm test", ""),
             (
                 "npx vitest run src/*.ts 2>&1 | grep -v skip | head -60",
@@ -1217,6 +1228,9 @@ fn claude_and_opencode_hooks_shorten_reports_after_tail() {
             // A cut can fall in the middle of what these filters read as one record.
             "git status | head -5",
             "docker ps | tail -5",
+            "gh run view 1 | tail -5",
+            // The filter would leave out steps whose lines the search picked.
+            "gh run view 1 --log-failed | grep timeout | tail -5",
             // Output for programs, and commands that are not Tapas's own.
             "npm ls --json | head -50",
             "node build.js | tail -5",

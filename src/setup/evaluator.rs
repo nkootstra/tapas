@@ -406,13 +406,14 @@ fn stage_after_line_limit(pipeline: &[u8]) -> Option<Vec<u8>> {
     if !limits_lines(last) {
         return None;
     }
+    let mut whole = true;
     loop {
         command = without_stderr_redirects(command);
         if let Some(words) = shell_words(command) {
             let argv: Vec<_> = words.iter().map(Vec::as_slice).collect();
             return if crate::filters::listing::has_numbered_hits(&argv) {
                 Some(b"--group-hits".to_vec())
-            } else if reports_line_by_line(&words)
+            } else if (reports_line_by_line(&words) || whole && is_image_build_or_job_log(&argv))
                 && !crate::invocation_policy::requests_passthrough(&argv)
                 && eligible(command)
             {
@@ -422,7 +423,10 @@ fn stage_after_line_limit(pipeline: &[u8]) -> Option<Vec<u8>> {
             };
         }
         match last_stage(command) {
-            Some((earlier, stage)) if keeps_whole_lines(stage) => command = earlier,
+            Some((earlier, stage)) if keeps_whole_lines(stage) => {
+                command = earlier;
+                whole = false;
+            }
             _ => return None,
         }
     }
@@ -452,8 +456,8 @@ fn limits_lines(stage: &[u8]) -> bool {
 /// Commands whose filters drop known noise line by line, so they also work on a
 /// part of the output.
 fn reports_line_by_line(words: &[Vec<u8>]) -> bool {
-    const PROGRAMS: &[u8] = b"biome bun bunx cargo eslint go jest mocha npm npx pnpm pytest tsc \
-        turbo uv uvx vitest yarn";
+    const PROGRAMS: &[u8] = b"biome bun bunx cargo dotnet eslint go gradle gradlew jest mocha mvn \
+        mvnw npm npx phpunit pnpm pytest swift tsc turbo uv uvx vitest xcodebuild yarn";
     let is_listed = |word: &[u8]| {
         crate::catalog::is_word(PROGRAMS, crate::catalog::command_basename_bytes(word))
     };
@@ -463,6 +467,18 @@ fn reports_line_by_line(words: &[Vec<u8>]) -> bool {
         .collect();
     let inner = &crate::process::invocation::classify(&argv).logical_argv[0];
     is_listed(&words[0]) || words[0].ends_with(b"timeout") && is_listed(inner.as_bytes())
+}
+
+/// `docker build`, `docker buildx build` and `gh run view 1 --log-failed`. Their
+/// filters leave out whole steps, so lines that a `grep` picked stay as they are.
+fn is_image_build_or_job_log(argv: &[&[u8]]) -> bool {
+    match argv {
+        [b"docker", b"build", ..] | [b"docker", b"buildx", b"build", ..] => true,
+        [b"gh", b"run", b"view", options @ ..] => options
+            .iter()
+            .any(|option| matches!(*option, b"--log" | b"--log-failed")),
+        _ => false,
+    }
 }
 
 /// Cuts a pipeline at its last `|` outside quotes.
