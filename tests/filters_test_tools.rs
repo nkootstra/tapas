@@ -2215,3 +2215,65 @@ FAILED test_cart.py::test_total
         }
     }
 }
+
+#[test]
+fn pytest_shows_a_log_record_once() {
+    // A quiet run that hides the summary, with a logging handler on stderr.
+    let report = r#"FF                                                                       [100%]
+=================================== FAILURES ===================================
+___________________________________ test_save ___________________________________
+>       assert 1 == 2
+E       assert 1 == 2
+test_app.py:9: AssertionError
+----------------------------- Captured stderr call -----------------------------
+INFO:app.db:connected to db1
+printed by the test
+WARNING:app.db:two
+lines
+INFO:app.db:connected to db1
+INFO:app.db:connected to db1
+ERROR:app.db:not in the log
+------------------------------ Captured log call -------------------------------
+INFO     app.db:test_app.py:5 connected to db1
+WARNING  app.db:test_app.py:7 two
+lines
+INFO     app.db:test_app.py:8 connected to db1
+___________________________________ test_load ___________________________________
+>       assert 0
+E       assert 0
+test_app.py:13: AssertionError
+----------------------------- Captured stderr call -----------------------------
+ERROR:app.db:boom
+Traceback (most recent call last):
+ZeroDivisionError: division by zero
+------------------------------ Captured log call -------------------------------
+2026-12-25 10:38:01.204 ERROR    MainThread app.db:test_app.py:12 boom
+Traceback (most recent call last):
+ZeroDivisionError: division by zero
+"#;
+    let shown = r#"test_save
+>       assert 1 == 2
+E       assert 1 == 2
+test_app.py:9: AssertionError
+Captured stderr call
+printed by the test
+INFO:app.db:connected to db1
+ERROR:app.db:not in the log
+Captured log call
+INFO     app.db:test_app.py:5 connected to db1
+WARNING  app.db:test_app.py:7 two
+lines
+INFO     app.db:test_app.py:8 connected to db1
+test_load
+>       assert 0
+E       assert 0
+test_app.py:13: AssertionError
+Captured log call
+2026-12-25 10:38:01.204 ERROR    MainThread app.db:test_app.py:12 boom
+Traceback (most recent call last):
+ZeroDivisionError: division by zero
+"#;
+    let output =
+        test_tools::dispatch_streams_argv(&[b"pytest"], report.as_bytes(), b"", 1, false).unwrap();
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), shown);
+}
