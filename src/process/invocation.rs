@@ -142,7 +142,7 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
         unwrap_direct(argv, 2, b"--gemfile", b"--keep-file-descriptors", b"")
     } else if command == b"php"
         && let Some(script) = unwrap_direct(argv, 1, PHP_VALUE, PHP_BOOLEAN, b"")
-        && (is_any(basename(&script[0]), b"composer phpunit pest")
+        && (is_any(basename(&script[0]), b"composer phpunit phpstan pest")
             || basename(&script[0]) == b"artisan" && equals_at(script, 1, b"test"))
     {
         Some(script)
@@ -335,6 +335,10 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
     if command == b"artisan" {
         // The server, the console and generators that ask questions.
         return subcommand != b"test";
+    }
+    if command == b"phpstan" {
+        // Opens a page in the browser and keeps watching.
+        return has_any_arg(argv, b"--pro --fix --watch");
     }
     if command == b"pest" {
         return has_any_arg(argv, b"--watch --init");

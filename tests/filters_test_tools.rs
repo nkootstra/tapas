@@ -1429,6 +1429,67 @@ fn phpunit_keeps_failures_and_totals_of_finished_runs() {
 }
 
 #[test]
+fn phpstan_names_each_file_and_repeated_finding_once() {
+    let report = concat!(
+        " 0/3 [░░░░░░░░░░]   0%\n 3/3 [▓▓▓▓▓▓▓▓▓▓] 100%\n\n",
+        " ------ ------------------------------------------- \n",
+        "  Line   src/Cart.php                                \n",
+        " ------ ------------------------------------------- \n",
+        "         File has no strict types.                   \n",
+        "         🪪  app.strictTypes                         \n",
+        "  4      Method Cart::items() has parameter $ids     \n",
+        "         with no value type.                         \n",
+        "         🪪  missingType.iterableValue               \n",
+        "         💡  See:                                    \n",
+        "         https://phpstan.org/blog/solving-phpstan-   \n",
+        "         no-value-type                               \n",
+        "  12     Undefined variable: $total                  \n",
+        "         🪪  variable.undefined                      \n",
+        "  20     Undefined variable: $total                  \n",
+        "         🪪  variable.undefined                      \n",
+        "  21     Unused.                                     \n",
+        "         💡  See: a.md                               \n",
+        "         No namespace.                               \n",
+        " ------ ------------------------------------------- \n\n",
+        " ------ ---------------------------- \n",
+        "  Line   src/Order.php (in context of \n",
+        "         class App\\Shop)              \n",
+        " ------ ---------------------------- \n",
+        "  9      Call to an undefined method. \n",
+        "         💡  Did you mean sum()?      \n",
+        " ------ ---------------------------- \n\n",
+        " [ERROR] Found 5 errors                \n\n",
+    );
+    let expected = concat!(
+        "src/Cart.php:12, 20 Undefined variable: $total [variable.undefined]\n",
+        "src/Cart.php\n",
+        " File has no strict types. [app.strictTypes]\n",
+        "4 Method Cart::items() has parameter $ids with no value type. ",
+        "[missingType.iterableValue]\n",
+        "  See: https://phpstan.org/blog/solving-phpstan-no-value-type\n",
+        "21 Unused.\n  See: a.md\n No namespace.\n",
+        "src/Order.php:9 Call to an undefined method. (in context of class App\\Shop)\n",
+        "  Did you mean sum()?\n",
+        " [ERROR] Found 5 errors",
+    );
+    for argv in [
+        &[b"vendor/bin/phpstan".as_slice(), b"analyse"][..],
+        &[b"composer", b"stan"],
+    ] {
+        let output =
+            test_tools::dispatch_streams_argv(argv, report.as_bytes(), b"", 1, false).unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+    }
+
+    // A run that was stopped halfway a table.
+    let stopped = report.split_once("  12  ").unwrap().0;
+    let argv: &[&[u8]] = &[b"phpstan"];
+    let output =
+        test_tools::dispatch_streams_argv(argv, stopped.as_bytes(), b"", 1, false).unwrap();
+    assert_eq!(output.stdout, stopped.as_bytes());
+}
+
+#[test]
 fn rspec_progress_and_documentation_preserve_failures_and_summaries() {
     let progress = concat!(
         "\nRandomized with seed 7\n",
