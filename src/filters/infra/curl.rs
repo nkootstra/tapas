@@ -1,7 +1,8 @@
 use crate::filters::{is_newline, is_space, starts_with_any};
 
-/// Removes connection and TLS notes, byte counts and certificates from a verbose
-/// trace. Headers and every other `*` line, errors among them, stay.
+/// Removes handshake steps, byte counts and encoded certificates from a verbose
+/// trace. Headers, the address and TLS version of the connection, whose
+/// certificate it is and until when, and every unknown `*` line stay.
 pub(super) fn compact_curl_trace(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let mut in_certificate = false;
@@ -43,7 +44,6 @@ fn is_connection_noise(line: &[u8]) -> bool {
         &[
             b"*   Trying ".as_slice(),
             b"* Trying ",
-            b"* Connected to ",
             b"* Connection #",
             b"* Closing connection",
             b"* closing connection #",
@@ -58,7 +58,6 @@ fn is_connection_noise(line: &[u8]) -> bool {
             b"* Mark bundle ",
             b"* TLSv",
             b"* (304) ",
-            b"* SSL connection using ",
             b"* SSL certificate verify ok",
             b"*  SSL certificate verify ok",
             b"*   SSL certificate verify ok",
@@ -68,14 +67,6 @@ fn is_connection_noise(line: &[u8]) -> bool {
             b"* using HTTP",
             b"* [HTTP/",
             b"* Server certificate:",
-            b"*  subject:",
-            b"*   subject:",
-            b"*  issuer:",
-            b"*   issuer:",
-            b"*  start date:",
-            b"*   start date:",
-            b"*  expire date:",
-            b"*   expire date:",
             b"*  common name:",
             b"*   common name:",
             b"*  subjectAltName:",
@@ -93,7 +84,15 @@ fn is_connection_noise(line: &[u8]) -> bool {
     )
 }
 
-/// Summarizes one request on one line, with the response headers below it.
+/// Headers that curl adds to each request on its own.
+fn is_default_header(line: &[u8]) -> bool {
+    strip_prefix_ignore_ascii_case(line, b"> Host:").is_some()
+        || strip_prefix_ignore_ascii_case(line, b"> User-Agent: curl/").is_some()
+        || line.eq_ignore_ascii_case(b"> Accept: */*")
+}
+
+/// Summarizes one request on one line, with the facts of its connection and the
+/// headers that curl was told to send and received below it.
 /// Redirects, several requests and interim responses get the trace instead.
 pub(super) fn compact_curl(trace: &[u8]) -> Vec<u8> {
     let mut method = b"".as_slice();
@@ -145,7 +144,9 @@ pub(super) fn compact_curl(trace: &[u8]) -> Vec<u8> {
     output.push(b'\n');
     for raw in trace.split(is_newline) {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
-        let header = line.starts_with(b"< ") && !line.starts_with(b"< HTTP/") && line.len() > 2;
+        let sent = line.starts_with(b"> ") && !is_curl_request_line(line);
+        let received = line.starts_with(b"< ") && !line.starts_with(b"< HTTP/");
+        let header = (sent || received) && line.len() > 2 && !is_default_header(line);
         let note = line.starts_with(b"*") && line != b"*" && !is_connection_noise(line);
         if header || note {
             append_line(&mut output, line);

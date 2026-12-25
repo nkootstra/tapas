@@ -57,7 +57,11 @@ fn verbose_curl_with_body_and_trace_preserves_both_descriptors() {
     .unwrap();
     assert_eq!(output.stdout, stdout);
     assert!(contains(&output.stderr, b"HTTP/2 200"));
-    assert!(!contains(&output.stderr, b"TLSv1.3"));
+    assert!(contains(
+        &output.stderr,
+        b"expire date: Jun 30 23:59:59 2024 GMT"
+    ));
+    assert!(!contains(&output.stderr, b"TLS handshake"));
     assert!(output.stderr.len() < stderr.len());
 }
 
@@ -80,13 +84,16 @@ fn repeated_verbose_curl_is_byte_exact() {
 }
 
 #[test]
-fn curl_keeps_error_lines_and_drops_connection_notes() {
+fn curl_keeps_errors_the_address_and_own_headers() {
     let trace = concat!(
         "*   Trying 127.0.0.1:443...\n",
         "* Connected to example.test (127.0.0.1) port 443\n",
         "*  SSL certificate verify ok.\n",
         "> GET /big HTTP/1.1\n",
         "> Host: example.test\n",
+        "> User-Agent: curl/8.7.1\n",
+        "> Accept: */*\n",
+        "> X-Tenant: north\n",
         "< HTTP/1.1 200 OK\n",
         "< content-length: 900\n",
         "* transfer closed with 800 bytes remaining to read\n",
@@ -103,7 +110,7 @@ fn curl_keeps_error_lines_and_drops_connection_notes() {
 
     assert_eq!(
         String::from_utf8(compact.stderr).unwrap(),
-        "curl GET example.test/big -> HTTP/1.1 200 OK\n< content-length: 900\n* transfer closed with 800 bytes remaining to read\n"
+        "curl GET example.test/big -> HTTP/1.1 200 OK\n* Connected to example.test (127.0.0.1) port 443\n> X-Tenant: north\n< content-length: 900\n* transfer closed with 800 bytes remaining to read\n"
     );
 }
 
@@ -123,7 +130,7 @@ fn curl_only_compacts_one_classic_fact_complete_verbose_trace() {
     assert_eq!(compact.evidence, EvidenceClass::FactComplete);
     assert_eq!(
         compact.stderr,
-        b"curl GET example.test/ -> HTTP/2 503\n< content-type: text/plain\n"
+        b"curl GET example.test/ -> HTTP/2 503\n* Connected to example.test (127.0.0.1) port 443\n< content-type: text/plain\n"
     );
 
     let marked_trace = b"* Connected to example.test (127.0.0.1) port 443\n> GET / HTTP/2\n{ [5 bytes data]\n< HTTP/2 503\n} [5 bytes data]\n";
