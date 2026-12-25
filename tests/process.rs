@@ -1228,6 +1228,7 @@ fn expanded_output_shaping_policies_remain_byte_exact() {
         &["ninja", "-C", "out", "-v"],
         &["ninja", "-C", "out", "-t", "commands"],
         &["just", "--dry-run", "deploy"],
+        &["flake8", "--show-source", "src"],
         &["composer", "install", "--dry-run"],
         &["./gradlew", "build", "--dry-run"],
         &["rspec", "--dry-run", "-fd"],

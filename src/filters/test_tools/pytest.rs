@@ -75,6 +75,32 @@ pub(super) fn apply_pytest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+/// `--tb=long` asks for the whole source of each function in a traceback.
+pub(super) fn requests_sources(argv: &[&[u8]]) -> bool {
+    argv.contains(&b"--tb=long".as_slice())
+        || argv
+            .windows(2)
+            .any(|pair| pair == [b"--tb".as_slice(), b"long"])
+}
+
+/// Shortens only what is above the failures.
+pub(super) fn compact_above_failures(stdout: &[u8]) -> Option<Vec<u8>> {
+    let mut start = 0;
+    for line in stdout.split_inclusive(is_newline) {
+        let title = strip_ansi(line);
+        if matches!(
+            framed_title(title.trim_ascii_end(), b"===="),
+            Some(b"FAILURES" | b"ERRORS")
+        ) {
+            let mut output = compact_failures(&stdout[..start]);
+            output.extend_from_slice(&stdout[start..]);
+            return Some(output);
+        }
+        start += line.len();
+    }
+    None
+}
+
 /// Drops what pytest tells about itself above the tests. A plugin can print
 /// other lines there.
 fn without_header(report: &[u8]) -> Vec<u8> {
