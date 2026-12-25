@@ -129,3 +129,155 @@ fn column(source: &[u8], width: usize) -> usize {
     }
     column + width.saturating_sub(cells)
 }
+
+/// Yamllint prints a path and indented rows, or `path:line:column: text`.
+pub(super) fn classify_yamllint(input: &[u8]) -> Option<RecognizedStream> {
+    let mut findings = Findings::default();
+    let mut path = Vec::new();
+    for raw in input.split(is_newline) {
+        let clean = strip_ansi_csi(raw);
+        let line = clean.trim_ascii_end();
+        let Some(row) = line.strip_prefix(b"  ") else {
+            if split_location(line, true).is_some() && !findings.found {
+                return classify_concise(input);
+            }
+            path = line.to_vec();
+            continue;
+        };
+        let place = row.iter().position(|byte| *byte == b' ')?;
+        let text = row[place..].trim_ascii_start();
+        let level = text.iter().position(|byte| *byte == b' ')?;
+        let is_place = row[..place]
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || *byte == b':');
+        if path.is_empty() || !is_place {
+            return None;
+        }
+        let message = text[level..].trim_ascii_start();
+        findings.add(
+            &path,
+            &row[..place],
+            &[&text[..level], b" ", message].concat(),
+        );
+    }
+    findings
+        .found
+        .then(|| RecognizedStream::Diagnostics(findings.finish()))
+}
+
+/// Markdownlint puts a space after the place, and has a column for some rules:
+/// `README.md:3:81 error MD013/line-length Line length`.
+pub(super) fn classify_markdownlint(input: &[u8]) -> Option<RecognizedStream> {
+    let mut findings = Findings::default();
+    for raw in input.split(is_newline) {
+        let clean = strip_ansi_csi(raw);
+        let line = clean.trim_ascii_end();
+        let finding = line.iter().enumerate().find_map(|(index, byte)| {
+            let rest = &line[index + 1..];
+            let end = rest
+                .iter()
+                .position(|byte| !byte.is_ascii_digit() && *byte != b':')?;
+            (*byte == b':' && index > 0 && rest[0].is_ascii_digit() && rest[end] == b' ')
+                .then(|| (&line[..index], &rest[..end], &rest[end + 1..]))
+        });
+        if let Some((path, place, text)) = finding {
+            findings.add(path, place, text);
+        } else if !line.is_empty() {
+            findings.line(line);
+        }
+    }
+    findings
+        .found
+        .then(|| RecognizedStream::Diagnostics(findings.finish()))
+}
+
+/// Ty prints a header, the place, and the source with labels under it. Keeps
+/// the labels, which often hold the types, and drops the source.
+pub(super) fn classify_ty(input: &[u8]) -> Option<RecognizedStream> {
+    let mut findings = Findings::default();
+    let mut header = Vec::new();
+    for raw in input.split(is_newline) {
+        let clean = strip_ansi_csi(raw);
+        let line = clean.trim_ascii_end();
+        let text = line.trim_ascii_start();
+        if let Some(place) = text.strip_prefix(b"--> ") {
+            if header.is_empty() {
+                findings.append_to_note(place);
+            } else {
+                let place = [place, b":"].concat();
+                let (path, place, _) = split_location(&place, true)?;
+                findings.add(path, place, &header);
+                header.clear();
+            }
+        } else if starts_with_any(line, &[b"error[".as_slice(), b"warning[", b"info["]) {
+            header = line.to_vec();
+        } else if let Some(label) = frame_label(line) {
+            if !label.is_empty() {
+                findings.note(&[b"    ", label].concat());
+            }
+        } else if header.is_empty() && starts_with_any(line, &[b"info: ".as_slice(), b"help: "]) {
+            findings.note(&[b"    ", line].concat());
+        } else if split_location(line, true).is_some() && !findings.found {
+            return classify_concise(input);
+        } else if !line.is_empty() {
+            findings.line(line);
+        }
+    }
+    findings
+        .found
+        .then(|| RecognizedStream::Diagnostics(findings.finish()))
+}
+
+/// Clang and gcc: `path:line:column: error: text` with the source below it.
+pub(super) fn classify_compiler(input: &[u8]) -> Option<RecognizedStream> {
+    let mut findings = Findings::default();
+    let mut in_finding = false;
+    for raw in input.split(is_newline) {
+        let clean = strip_ansi_csi(raw);
+        let line = clean.trim_ascii_end();
+        if let Some((path, place, text)) = split_location(line, true)
+            && starts_with_any(
+                text,
+                &[
+                    b" error: ".as_slice(),
+                    b" warning: ",
+                    b" note: ",
+                    b" fatal error: ",
+                ],
+            )
+        {
+            findings.add(path, place, &text[1..]);
+            in_finding = true;
+        } else if in_finding && let Some(label) = frame_label(line) {
+            if !label.is_empty() {
+                findings.note(&[b"    | ", label].concat());
+            }
+        } else if !line.is_empty() {
+            findings.line(line);
+            in_finding = false;
+        }
+    }
+    findings
+        .found
+        .then(|| RecognizedStream::Diagnostics(findings.finish()))
+}
+
+/// The words in a line of quoted source, such as `  |  ^^^ Expected int`. The
+/// source itself (`12 | code`) has none.
+fn frame_label(line: &[u8]) -> Option<&[u8]> {
+    let line = line.trim_ascii_start();
+    let digits = line.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let rest = line[digits..].trim_ascii_start();
+    if digits > 0 && starts_with_any(rest, &[b"- ".as_slice(), b"+ "]) || rest == b"..." {
+        return Some(b"");
+    }
+    let rest = rest.strip_prefix(b"|")?;
+    if digits > 0 {
+        return Some(b"");
+    }
+    let markers = rest
+        .iter()
+        .take_while(|byte| b" |/_^~-".contains(byte))
+        .count();
+    Some(&rest[markers..])
+}

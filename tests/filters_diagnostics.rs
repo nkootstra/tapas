@@ -891,6 +891,112 @@ fn stylelint_rows_lose_only_their_padding() {
     );
 }
 
+#[test]
+fn yamllint_and_markdownlint_name_each_file_once() {
+    let (stdout, evidence) = lint_stdout(
+        &[b"yamllint", b"."],
+        concat!(
+            "./ci.yml\n",
+            "  1:1       warning  missing document start \"---\"  (document-start)\n",
+            "  3:81      error    line too long (90 > 80 characters)  (line-length)\n",
+            "  7:81      error    line too long (90 > 80 characters)  (line-length)\n",
+            "\n",
+        ),
+    );
+    assert_eq!(evidence, EvidenceClass::FactComplete);
+    assert_eq!(
+        stdout,
+        concat!(
+            "./ci.yml\n",
+            "  1:1 warning missing document start \"---\"  (document-start)\n",
+            "  3:81, 7:81 error line too long (90 > 80 characters)  (line-length)\n",
+        )
+    );
+    let (stdout, _) = lint_stdout(
+        &[b"markdownlint-cli2", b"*.md"],
+        concat!(
+            "a.md:3:81 error MD013/line-length Line length [Expected: 80; Actual: 166]\n",
+            "a.md:9 error MD040/fenced-code-language Fenced code blocks should have a language\n",
+        ),
+    );
+    assert_eq!(
+        stdout,
+        concat!(
+            "a.md\n",
+            "  3:81 error MD013/line-length Line length [Expected: 80; Actual: 166]\n",
+            "  9 error MD040/fenced-code-language Fenced code blocks should have a language\n",
+        )
+    );
+}
+
+#[test]
+fn ty_reports_keep_the_labels_and_drop_the_source() {
+    let (stdout, _) = lint_stdout(
+        &[b"ty", b"check"],
+        concat!(
+            "error[invalid-argument-type]: Argument to bound method `list.index` is incorrect\n",
+            "  --> app/a.py:11:24\n",
+            "   |\n",
+            "11 |     return items.index(key)\n",
+            "   |                        ^^^ Expected `str`, found `str | None`\n",
+            "info: Method defined here\n",
+            "    --> stdlib/builtins.pyi:3034:9\n",
+            "     |\n",
+            "3034 |     def index(self, value: _T) -> int:\n",
+            "     |         ^^^^^       --------- Parameter declared here\n",
+            "\n",
+            "error[unresolved-reference]: Name `nope` used when not defined\n",
+            "  --> app/a.py:24:5\n",
+            "   |\n",
+            "24 |     nope()\n",
+            "   |     ^^^^\n",
+            "\n",
+            "Found 2 diagnostics\n",
+        ),
+    );
+    assert_eq!(
+        stdout,
+        concat!(
+            "app/a.py\n",
+            "  11:24 error[invalid-argument-type]: Argument to bound method `list.index` is incorrect\n",
+            "    Expected `str`, found `str | None`\n",
+            "    info: Method defined here stdlib/builtins.pyi:3034:9\n",
+            "    Parameter declared here\n",
+            "  24:5 error[unresolved-reference]: Name `nope` used when not defined\n",
+            "Found 2 diagnostics\n",
+        )
+    );
+}
+
+#[test]
+fn compiler_reports_keep_suggestions_and_drop_the_source() {
+    let report = concat!(
+        "In file included from a.c:1:\n",
+        "a.c:6:18: warning: format specifies type 'int' but the argument has type 'char *' [-Wformat]\n",
+        "    6 |   printf(\"%d\\n\", \"x\");\n",
+        "      |           ~~     ^~~\n",
+        "      |           %s\n",
+        "a.c:8:16: error: too few arguments to function call, expected 2, have 1\n",
+        "    8 |   int r = add(1);\n",
+        "      |           ~~~  ^\n",
+        "1 warning and 1 error generated.\n",
+    );
+    let output =
+        diagnostics::dispatch_streams_argv(&[b"clang", b"a.c"], b"", report.as_bytes(), 1, false)
+            .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        concat!(
+            "In file included from a.c:1:\n",
+            "a.c\n",
+            "  6:18 warning: format specifies type 'int' but the argument has type 'char *' [-Wformat]\n",
+            "    | %s\n",
+            "  8:16 error: too few arguments to function call, expected 2, have 1\n",
+            "1 warning and 1 error generated.\n",
+        )
+    );
+}
+
 const BIOME_CHECK: &str = "src/blocks/index.ts:28:1 suppressions/unused ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
   ! Suppression comment has no effect. Remove the suppression or make sure you are suppressing the correct rule.

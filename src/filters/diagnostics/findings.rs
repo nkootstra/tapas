@@ -47,6 +47,18 @@ impl Findings {
         }
     }
 
+    /// Puts `text` behind the last line below a finding.
+    pub(super) fn append_to_note(&mut self, text: &[u8]) {
+        if let Some(row) = self.rows.last_mut()
+            && row.notes.pop().is_some()
+        {
+            row.notes.push(b' ');
+            append_line(&mut row.notes, text);
+        } else {
+            self.note(text);
+        }
+    }
+
     /// Takes a line under a finding with a known column. The source line and its
     /// `^^^` marker repeat what is in the file at that place, so both are dropped.
     pub(super) fn source_or_note(&mut self, line: &[u8]) {

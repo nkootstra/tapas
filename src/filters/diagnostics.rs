@@ -17,7 +17,10 @@ mod ruff;
 
 use biome::classify_biome;
 pub(in crate::filters) use biome::{compact_biome_diagnostics, has_biome_report};
-use concise::{classify_concise, classify_pyright, classify_shellcheck};
+use concise::{
+    classify_compiler, classify_concise, classify_markdownlint, classify_pyright,
+    classify_shellcheck, classify_ty, classify_yamllint,
+};
 use findings::Findings;
 use golangci_lint::classify_golangci_lint;
 use lint::{compact_lint, lint_reports_findings, matches_lint};
@@ -124,6 +127,12 @@ pub(crate) fn dispatch_streams_decision(
         b"rubocop" => Some((false, classify_rubocop)),
         b"flake8" | b"pylint" | b"oxlint" => Some((false, classify_concise)),
         b"pyright" | b"basedpyright" => Some((false, classify_pyright)),
+        b"yamllint" => Some((false, classify_yamllint)),
+        b"markdownlint" | b"markdownlint-cli2" => Some((false, classify_markdownlint)),
+        b"ty" => Some((false, classify_ty)),
+        b"cc" | b"c++" | b"gcc" | b"g++" | b"clang" | b"clang++" => {
+            Some((false, classify_compiler))
+        }
         b"shellcheck" => Some((
             false,
             if stdout.starts_with(b"\nIn ") || stdout.starts_with(b"\x1b") {
