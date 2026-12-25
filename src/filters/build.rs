@@ -158,12 +158,10 @@ fn dispatch_known(
             StreamFilterDecision::Applied(output)
         });
     }
-    // The reason of a failure can be in lines that no filter knows, so these
-    // reports lose only what is known to be routine.
-    if exit_code != 0
-        && (docker::route(command, argv)
-            || docker::pull_route(command, argv)
-            || matches!(command, b"gradle" | b"gradlew" | b"mvn" | b"mvnw"))
+    // What a task or a program printed can be what was asked for, or the reason
+    // of a failure, so these reports lose only what is known to be routine.
+    if matches!(command, b"gradle" | b"gradlew" | b"mvn" | b"mvnw")
+        || exit_code != 0 && (docker::route(command, argv) || docker::pull_route(command, argv))
     {
         return Ok(
             match super::test_tools::compact_script_streams(stdout, stderr) {
@@ -286,26 +284,6 @@ fn dispatch_known(
             &compact_dotnet,
         ));
     }
-    if matches!(command, b"gradle" | b"gradlew")
-        && (matches_gradle(stdout) || matches_gradle(stderr))
-    {
-        return Ok(StreamFilterDecision::compact_report(
-            stdout,
-            stderr,
-            exit_code,
-            &matches_gradle,
-            &compact_gradle,
-        ));
-    }
-    if matches!(command, b"mvn" | b"mvnw") && (matches_maven(stdout) || matches_maven(stderr)) {
-        return Ok(StreamFilterDecision::compact_report(
-            stdout,
-            stderr,
-            exit_code,
-            &matches_maven,
-            &compact_maven,
-        ));
-    }
     if matches!(command, b"pnpm" | b"npx" | b"bunx")
         && (has_package_prelude(stdout) || has_package_prelude(stderr))
     {
@@ -391,9 +369,8 @@ mod warnings;
 use dotnet::{compact_dotnet, compact_evidence, has_recognized_failure, matches_build_output};
 use exact::trim_ascii_start;
 use frontend::{compact_build_output, matches_build_compact};
-use java::{compact_gradle, compact_maven, matches_maven};
 use native::compact_build;
-use package_tool::{compact_package_tool, matches_gradle};
+use package_tool::compact_package_tool;
 
 #[cfg(test)]
 mod tests {
