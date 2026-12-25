@@ -266,6 +266,28 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
                 || !boolean_option_enabled(argv, b"--no-stream", None).unwrap_or(false);
         }
     }
+    if command == b"swift" {
+        // Anything else runs a program: `swift run`, `swift a.swift` or the REPL.
+        return !argv.get(1).map(bytes).is_some_and(|argument| {
+            is_any(
+                argument,
+                b"build test package format sdk --version -version --help -h",
+            )
+        });
+    }
+    if command == b"turbo" {
+        return argv
+            .iter()
+            .skip(1)
+            .map(bytes)
+            .take_while(|argument| *argument != b"--")
+            .any(|argument| {
+                let task = argument.rsplit(|byte| *byte == b'#').next();
+                task.is_some_and(|task| {
+                    is_any(task, b"dev serve start watch login link gen generate")
+                })
+            });
+    }
     if is_any(command, b"bat batcat") {
         return option_value(argv, b"--paging").is_some_and(|value| value == b"always");
     }

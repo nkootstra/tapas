@@ -624,6 +624,12 @@ fn lifecycle_policies_inherit_interactive_and_unbounded_commands() {
         &["batcat", "--paging", "always", "README.md"][..],
         &["ctest", "--repeat=until-fail:3"][..],
         &["ctest", "--repeat", "until-fail:3"][..],
+        &["swift"][..],
+        &["swift", "run", "server"][..],
+        &["swift", "script.swift"][..],
+        &["turbo", "dev"][..],
+        &["turbo", "run", "lint", "web#dev"][..],
+        &["turbo", "watch", "build"][..],
     ] {
         let args = args.iter().map(OsString::from).collect::<Vec<_>>();
         assert_eq!(classify_stream(&args), StreamDecision::Inherit, "{args:?}");
@@ -646,6 +652,10 @@ fn lifecycle_policies_inherit_interactive_and_unbounded_commands() {
         &["docker", "stats", "--no-stream=true"][..],
         &["bat", "--paging=auto", "README.md"][..],
         &["ctest", "--output-on-failure"][..],
+        &["swift", "build"][..],
+        &["swift", "test", "--filter", "A"][..],
+        &["turbo", "run", "build", "--filter=web", "--", "dev"][..],
+        &["xcodebuild", "test", "-scheme", "App"][..],
     ] {
         let args = args.iter().map(OsString::from).collect::<Vec<_>>();
         assert_eq!(classify_stream(&args), StreamDecision::Capture, "{args:?}");

@@ -105,6 +105,8 @@
     "legacy_stream_environment_opt_out": "tests/process.rs::recognized_non_tty_streaming_compacts_by_default_with_a_legacy_opt_out",
     "live_stream_default": "tests/process.rs::recognized_non_tty_streaming_compacts_by_default_with_a_legacy_opt_out",
     "playwright_interactive_inherit": "tests/process.rs::lifecycle_policies_inherit_interactive_and_unbounded_commands",
+    "swift_program_inherit": "tests/process.rs::lifecycle_policies_inherit_interactive_and_unbounded_commands",
+    "turbo_persistent_inherit": "tests/process.rs::lifecycle_policies_inherit_interactive_and_unbounded_commands",
     "vite_lifecycle_inherit": "tests/process.rs::lifecycle_policies_inherit_interactive_and_unbounded_commands"
   },
   "auto_wrap_commands": {
