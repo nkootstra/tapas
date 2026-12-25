@@ -1217,6 +1217,8 @@ fn biome_check_keeps_each_diagnostic_header_with_its_message_and_the_summary() {
         "src/blocks/index.ts:28:1 suppressions/unused ! Suppression comment has no effect. Remove the suppression or make sure you are suppressing the correct rule.\n",
         "src/normalize.ts format × Formatter would have printed the following content:\n",
         "src/main.ts:3:5 lint/style/useConst  FIXABLE × This let declares a variable that is only assigned once.\n",
+        "  i 'root' is never reassigned.\n",
+        "  i Safe fix: Use const instead.\n",
         "The number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\n",
         "Diagnostics not shown: 12.\n",
         "Checked 342 files in 31ms. No fixes applied.\n",
@@ -1231,6 +1233,27 @@ fn biome_check_keeps_each_diagnostic_header_with_its_message_and_the_summary() {
             Vec::new(),
             EvidenceClass::FactComplete,
         )
+    );
+}
+
+#[test]
+fn biome_hints_name_the_other_place_and_are_printed_once() {
+    let finding = |path: &str, line: u8, first: u8| {
+        format!(
+            "{path}:{line}:3 lint/suspicious/noDuplicateObjectKeys ━━━━━━━━━━\n\n  × This property is overwritten.\n  \n    2 │ a │ b\n  > {line} │   b: 1,\n      │   ^^^^\n  \n  i The first b was here:\n  \n    2 │ const a = {{\n  > {first} │   b: 0,\n      │   ^^^^\n    5 │ }}\n  \n  i Remove one of them.\n  \n\n"
+        )
+    };
+    let report = format!(
+        "{}{}Found 2 errors.\n",
+        finding("a.js", 9, 3),
+        finding("b.js", 8, 4)
+    );
+    let output =
+        diagnostics::dispatch_streams_argv(&[b"biome", b"lint"], report.as_bytes(), b"", 1, false)
+            .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "a.js:9:3 lint/suspicious/noDuplicateObjectKeys × This property is overwritten.\n  i The first b was here: (line 3)\n  i Remove one of them.\nb.js:8:3 lint/suspicious/noDuplicateObjectKeys × This property is overwritten.\n  i The first b was here: (line 4)\nFound 2 errors.\n"
     );
 }
 

@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::RecognizedStream;
 use crate::filters::{append_line, find_subslice, strip_ansi};
 
@@ -50,12 +52,16 @@ enum Line {
 
 /// Biome's default reporter prints each diagnostic as a header ending in a
 /// rule of `━`, then an indented message, code frame, diff and hints. Keep the
-/// header and its first message line; drop the frames. `accept` sees every
-/// other kind of line and may refuse the whole text.
+/// header with its message and each distinct hint once; drop the frames. A hint
+/// about another place, as in "The first b was here:", gets the line its frame
+/// marks. `accept` sees every other kind of line and may refuse the whole text.
 fn compact(text: &str, mut accept: impl FnMut(Line) -> bool) -> Option<Vec<u8>> {
     let mut output = Vec::with_capacity(text.len() / 4);
     let mut pending_header: Option<&str> = None;
     let mut in_diagnostic = false;
+    let mut place = "";
+    let mut hint: Option<Hint> = None;
+    let mut printed = HashSet::new();
     for raw in text.split('\n') {
         // Biome indents the blank lines inside a diagnostic too.
         if raw.is_empty() {
@@ -66,9 +72,19 @@ fn compact(text: &str, mut accept: impl FnMut(Line) -> bool) -> Option<Vec<u8>> 
         if line.is_empty() {
             continue;
         }
+        if in_diagnostic && let Some(marked) = frame_line(line) {
+            if let Some(hint) = &mut hint
+                && hint.line.is_empty()
+            {
+                hint.line = marked;
+            }
+            continue;
+        }
+        flush_hint(&mut output, hint.take(), &mut printed);
         if let Some(header) = diagnostic_header(line) {
             flush_header(&mut output, pending_header.take(), None);
             pending_header = Some(header);
+            place = header.split(' ').next().unwrap_or_default();
             in_diagnostic = true;
             if !accept(Line::Diagnostic) {
                 return None;
@@ -76,6 +92,12 @@ fn compact(text: &str, mut accept: impl FnMut(Line) -> bool) -> Option<Vec<u8>> 
         } else if in_diagnostic && raw.starts_with(char::is_whitespace) {
             if let Some(header) = pending_header.take() {
                 flush_header(&mut output, Some(header), Some(line.trim_start()));
+            } else {
+                hint = Some(Hint {
+                    text: line,
+                    line: "",
+                    place,
+                });
             }
         } else {
             let kind = if is_summary(line) {
@@ -93,8 +115,53 @@ fn compact(text: &str, mut accept: impl FnMut(Line) -> bool) -> Option<Vec<u8>> 
             in_diagnostic = false;
         }
     }
+    flush_hint(&mut output, hint, &mut printed);
     flush_header(&mut output, pending_header, None);
     Some(output)
+}
+
+#[derive(Clone, Copy)]
+struct Hint<'a> {
+    text: &'a str,
+    /// The line number that the code frame below the hint marks.
+    line: &'a str,
+    /// The `path:line:column` of the diagnostic.
+    place: &'a str,
+}
+
+/// Returns the line number a row of a code frame or diff marks with `>`, or
+/// nothing for its other rows. `None` when the text is no such row.
+fn frame_line(line: &str) -> Option<&str> {
+    let (gutter, _) = line.split_once('│')?;
+    let gutter = gutter.trim();
+    let marked = gutter.strip_prefix('>');
+    let number = marked.unwrap_or(gutter).trim_start();
+    number
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || byte == b' ')
+        .then_some(if marked.is_some() { number } else { "" })
+}
+
+fn flush_hint<'a>(
+    output: &mut Vec<u8>,
+    hint: Option<Hint<'a>>,
+    printed: &mut HashSet<(&'a str, &'a str)>,
+) {
+    let Some(Hint { text, line, place }) = hint else {
+        return;
+    };
+    let same_line = place.split(':').nth(1) == Some(line);
+    let line = if same_line { "" } else { line };
+    if !printed.insert((text, line)) {
+        return;
+    }
+    output.extend_from_slice(text.as_bytes());
+    if !line.is_empty() {
+        output.extend_from_slice(b" (line ");
+        output.extend_from_slice(line.as_bytes());
+        output.push(b')');
+    }
+    output.push(b'\n');
 }
 
 fn diagnostic_header(line: &str) -> Option<&str> {
