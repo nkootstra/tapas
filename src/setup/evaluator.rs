@@ -332,8 +332,11 @@ fn wrap_commands(
     cwd: Option<&[u8]>,
     auto: bool,
 ) -> io::Result<Option<Vec<u8>>> {
-    let Some(commands) = command_list::split(call) else {
-        return Ok(None);
+    // Auto mode reviews every command, so there none may stay unknown.
+    let commands = if auto {
+        command_list::split(call).unwrap_or_default()
+    } else {
+        command_list::split_leading(call)
     };
     if target.rewrites_local_reads_only() && read_launcher().is_none() {
         return Ok(None);

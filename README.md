@@ -504,10 +504,12 @@ name could then act as an option. A variable that starts an argument needs a `/`
 after it, and a command that starts with a variable or has one inside an option is
 left unwrapped. Codex does not rewrite commands with variables, unquoted wildcards
 or `~`.
-Tapas leaves the whole call alone when it contains command substitution,
-`${...}`, a heredoc, groups, comments, loops, conditionals, `exec`, `eval` or a
-background `&`. A heredoc with a quoted marker, such as `<<'EOF'`, is fine: its
-text stays as written and commands after it are wrapped. In auto mode, every command in the list must be a read-only form
+Tapas stops at `${...}`, a heredoc, a group, a comment, a loop, a conditional, `exec`
+or `eval`: it still wraps the commands before it, and leaves the rest of the call
+alone. A background `&` leaves the whole call alone. A heredoc with a quoted marker,
+such as `<<'EOF'`, is fine: its text stays as written and commands after it are
+wrapped. So is a one-line `$(...)`; the command that contains it stays as written.
+In auto mode, a call with any syntax that stops Tapas is left alone, and every command in the list must be a read-only form
 or plain `cd`, `echo`, `pwd`, `true` or `NAME=value`. Plain uses of `cat`, `cut`,
 `head`, `sed -n` with line numbers, `sort`, `tail`, `tr`, `uniq` and `wc`, and
 pipelines of read-only commands, may stand in the list too, and stay as written.

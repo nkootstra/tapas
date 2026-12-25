@@ -1012,6 +1012,25 @@ fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
             "cat <<\"END\" > a && @git diff\n$(git log\nEND\n\n@git status",
             "python3 - <<'EOF' &&\ngit diff\nEOF\n@git status",
             "@git status; cat <<'EOF'\ngit diff\nEOF",
+            // Only the commands before syntax that Tapas does not know.
+            "@git status && echo $(git diff; ls)",
+            "@git status && echo `git diff`",
+            "@git status; { git diff; } > out",
+            "@git status; cat <<EOF\ngit diff\nEOF",
+            "@git status; cat <<-'EOF'\ngit diff\n\tEOF\ngit log",
+            "@git status; cat <<'EOF'x\ngit diff\nEOF\ngit log\nEOFx",
+            "@git status; cat <<'A' <<'B'\nA\ngit diff\nB",
+            "@git status; cat <<'EOF' |\ngit diff\nEOF\nwc",
+            "@git status; cat <<'EOF' 'a\ngit diff\nEOF\nb'",
+            "@git status; cat <<'EOF' \\\n> out\ngit diff\nEOF",
+            "@git status; cat <<'EOF'\ngit diff",
+            "@git status; (git diff; ls) > out",
+            "@git status && for x in a b; do git diff; done > out",
+            "@git status || exec > out; git diff",
+            "D=$(git rev-parse --show-toplevel) && @git status",
+            "cd \"$(dirname \"$(ls a | head -1)\")\"; @git status",
+            "echo $(printf '%s' ')' \\) \"; git log; )\"); @git status",
+            "echo $((1 + (2 * 3))); @git status",
         ] {
             let stdout = hook(&marked.replace('@', ""));
             let expected = marked.replace('@', &format!("'{executable}' "));
@@ -1023,26 +1042,15 @@ fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
             assert!(stdout.contains(&expected), "{target}: {marked}: {stdout:?}");
         }
 
-        // Shell syntax that can hide a list boundary, redirect later output or
-        // repeat a command leaves the whole call as written.
+        // Nothing is wrapped after shell syntax that can hide a list boundary,
+        // redirect later output or repeat a command.
         for command in [
             "cd web && unknown-tool --flag",
             "cd web && git log | head",
-            "git status && echo $(git diff; ls)",
-            "git status && echo `git diff`",
             "echo \"$(printf %s \"; git status; \")\"",
             "echo \"${x:-\"; git status; \"}\"",
             "echo $'\\'; git diff; ' 'a\\'",
             "(cd web; git status; ls) > out",
-            "git status; { git diff; } > out",
-            "git status; cat <<EOF\ngit diff\nEOF",
-            "git status; cat <<-'EOF'\ngit diff\n\tEOF\ngit log",
-            "git status; cat <<'EOF'x\ngit diff\nEOF\ngit log\nEOFx",
-            "git status; cat <<'A' <<'B'\nA\ngit diff\nB",
-            "git status; cat <<'EOF' |\ngit diff\nEOF\nwc",
-            "git status; cat <<'EOF' 'a\ngit diff\nEOF\nb'",
-            "git status; cat <<'EOF' \\\n> out\ngit diff\nEOF",
-            "git status; cat <<'EOF'\ngit diff",
             "echo x # it's\necho 'a; git diff; b' # it's",
             "eval 'exec > out'; git status",
             "sleep 1 & git status",
@@ -1058,6 +1066,11 @@ fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
             "> out exec; git status",
             "echo \\>& git diff; git status",
             "git status; echo 'open",
+            "git status && sleep 1 &",
+            "X=$(date +%s) exec > out; git status",
+            "$(echo exec) > out; git status",
+            "echo $(case x in x) echo;; esac; git diff; ls); git status",
+            "echo $(ls # it's )\n); git status",
         ] {
             assert!(hook(command).is_empty(), "{target}: {command}");
         }
