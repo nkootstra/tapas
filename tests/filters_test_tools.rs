@@ -3278,3 +3278,22 @@ fn failed_ctest_runs_drop_only_passed_tests() {
         test_tools::dispatch_streams_argv(&[b"ctest"], stopped.as_bytes(), b"", 1, false).unwrap();
     assert_eq!(output.evidence, EvidenceClass::ByteExact);
 }
+
+#[test]
+fn playwright_install_keeps_only_the_progress_of_a_stopped_download() {
+    let bar = |blocks, percent| format!("|{:<8}| {percent:>3}% of 1.4 MiB\n", "■".repeat(blocks));
+    let output = |log: &str| {
+        let argv = [&b"playwright"[..], b"install"];
+        let output = test_tools::dispatch_streams_argv(&argv, log.as_bytes(), b"", 0, false);
+        String::from_utf8(output.unwrap().stdout).unwrap()
+    };
+    let start =
+        "Downloading FFmpeg (playwright ffmpeg v1013) from https://cdn.example/ffmpeg.zip\n";
+    let done = "FFmpeg (playwright ffmpeg v1013) downloaded to /cache/ffmpeg-1013\n";
+    let finished = [start, &bar(0, 0), &bar(4, 50), &bar(8, 100), done].concat();
+    let stopped = [start, &bar(0, 0), &bar(4, 50), "Error: socket hang up\n"].concat();
+    assert_eq!(
+        output(&(finished + &stopped)),
+        [start, done, start, &bar(4, 50), "Error: socket hang up\n"].concat()
+    );
+}

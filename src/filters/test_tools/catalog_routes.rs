@@ -73,6 +73,31 @@ pub(super) fn compact_ctest_in_script(input: &[u8]) -> Option<Vec<u8>> {
     (output.len() < input.len()).then_some(output)
 }
 
+/// Drops the progress of browsers that Playwright downloaded. The last progress of
+/// a download that stopped stays.
+pub(super) fn compact_browser_downloads(input: &[u8]) -> Option<Vec<u8>> {
+    find_subslice(input, "■| 100% of ".as_bytes())?;
+    let mut output = Vec::with_capacity(input.len());
+    let mut lines = input.split_inclusive(is_newline).peekable();
+    while let Some(line) = lines.next() {
+        let done = is_download_progress(line)
+            && lines.peek().is_some_and(|next| {
+                is_download_progress(next) || find_subslice(next, b" downloaded to ").is_some()
+            });
+        if !done {
+            output.extend_from_slice(line);
+        }
+    }
+    Some(output)
+}
+
+/// `|■■■■■■■■        |  50% of 1.4 MiB`
+fn is_download_progress(line: &[u8]) -> bool {
+    let text = strip_ansi(line);
+    let text = text.trim_ascii();
+    text.starts_with(b"|") && text.ends_with(b"iB") && find_subslice(text, b"% of ").is_some()
+}
+
 /// Without `--reporter` the output tells whether a text reporter ran.
 pub(super) fn playwright_route(argv: &[&[u8]]) -> bool {
     reporter(argv).is_none_or(|reporter| matches!(reporter, b"list" | b"line" | b"dot"))

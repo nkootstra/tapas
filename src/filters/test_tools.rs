@@ -105,6 +105,7 @@ fn compact_tools_of(script: Script, input: &[u8]) -> Vec<u8> {
         deno::compact,
         ruby::compact_in_script,
         catalog_routes::compact_ctest_in_script,
+        catalog_routes::compact_browser_downloads,
         dependabot::compact_in_script,
     ] {
         if let Some(compacted) = compact(&output) {
@@ -263,6 +264,17 @@ pub(crate) fn dispatch_streams_decision(
                 short_stderr,
                 EvidenceClass::FactComplete,
             ))
+        });
+    }
+    if command == b"playwright" && arg1 == b"install" && !lossless {
+        // `--with-deps` installs system packages first.
+        return Ok(match compact_script_streams(stdout, stderr) {
+            Some([stdout, stderr]) => StreamFilterDecision::Applied(StreamFilterOutput::new(
+                stdout,
+                stderr,
+                EvidenceClass::FactComplete,
+            )),
+            None => StreamFilterDecision::Unchanged,
         });
     }
     if command == b"playwright" && arg1 == b"test" {
