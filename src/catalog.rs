@@ -80,6 +80,7 @@ pub const AUTO_WRAP_COMMANDS: &[&str] = &[
     "tofu",
     "tree",
     "tsc",
+    "unittest",
     "uv",
     "uvx",
     "vite",
@@ -171,6 +172,7 @@ pub const WRAPPER_COMMANDS: &[&str] = &[
     "tree",
     "tsc",
     "turbo",
+    "unittest",
     "uv",
     "uvx",
     "vite",
@@ -264,6 +266,7 @@ pub const COMPACT_ROUTES: &[&str] = &[
     "prisma:prisma_migrate",
     "playwright:playwright_test",
     "pytest:pytest",
+    "unittest:unittest",
     "ruff:ruff",
     "mypy:mypy",
     "pip/pip3:pip_install",
@@ -363,6 +366,7 @@ pub(crate) const TEST_TOOLS_FILTER_COMMANDS: &[&[u8]] = &[
     b"yarn",
     b"bun",
     b"turbo",
+    b"unittest",
 ];
 pub(crate) const LISTING_FILTER_COMMANDS: &[&[u8]] = &[
     b"find", b"tree", b"ls", b"du", b"wc", b"env", b"rg", b"grep", b"bat", b"batcat", b"diff",

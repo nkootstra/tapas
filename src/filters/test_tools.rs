@@ -25,7 +25,7 @@ pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
         return false;
     };
     let arg1 = argv.get(1).copied().unwrap_or_default();
-    if matches!(command, b"nextest" | b"rspec")
+    if matches!(command, b"nextest" | b"rspec" | b"unittest")
         || command == b"cargo" && arg1 == b"nextest" && argv.get(2) == Some(&b"run".as_slice())
         || command == b"dotnet" && arg1 == b"test"
     {
@@ -117,6 +117,12 @@ pub(crate) fn dispatch_streams_decision(
             return Ok(StreamFilterDecision::Passthrough);
         }
         return Ok(compact_owned_streams(stdout, stderr, nextest::compact));
+    }
+    if command == b"unittest" {
+        if lossless || crate::invocation_policy::requests_passthrough(argv) {
+            return Ok(StreamFilterDecision::Passthrough);
+        }
+        return Ok(compact_owned_streams(stdout, stderr, unittest::compact));
     }
     if command == b"rspec" {
         if lossless
@@ -361,6 +367,7 @@ mod pytest;
 mod rspec;
 mod script;
 mod tsc;
+mod unittest;
 
 use super::build::dotnet;
 use cargo::{apply_cargo_test, matches_cargo_test};
