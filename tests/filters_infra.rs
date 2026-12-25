@@ -6,15 +6,15 @@ use common::fixture;
 fn docker_and_kubectl_logs_match_the_pinned_oracle() {
     let input = fixture("docker_logs.txt");
     let expected = concat!(
-        "INFO  starting server on :8080\n",
-        "INFO  connected to postgres\n",
-        "INFO  GET /health 200 2ms ×5\n",
-        "WARN  slow query: SELECT * FROM users WHERE id=123 (512ms)\n",
-        "INFO  GET /api/users 200 45ms ×3\n",
-        "ERROR failed to connect to redis: connection refused ×4\n",
-        "INFO  redis reconnected\n",
-        "INFO  GET /health 200 1ms ×4\n",
-        "INFO  shutting down gracefully\n",
+        "2026-04-19T08:42:01Z INFO  starting server on :8080\n",
+        "08:42:01 INFO  connected to postgres\n",
+        "08:42:05 INFO  GET /health 200 2ms ×5\n",
+        "08:42:10 WARN  slow query: SELECT * FROM users WHERE id=123 (512ms)\n",
+        "08:42:15 INFO  GET /api/users 200 45ms ×3\n",
+        "08:42:20 ERROR failed to connect to redis: connection refused ×4\n",
+        "08:42:25 INFO  redis reconnected\n",
+        "08:42:30 INFO  GET /health 200 1ms ×4\n",
+        "08:42:35 INFO  shutting down gracefully\n",
     );
     for argv in [
         &[b"docker".as_slice(), b"logs", b"app"][..],
@@ -619,5 +619,5 @@ fn log_compaction_keeps_date_labels_and_standalone_timestamps() {
         b"2026-08-01-schema migrated\n2026-08-02-schema migrated\n2026-08-02 10:00:00\n2026-08-02T10:00:00Z-error failed\n2026-08-02T10:00:00.123+02:00 ready\n2026-08-02 10:00:00,456+0200 ready\n2026-08-02T10:00:00+02 ready\n2026-08-02T08:00:01Z ready\n",
         b"", 0, false,
     ).unwrap();
-    assert_eq!(output.stdout, "2026-08-01-schema migrated\n2026-08-02-schema migrated\n2026-08-02 10:00:00\n2026-08-02T10:00:00Z-error failed\nready ×4\n".as_bytes());
+    assert_eq!(output.stdout, "2026-08-01-schema migrated\n2026-08-02-schema migrated\n2026-08-02 10:00:00\n2026-08-02T10:00:00Z-error failed\n2026-08-02T10:00:00+02:00 ready ×4 until 2026-08-02T08:00:01Z\n".as_bytes());
 }

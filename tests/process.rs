@@ -731,8 +731,14 @@ fn recognized_non_tty_streaming_compacts_by_default_with_a_legacy_opt_out() {
     let program = command.path().to_str().expect("UTF-8 fake command path");
     let filtered = tapas(&[program, "logs", "-f", "api"], b"", &[]);
     assert_eq!(filtered.status.code(), Some(42));
-    assert_eq!(filtered.stdout, "INFO ready ×2\n".as_bytes());
-    assert_eq!(filtered.stderr, "WARN retry ×2\n".as_bytes());
+    assert_eq!(
+        filtered.stdout,
+        "2026-08-01 10:00:00 INFO ready ×2 until 10:00:01\n".as_bytes()
+    );
+    assert_eq!(
+        filtered.stderr,
+        "2026-08-01 10:00:00 WARN retry ×2 until 10:00:01\n".as_bytes()
+    );
 
     for legacy_value in ["1", "anything"] {
         let legacy = tapas(
@@ -774,7 +780,7 @@ fn compose_up_streams_state_and_deduplicates_prefixed_logs_per_side() {
     assert_eq!(output.status.code(), Some(23));
     assert_eq!(
         output.stdout,
-        "Attaching to api-1\napi-1| INFO ready ×2\n".as_bytes()
+        "Attaching to api-1\napi-1| 2026-08-01 10:00:00 INFO ready ×2 until 10:00:01\n".as_bytes()
     );
     assert_eq!(
         output.stderr,
@@ -959,7 +965,7 @@ fn streaming_preserves_signals_and_descendant_pipe_diagnostics() {
     let started = Instant::now();
     let output = tapas(&[program, "logs", "-f", "api"], b"", &[]);
     assert!(started.elapsed() < Duration::from_secs(3));
-    assert_eq!(output.stdout, b"ready\n");
+    assert_eq!(output.stdout, b"2026-08-01 10:00:00 ready\n");
     assert_eq!(
         output.stderr,
         b"(tapas: output incomplete; descendants kept stdout/stderr open after child exit)\n"

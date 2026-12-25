@@ -7,8 +7,7 @@ use std::time::{Duration, Instant};
 use super::capture::{self, DRAIN_GRACE, READ_BUFFER_BYTES};
 use super::unix;
 use crate::filters::{
-    find_subslice, normalize_log_line, rfind_subslice, strip_ansi_csi as strip_ansi, test_tools,
-    timestamp_end,
+    LogRun, find_subslice, rfind_subslice, strip_ansi_csi as strip_ansi, test_tools,
 };
 
 const MAX_LINE_BYTES: usize = 64 * 1024;
@@ -508,7 +507,10 @@ mod tests {
         side.feed(b"dy\n2026-08-01 10:00:01 INFO ready\nnext\n", &mut output)
             .unwrap();
         side.finish(&mut output).unwrap();
-        assert_eq!(output, "INFO ready ×2\nnext\n".as_bytes());
+        assert_eq!(
+            output,
+            "2026-08-01 10:00:00 INFO ready ×2 until 10:00:01\nnext\n".as_bytes()
+        );
 
         let mut side = StreamSide::new(StreamKind::Logs {
             compose: false,
