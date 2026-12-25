@@ -130,7 +130,7 @@ fn dispatch_known(
             StreamFilterDecision::Applied(output)
         });
     }
-    if exit_code != 0 && docker::route(command, argv) {
+    if exit_code != 0 && (docker::route(command, argv) || docker::pull_route(command, argv)) {
         return Ok(
             match super::test_tools::compact_script_streams(stdout, stderr) {
                 Some([stdout, stderr]) => StreamFilterDecision::Applied(StreamFilterOutput::new(

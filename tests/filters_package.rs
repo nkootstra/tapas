@@ -861,3 +861,69 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         .windows(needle.len())
         .any(|window| window == needle)
 }
+
+#[test]
+fn scripts_leave_out_installed_packages_unless_something_follows_them() {
+    let input = "composer install\n\
+        Package operations: 2 installs, 0 updates, 0 removals\n\
+        \x20 - Downloading psr/log (3.0.2)\n\
+        \x20 - Installing psr/log (3.0.2): Extracting archive\n\
+        \x20 - Installing acme/hooks (1.0.0): Extracting archive\n\
+        Generating autoload files\n\
+        bundle install\n\
+        Fetching gem metadata from https://rubygems.org/..\n\
+        Using rake 13.2.1\n\
+        Fetching json 2.9.1\n\
+        Installing json 2.9.1 with native extensions\n\
+        Fetching prism 1.4.0 (arm64-darwin)\n\
+        Installing prism 1.4.0 (arm64-darwin)\n\
+        Installing pg 1.5.9 with native extensions\n\
+        Gem::Ext::BuildError: ERROR: Failed to build gem native extension.\n\
+        Using Ruby 3.4.1 for this build\n\
+        docker push acme/app\n\
+        4bcff63911fc: Preparing\n\
+        4bcff63911fc: Layer already exists\n\
+        4bcff63911fc: unexpected EOF\n";
+    let output = tapas::filters::build::dispatch_streams_argv(
+        &[b"make", b"setup"],
+        input.as_bytes(),
+        b"",
+        2,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "composer install\n\
+        Package operations: 2 installs, 0 updates, 0 removals\n\
+        \x20 - Installing acme/hooks (1.0.0): Extracting archive\n\
+        Generating autoload files\n\
+        bundle install\n\
+        Fetching gem metadata from https://rubygems.org/..\n\
+        Installing pg 1.5.9 with native extensions\n\
+        Gem::Ext::BuildError: ERROR: Failed to build gem native extension.\n\
+        Using Ruby 3.4.1 for this build\n\
+        docker push acme/app\n\
+        4bcff63911fc: unexpected EOF\n"
+    );
+
+    // Other programs print similar lines.
+    let deploy = "Using Python 3.11.4\nUsing kubectl 1.29.2\nFetching schema 2.1\n\
+        \x20 - Installing seed data for tenant (eu-west-1)\n\
+        \x20 - Installing seed data for tenant (us-east-1)\n\
+        WARNING: the deploy key expires soon\n\
+        Requirement already satisfied: six in /x/site-packages (1.16.0)\n";
+    let output = tapas::filters::build::dispatch_streams_argv(
+        &[b"make", b"deploy"],
+        deploy.as_bytes(),
+        b"",
+        0,
+        false,
+    )
+    .unwrap();
+    let kept = deploy.split("Requirement").next().unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{kept}Satisfied 1: six (1.16.0)\n")
+    );
+}

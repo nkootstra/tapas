@@ -81,6 +81,7 @@ fn compact_tools_of(script: Script, input: &[u8]) -> Vec<u8> {
         apple::compact_in_script,
         apt::compact_in_script,
         pip::compact_in_script,
+        installs::compact_in_script,
         diagnostics::compact_hooks,
         sphinx::compact_in_script,
         codeql::compact_in_script,
@@ -475,7 +476,7 @@ mod unittest;
 use super::build::{apple, docker, dotnet, java, maven_script, sphinx};
 use super::diagnostics::{self, checks, codeql};
 use super::infra::dependabot;
-use super::package::{apt, pip};
+use super::package::{apt, installs, pip};
 use cargo::{apply_cargo_test, matches_cargo_test};
 use go::{apply_go_test, matches_go_test};
 use javascript::{apply_js_test, compact_js_test, matches_js_test};
