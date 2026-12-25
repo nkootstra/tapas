@@ -1396,7 +1396,11 @@ fn cargo_names_the_other_manifests_of_a_repeated_warning_once() {
 
 #[test]
 fn dotnet_shows_a_repeated_warning_once_with_its_files() {
-    let input = "/r/src/Lib/Model/A.cs(2,3): warning CA1819: Use a list [/r/src/Lib/Lib.csproj]\n\
+    let input = "     1>Project \"/r/App.slnx\" (1) is building \"/r/src/Lib/Lib.csproj\" (4:2) on node 1 (default targets).\n   \
+                 4:2>CoreClean:\n         Creating directory \"obj/Debug/net9.0/\".\n     \
+                 3>Done Building Project \"/r/src/Core.csproj\" (default targets).\n     \
+                 4>Done Building Project \"/r/src/Lib/Lib.csproj\" (default targets) -- FAILED.\n\
+                 /r/src/Lib/Model/A.cs(2,3): warning CA1819: Use a list [/r/src/Lib/Lib.csproj]\n\
                  /r/src/Lib/Model/A.cs(5,1): warning CS8625: Cannot be null. [/r/src/Lib/Lib.csproj]\n\
                  /r/src/Lib/A.cs(7,1): error CS1002: ; expected [/r/src/Lib/Lib.csproj]\n\
                  /r/src/Lib/B.cs(4,1): warning CA1819: Use a list [/r/src/Lib/Lib.csproj]\n\
@@ -1409,7 +1413,8 @@ fn dotnet_shows_a_repeated_warning_once_with_its_files() {
             .unwrap();
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "warning CA1819: Use a list (in /r/src/Lib/)\n  Model/A.cs(2,3)(9,3)\n  B.cs(4,1)\n\
+        "     4>Done Building Project \"/r/src/Lib/Lib.csproj\" (default targets) -- FAILED.\n\
+         warning CA1819: Use a list (in /r/src/Lib/)\n  Model/A.cs(2,3)(9,3)\n  B.cs(4,1)\n\
          /r/src/Lib/Model/A.cs(5,1)(6,1): warning CS8625: Cannot be null.\n\
          /r/src/Lib/A.cs(7,1): error CS1002: ; expected\n\
          /r/src/Lib/B.cs(7,1): error CS1002: ; expected\n\
