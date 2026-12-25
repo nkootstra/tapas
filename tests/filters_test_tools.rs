@@ -1192,6 +1192,56 @@ fn playwright_prints_an_error_once_when_a_retry_repeats_it() {
 }
 
 #[test]
+fn published_packages_lose_their_file_list_and_packed_ones_keep_it() {
+    // Cut from npm 10.9 and from nx, which uses its own frame.
+    let npm = concat!(
+        "npm notice\nnpm notice 📦  cart@1.0.0\nnpm notice Tarball Contents\n",
+        "npm notice 17B dist/a.js\nnpm notice 1.2kB package.json\nnpm notice Tarball Details\n",
+        "npm notice name: cart\nnpm notice version: 1.0.0\nnpm notice filename: cart-1.0.0.tgz\n",
+        "npm notice package size: 593 B\nnpm notice unpacked size: 1.3 kB\n",
+        "npm notice shasum: 1ecda10b\nnpm notice integrity: sha512-ZCyu[...]w==\n",
+        "npm notice total files: 2\nnpm notice\nnpm warn publish no README\n",
+        "npm notice Publishing to https://registry.npmjs.org/ with tag latest\n",
+        "npm error code E403\n",
+    );
+    let nx = npm
+        .replace("npm notice Tarball Contents", "=== Tarball Contents ===")
+        .replace("npm notice Tarball Details", "=== Tarball Details ===")
+        .replace("npm notice Publishing", "Published")
+        .replace("npm notice ", "");
+    let run = |report: &str| {
+        let report = report.as_bytes();
+        let output =
+            test_tools::dispatch_streams_argv(&[b"npm", b"publish"], b"", report, 1, false);
+        String::from_utf8(output.unwrap().stderr).unwrap()
+    };
+    assert_eq!(
+        run(npm),
+        concat!(
+            "npm notice\nnpm notice 📦  cart@1.0.0\nnpm notice package size: 593 B\n",
+            "npm notice unpacked size: 1.3 kB\nnpm notice total files: 2\n",
+            "npm warn publish no README\n",
+            "npm notice Publishing to https://registry.npmjs.org/ with tag latest\n",
+            "npm error code E403\n",
+        )
+    );
+    assert_eq!(
+        run(&nx),
+        concat!(
+            "npm notice\n📦  cart@1.0.0\npackage size: 593 B\nunpacked size: 1.3 kB\n",
+            "total files: 2\nnpm warn publish no README\n",
+            "Published to https://registry.npmjs.org/ with tag latest\nnpm error code E403\n",
+        )
+    );
+    for packed in [
+        npm.replace("with tag latest", "with tag latest (dry-run)"),
+        npm.replace("npm notice Publishing to", "cart-1.0.0.tgz"),
+    ] {
+        assert_eq!(run(&packed), packed);
+    }
+}
+
+#[test]
 fn nextest_keeps_slow_leaky_and_flaky_tests_of_a_passing_run() {
     let input = concat!(
         "\x1b[32m    Starting\x1b[0m 1 test across 1 binary\n",
