@@ -125,9 +125,9 @@ fn copilot_hook_never_drops_a_message_from_stderr() {
         &home,
         "bash",
         "go test ./...",
-        "ok  \\texample.com/a\\t0.1s\\nok  \\texample.com/b\\t0.1s\\n<shellId: 0 completed with exit code 0>",
+        "ok  \\texample.com/a\\t0.1s\\nok  \\texample.com/b\\t0.1s\\nok  \\texample.com/c\\t0.1s\\n<shellId: 0 completed with exit code 0>",
     );
-    assert!(passed.contains("all tests passed"), "{passed}");
+    assert!(passed.contains("3 packages"), "{passed}");
 
     let failed = hook(
         &home,

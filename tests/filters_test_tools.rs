@@ -930,7 +930,7 @@ fn passing_report_is_compacted_beside_text_on_the_other_stream() {
     };
 
     let passed = run(0);
-    assert_eq!(passed.stdout, b"all tests passed\n");
+    assert_eq!(passed.stdout, report);
     assert_eq!(passed.stderr, notes);
 
     let failed = run(1);
@@ -1938,10 +1938,6 @@ fn passing_summary_with_nonzero_exit_is_preserved() {
 fn explicit_test_success_summaries_still_compact() {
     let cases: &[(&[&[u8]], &[u8])] = &[
         (&[b"pytest"], b"===== 2 passed in 0.01s =====\n"),
-        (
-            &[b"go", b"test"],
-            b"ok  \tgithub.com/example/math\t0.012s\n",
-        ),
         (&[b"jest"], b"Tests:       3 passed, 3 total\n"),
     ];
 
@@ -2027,6 +2023,7 @@ fn go_test_keeps_what_a_failing_test_printed() {
             "          hint: after a blank line\n",
             "    --- FAIL: TestTotals/two (0.00s)\n",
             "FAIL\texample.com/shop/cart\t0.7s\tcoverage: 40.0% of statements\n",
+            "ok printed\n",
             "ok  \texample.com/shop/ok\t0.3s\n",
         )
     );
@@ -2076,19 +2073,47 @@ fn go_test_keeps_messages_below_their_failed_test() {
 }
 
 #[test]
-fn passing_go_test_keeps_coverage() {
-    let input = concat!(
-        "ok  \texample.com/shop\t0.7s\n",
-        "ok  \texample.com/shop/cart\t0.2s\tcoverage: 41.2% of statements\n",
-        "\texample.com/shop/cmd\t\tcoverage: 0.0% of statements\n",
+fn passing_go_test_shows_what_did_not_run_and_what_asked_tests_printed() {
+    let run = |argv: &[&[u8]], report: &str| {
+        let output =
+            test_tools::dispatch_streams_argv(argv, report.as_bytes(), b"", 0, false).unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let nothing = concat!(
+        "testing: warning: no tests to run\n",
+        "PASS\n",
+        "ok  \texample.com/shop\t0.1s [no tests to run]\n",
     );
     assert_eq!(
-        compact_go_test(input),
-        concat!(
-            "all tests passed\n",
-            "ok  \texample.com/shop/cart\t0.2s\tcoverage: 41.2% of statements\n",
-            "example.com/shop/cmd\t\tcoverage: 0.0% of statements\n",
-        )
+        run(&[b"go", b"test", b"-run", b"Typo"], nothing),
+        nothing.replace("PASS\n", "")
+    );
+
+    let verbose = concat!(
+        "=== RUN   TestPays\n",
+        "    a_test.go:5: needs a database\n",
+        "--- SKIP: TestPays (0.00s)\n",
+        "=== RUN   TestBills\n",
+        "    a_test.go:5: needs a database\n",
+        "--- SKIP: TestBills (0.00s)\n",
+        "=== RUN   TestAdds\n",
+        "    a_test.go:9: total 41\n",
+        "--- PASS: TestAdds (0.00s)\n",
+        "database left running\n",
+        "PASS\n",
+        "ok  \texample.com/shop\t0.7s\tcoverage: 41.2% of statements\n",
+    );
+    let skipped = "    a_test.go:5: needs a database\n--- SKIP: TestBills, TestPays (2 tests)\n";
+    let printed = "    a_test.go:9: total 41\n--- PASS: TestAdds (0.00s)\n";
+    let rest = "database left running\n\
+                ok  \texample.com/shop\t0.7s\tcoverage: 41.2% of statements\n";
+    assert_eq!(
+        run(&[b"go", b"test", b"-v"], verbose),
+        format!("{rest}{skipped}")
+    );
+    assert_eq!(
+        run(&[b"go", b"test", b"-v", b"-run=TestAdds"], verbose),
+        format!("{printed}{rest}{skipped}")
     );
 }
 
