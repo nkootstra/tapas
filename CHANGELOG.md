@@ -2,6 +2,67 @@
 
 All notable changes to Tapas are recorded here.
 
+## [1.1.0](https://github.com/nkootstra/tapas/compare/v1.0.0...v1.1.0) - 2026-12-25
+
+### Minor changes
+
+- shorten failed image builds and image builds in scripts ([#489](https://github.com/nkootstra/tapas/pull/489))
+- shorten pip installs and pre-commit hooks in scripts ([#488](https://github.com/nkootstra/tapas/pull/488))
+- shorten linter reports printed by scripts and pre-commit ([#487](https://github.com/nkootstra/tapas/pull/487))
+- support just, tox and nox ([#486](https://github.com/nkootstra/tapas/pull/486))
+- shorten test reports printed by make and npm scripts ([#485](https://github.com/nkootstra/tapas/pull/485))
+- leave the file list out of published npm packages ([#484](https://github.com/nkootstra/tapas/pull/484))
+- print a Playwright error once when its retries repeat it ([#483](https://github.com/nkootstra/tapas/pull/483))
+- shorten Playwright runs inside scripts and CI logs ([#482](https://github.com/nkootstra/tapas/pull/482))
+- leave passed tests out of parallel pytest runs ([#481](https://github.com/nkootstra/tapas/pull/481))
+- shorten rails test ([#480](https://github.com/nkootstra/tapas/pull/480))
+- leave succeeded requests out of a Dependabot log ([#479](https://github.com/nkootstra/tapas/pull/479))
+- leave passed Ruby tests out of rake and job logs ([#478](https://github.com/nkootstra/tapas/pull/478))
+- shorten rspec and rubocop when the format has a short name ([#477](https://github.com/nkootstra/tapas/pull/477))
+- shorten tools run with bundle exec and php ([#476](https://github.com/nkootstra/tapas/pull/476))
+- show a long type once in a TypeScript error ([#475](https://github.com/nkootstra/tapas/pull/475))
+- show a repeated Kotlin warning once with its places ([#474](https://github.com/nkootstra/tapas/pull/474))
+- leave finished checks out of the failed steps of a job log ([#473](https://github.com/nkootstra/tapas/pull/473))
+- show paths in a job log from the root of the repository ([#472](https://github.com/nkootstra/tapas/pull/472))
+- show the calls of a repeated Python traceback once ([#470](https://github.com/nkootstra/tapas/pull/470))
+- leave finished CodeQL queries out of the failed steps of a job log ([#469](https://github.com/nkootstra/tapas/pull/469))
+- leave finished Maven work out of the failed steps of a job log ([#468](https://github.com/nkootstra/tapas/pull/468))
+- count repeated lines in the failed steps of a job log ([#467](https://github.com/nkootstra/tapas/pull/467))
+- leave finished Sphinx documents out of the failed steps of a job log ([#466](https://github.com/nkootstra/tapas/pull/466))
+- shorten the Turborepo tasks of a failed step in a job log ([#465](https://github.com/nkootstra/tapas/pull/465))
+- leave out which MSBuild node builds which project ([#463](https://github.com/nkootstra/tapas/pull/463))
+- show a repeated .NET warning once with its files ([#462](https://github.com/nkootstra/tapas/pull/462))
+- count passed Go packages of a failed run ([#461](https://github.com/nkootstra/tapas/pull/461))
+- add up the results of passed cargo test runs ([#460](https://github.com/nkootstra/tapas/pull/460))
+- leave out Deno's passed tests after a failed test file ([#459](https://github.com/nkootstra/tapas/pull/459))
+- show a cargo manifest warning once for all crates ([#458](https://github.com/nkootstra/tapas/pull/458))
+- fold long runs of captured pytest log records ([#457](https://github.com/nkootstra/tapas/pull/457))
+- leave installed apt packages out of the failed steps of a job log ([#456](https://github.com/nkootstra/tapas/pull/456))
+- leave passed Swift tests out of the failed steps of a job log ([#455](https://github.com/nkootstra/tapas/pull/455))
+- leave finished Gradle tasks out of the failed steps of a job log ([#454](https://github.com/nkootstra/tapas/pull/454))
+- shorten PHPUnit reports ([#453](https://github.com/nkootstra/tapas/pull/453))
+- count skipped tests of dotnet's testing platform by reason ([#452](https://github.com/nkootstra/tapas/pull/452))
+- shorten compiler messages of dotnet ([#451](https://github.com/nkootstra/tapas/pull/451))
+- leave passed Go tests out of the failed steps of a job log ([#450](https://github.com/nkootstra/tapas/pull/450))
+- group the output of pnpm -r by script ([#449](https://github.com/nkootstra/tapas/pull/449))
+- show a log record once in pytest reports ([#448](https://github.com/nkootstra/tapas/pull/448))
+- leave passed tests out of the failed steps of a job log ([#447](https://github.com/nkootstra/tapas/pull/447))
+- show only the failed steps when gh cannot name them ([#446](https://github.com/nkootstra/tapas/pull/446))
+- wrap commands with ${NAME} and lists such as src/{a,b}.rs ([#445](https://github.com/nkootstra/tapas/pull/445))
+- wrap commands after variables, env and time ([#444](https://github.com/nkootstra/tapas/pull/444))
+- filter commands that run under timeout ([#443](https://github.com/nkootstra/tapas/pull/443))
+- wrap commands that share a call with loops, groups or substitutions ([#442](https://github.com/nkootstra/tapas/pull/442))
+
+### Patch changes
+
+- make the release binary 6% smaller ([#471](https://github.com/nkootstra/tapas/pull/471))
+- show a swift error once when two compile stages report it ([#441](https://github.com/nkootstra/tapas/pull/441))
+- shorten biome reports that tail cut in the middle ([#440](https://github.com/nkootstra/tapas/pull/440))
+- wrap turbo, swift and xcodebuild in agent hooks ([#439](https://github.com/nkootstra/tapas/pull/439))
+- group turbo output by task when tail cut its start ([#438](https://github.com/nkootstra/tapas/pull/438))
+- remove color codes that gh prints as text in workflow logs ([#437](https://github.com/nkootstra/tapas/pull/437))
+- leave a variable set to a command's path alone ([#436](https://github.com/nkootstra/tapas/pull/436))
+
 ## [1.0.0](https://github.com/nkootstra/tapas/compare/v0.34.0...v1.0.0) - 2026-12-25
 
 ### Major changes
