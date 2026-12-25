@@ -173,7 +173,7 @@ pub fn classify_stream(argv: &[OsString]) -> StreamDecision {
         return decision;
     }
     if is_follow_logs(command, argv)
-        || (command == b"tsc" && has_any_arg(argv, b"--watch -w"))
+        || (is_any(command, b"tsc vue-tsc") && has_any_arg(argv, b"--watch -w"))
         || (is_any(command, b"jest vitest") && has_any_arg(argv, b"--watch --watchAll -w"))
         || (command == b"gh" && equals_at(argv, 1, b"run") && equals_at(argv, 2, b"watch"))
     {
@@ -186,7 +186,7 @@ pub fn classify_stream(argv: &[OsString]) -> StreamDecision {
 
     let watch_capable = is_any(
         command,
-        b"jest vitest tsc webpack nodemon pyright basedpyright",
+        b"jest vitest tsc vue-tsc webpack nodemon pyright basedpyright",
     );
     let js_runner = is_any(command, b"npm pnpm yarn bun bunx deno");
     let dev_server = is_any(command, b"vite next nuxt webpack");
@@ -329,17 +329,43 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
     if command == b"just" && has_any_arg(argv, b"--choose --edit -e --init") {
         return true;
     }
-    if is_any(command, b"turbo just") {
+    if command == b"lerna" && subcommand != b"run" {
+        // Versioning and publishing ask questions.
+        return true;
+    }
+    if command == b"nx"
+        && !is_any(
+            subcommand,
+            b"run run-many affected build test lint typecheck e2e --version --help",
+        )
+    {
+        // Generators and migrations ask questions, `nx graph` starts a server
+        // and any other word can be a task of the user's own.
+        return true;
+    }
+    if is_any(command, b"nx lerna") && has_any_arg(argv, b"--watch --ui --tui") {
+        return true;
+    }
+    if is_any(command, b"turbo just nx lerna") {
         return argv
             .iter()
             .skip(1)
             .map(bytes)
             .take_while(|argument| *argument != b"--")
             .any(|argument| {
+                let persistent =
+                    |task| is_any(task, b"dev serve start watch login link gen generate");
+                if command == b"nx" {
+                    // `web:serve:production` or `--targets=build,serve`
+                    let tasks = argument.rsplit(|byte| *byte == b'=').next();
+                    let tasks = tasks.unwrap_or_default();
+                    return match tasks.split(|byte| *byte == b':').nth(1) {
+                        Some(task) => persistent(task),
+                        None => tasks.split(|byte| *byte == b',').any(persistent),
+                    };
+                }
                 let task = argument.rsplit(|byte| *byte == b'#').next();
-                task.is_some_and(|task| {
-                    is_any(task, b"dev serve start watch login link gen generate")
-                })
+                task.is_some_and(persistent)
             });
     }
     if is_any(command, b"bat batcat") {

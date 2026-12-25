@@ -916,6 +916,7 @@ fn stream_dispatch_routes_direct_and_script_test_runners() {
         (&[b"mocha"], "mocha_failing.txt"),
         (&[b"node", b"--test"], "node_test_failing.txt"),
         (&[b"tsc", b"--noEmit"], "tsc_errors.txt"),
+        (&[b"vue-tsc", b"--noEmit"], "tsc_errors.txt"),
         (&[b"go", b"test", b"-v"], "go_test_v.txt"),
         (&[b"pytest", b"-v"], "pytest_failing.txt"),
         (&[b"npm", b"test"], "jest_failing.txt"),
@@ -2892,6 +2893,8 @@ fn task_runners_shorten_the_test_reports_between_their_own_lines() {
         &[b"nox"],
         &[b"tox"],
         &[b"deno", b"task", b"test"],
+        &[b"nx", b"run-many", b"-t", b"test"],
+        &[b"lerna", b"run", b"test"],
         &[b"npm", b"test"],
         &[b"npm", b"run", b"check"],
     ] {
