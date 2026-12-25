@@ -1,10 +1,13 @@
 use super::super::{append_line, find_subslice, starts_with_any};
+use super::{java::parse_maven_warning, warnings::group_warnings};
 
 /// Drops from a script's output what Maven logs about work that went well: the
 /// plan, downloads, goals that printed nothing of note and passed test classes.
-/// The goal and the test class that something else was printed after stay.
+/// Compiler warnings with the same text become one. The goal and the test class
+/// that something else was printed after stay.
 pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
     find_subslice(input, b"[INFO] --- ")?;
+    let input = &group_warnings(input, parse_maven_warning);
     let mut output = Vec::with_capacity(input.len());
     let mut goal: Option<&[u8]> = None;
     let mut test: Option<&[u8]> = None;

@@ -1456,6 +1456,50 @@ fn dotnet_shows_a_repeated_warning_once_with_its_files() {
 }
 
 #[test]
+fn repeated_warnings_keep_the_lines_below_them_and_their_files() {
+    let cases: [(&[&[u8]], &str, &str); 3] = [
+        (
+            &[b"dotnet", b"build"],
+            "/r/src/A/A.csproj : warning NU1903: Package 'X' 1.0 is vulnerable [/r/test/T.csproj]\n\
+             /r/src/B/B.csproj : warning NU1903: Package 'X' 1.0 is vulnerable [/r/test/T.csproj]\n\
+             /r/src/A/A.csproj : warning NU1903: Package 'X' 1.0 is vulnerable [/r/test/U.csproj]\n\
+             /r/src/A/A.csproj : error NU1605: Downgrade of 'Y' [/r/test/T.csproj]\n",
+            "warning NU1903: Package 'X' 1.0 is vulnerable (in /r/src/)\n  A/A.csproj\n  B/B.csproj\n\
+             /r/src/A/A.csproj : error NU1605: Downgrade of 'Y' [/r/test/T.csproj]\n",
+        ),
+        (
+            &[b"make", b"jar"],
+            "[INFO] --- compiler:3.16.0:compile (default-compile) @ core ---\n\
+             [WARNING] /r/core/A.java:[3,5] non-varargs call;\n  cast to Object\n\
+             [WARNING] /r/core/B.java:[4,1] non-varargs call;\n  cast to String\n\
+             [INFO] --- compiler:3.16.0:compile (default-compile) @ web ---\n\
+             [WARNING] /r/web/C.java:[7,9] non-varargs call;\n  cast to Object\n\
+             [WARNING] No tests [see docs] found: skipped\n",
+            "[INFO] --- compiler:3.16.0:compile (default-compile) @ core ---\n\
+             [WARNING] non-varargs call; (in /r/)\n  cast to Object\n  core/A.java:[3,5]\n  web/C.java:[7,9]\n\
+             [WARNING] /r/core/B.java:[4,1] non-varargs call;\n  cast to String\n\
+             [INFO] --- compiler:3.16.0:compile (default-compile) @ web ---\n\
+             [WARNING] No tests [see docs] found: skipped\n",
+        ),
+        (
+            &[b"make", b"apk"],
+            "> Task :app:compileKotlin\n\
+             w: file:///r/A.kt:3:5 Type mismatch:\n    expected String\n\
+             w: file:///r/B.kt:9:1 Type mismatch:\n    expected Boolean\n",
+            "> Task :app:compileKotlin\n\
+             w: file:///r/A.kt:3:5 Type mismatch:\n    expected String\n\
+             w: file:///r/B.kt:9:1 Type mismatch:\n    expected Boolean\n",
+        ),
+    ];
+    for (argv, input, expected) in cases {
+        // An unchanged output has no result.
+        let output = build::dispatch_streams_argv(argv, input.as_bytes(), b"", 0, false)
+            .map_or(input.as_bytes().to_vec(), |output| output.stdout);
+        assert_eq!(String::from_utf8(output).unwrap(), expected, "{argv:?}");
+    }
+}
+
+#[test]
 fn failed_image_build_shows_what_the_failed_step_ran() {
     let build = "#1 [internal] load build definition from Dockerfile\n\
         #1 transferring dockerfile: 227B done\n\
