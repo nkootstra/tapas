@@ -464,6 +464,40 @@ fn precommit_failed_hook_keeps_its_complete_body() {
 }
 
 #[test]
+fn prek_workspaces_and_wide_names_count_hooks_by_project() {
+    let row = |name: &str, columns: usize, status: &str| {
+        let dots = ".".repeat(79 - columns - status.len());
+        format!("{name}{dots}{status}\n")
+    };
+    let stdout = [
+        "× api\n",
+        &row("  ✅ 漢字", 9, "Passed"),
+        &row("  tests", 7, "Skipped"),
+        &row("  ❌ types", 10, "Failed"),
+        "  - hook id: types\n  - exit code: 1\n\n    a.py:1: bad type\n",
+        &row("  lint", 6, "Passed"),
+        "✓ web\n",
+        &row("  lint", 6, "Passed"),
+        "  - hook id: lint\n  - duration: 0.00s\n\n    1 file checked\n",
+        &row("  spelling", 10, "Passed"),
+    ]
+    .concat();
+    let output = diagnostics::dispatch_streams_argv(
+        &[b"prek", b"run", b"-a"],
+        stdout.as_bytes(),
+        b"",
+        1,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "× api\n  ❌ types Failed\n  - hook id: types\n  - exit code: 1\n    a.py:1: bad type\n\
+         ✓ web\n  lint Passed\n    1 file checked\npassed: 4 hooks\nskipped: tests\n"
+    );
+}
+
+#[test]
 fn prettier_colored_check_and_write_modes_match_compact_contract() {
     let colored = fixture("prettier_check_color.txt");
     let check = diagnostics::dispatch_streams_argv(

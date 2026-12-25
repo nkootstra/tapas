@@ -37,7 +37,7 @@ fn append_count(output: &mut Vec<u8>, label: &[u8], hooks: usize) {
     }
 }
 
-/// pre-commit pads every status line to at least this width.
+/// pre-commit and prek pad every status line to at least this width.
 const NARROWEST: usize = 79;
 
 /// Counts the hooks that passed in the output of a script.
@@ -52,7 +52,7 @@ pub(in crate::filters) fn compact_hooks(input: &[u8]) -> Option<Vec<u8>> {
         let clean = strip_ansi(raw);
         let line = clean.trim_ascii_end();
         // Other programs print shorter lines such as `Checking cache....Passed`.
-        if let Some(status) = hook_status(line).filter(|_| characters(line) >= NARROWEST) {
+        if let Some(status) = hook_status(line).filter(|_| widths(line).1 >= NARROWEST) {
             start.get_or_insert(begin);
             // What the last hook printed must stay below its failure.
             if status != b"Failed" {
@@ -75,13 +75,19 @@ fn scan_precommit(input: &[u8], output: &mut Vec<u8>, quiet: &mut Quiet) {
     let mut has_failed = false;
     // Every status line is padded to the same width. Another one is output of a
     // hook, such as `Applying 0001_initial...Passed`.
-    let mut width = None;
+    let mut width = (0, usize::MAX);
+    // For a workspace, prek indents everything below the name of a project.
+    let mut nested = false;
     for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = clean.trim_ascii_end();
+        let (least, most) = widths(line);
+        let both = (width.0.max(least), width.1.min(most));
         if let Some(status) = hook_status(line)
-            && *width.get_or_insert(characters(line)) == characters(line)
+            && both.0 <= both.1
         {
+            width = both;
+            nested |= line.starts_with(b" ");
             passed_hook = None;
             has_failed = status == b"Failed";
             if has_failed {
@@ -95,16 +101,24 @@ fn scan_precommit(input: &[u8], output: &mut Vec<u8>, quiet: &mut Quiet) {
                 if !quiet.skipped.is_empty() {
                     quiet.skipped.extend_from_slice(b", ");
                 }
-                quiet.skipped.extend_from_slice(hook_name(line, status));
+                quiet
+                    .skipped
+                    .extend_from_slice(hook_name(line, status).trim_ascii_start());
             }
             continue;
         }
-        // Wide characters in a name change the count. Its details must stay.
-        has_failed |= hook_status(line) == Some(b"Failed");
         if line.is_empty() || is_environment_setup(line) {
             continue;
         }
-        if !has_failed && starts_with_any(line, &[b"- hook id: ", b"- duration: "]) {
+        if nested && !line.starts_with(b" ") {
+            passed_hook = None;
+        }
+        let detail = if nested {
+            line.trim_ascii_start()
+        } else {
+            line
+        };
+        if !has_failed && starts_with_any(detail, &[b"- hook id: ", b"- duration: "]) {
             continue;
         }
         if let Some(hook) = passed_hook.take() {
@@ -114,8 +128,12 @@ fn scan_precommit(input: &[u8], output: &mut Vec<u8>, quiet: &mut Quiet) {
     }
 }
 
-fn characters(line: &[u8]) -> usize {
-    String::from_utf8_lossy(line).chars().count()
+/// The least and the most columns that a line can take. A character outside
+/// ASCII takes none, one or two.
+fn widths(line: &[u8]) -> (usize, usize) {
+    let text = String::from_utf8_lossy(line);
+    let ascii = text.bytes().filter(u8::is_ascii).count();
+    (ascii, ascii + 2 * (text.chars().count() - ascii))
 }
 
 fn is_environment_setup(line: &[u8]) -> bool {
