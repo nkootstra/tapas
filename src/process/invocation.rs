@@ -87,6 +87,19 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
         && let Some(module) = unwrap_subcommand(argv, 1, b"-m", PYTHON_VALUE, PYTHON_BOOLEAN)
     {
         Some(module)
+    } else if is_any(command, b"pdm hatch") && equals_at(argv, 1, b"run") {
+        unwrap_direct(argv, 2, b"-p --project", b"-s --site-packages", b"")
+    } else if command == b"coverage" && equals_at(argv, 1, b"run") {
+        unwrap_subcommand(&argv[1..], 1, b"-m", COVERAGE_VALUE, COVERAGE_BOOLEAN)
+    } else if is_any(command, b"c8 nyc") {
+        unwrap_direct(
+            argv,
+            1,
+            b"-r --reporter -x --exclude -n --include -e --extension -o --reports-dir \
+                --report-dir --temp-directory -t --temp-dir --src --cwd",
+            b"--all -a --check-coverage --clean --silent -s --source-map --cache",
+            b"",
+        )
     } else if command == b"uvx" {
         unwrap_direct(argv, 1, UVX_VALUE, UV_BOOLEAN, b"")
     } else if command == b"poetry" {
@@ -553,7 +566,7 @@ mod runners;
 use policy::{exact_output_reason, has_follow_arg, is_follow_logs};
 pub use policy::{is_raw_curl, requests_exact_output};
 use runners::{
-    PYTHON_BOOLEAN, PYTHON_VALUE, UV_BOOLEAN, UV_VALUE, UVX_VALUE, basename, bytes, equals_at,
-    has_any_arg, has_arg, is_any, is_any_ascii_case, unwrap_direct, unwrap_subcommand,
-    unwrap_timeout,
+    COVERAGE_BOOLEAN, COVERAGE_VALUE, PYTHON_BOOLEAN, PYTHON_VALUE, UV_BOOLEAN, UV_VALUE,
+    UVX_VALUE, basename, bytes, equals_at, has_any_arg, has_arg, is_any, is_any_ascii_case,
+    unwrap_direct, unwrap_subcommand, unwrap_timeout,
 };

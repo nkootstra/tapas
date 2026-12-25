@@ -263,7 +263,12 @@ pub const PIPE_DETECTORS: &[&str] = &[
 pub const TRANSPARENT_RUNNERS: &[&str] = &[
     "bundle exec",
     "bunx",
+    "c8",
+    "coverage run -m",
+    "hatch run",
     "npx",
+    "nyc",
+    "pdm run",
     "pnpm exec",
     "poetry run",
     "python -m",

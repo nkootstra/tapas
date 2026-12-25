@@ -7,6 +7,10 @@ pub(super) const UVX_VALUE: &[u8] =
 pub(super) const UV_BOOLEAN: &[u8] =
     b"--isolated --active --no-sync --locked --frozen --no-project --all-extras --no-dev \
     --no-progress --offline --all-groups --dev -q --quiet";
+pub(super) const COVERAGE_VALUE: &[u8] =
+    b"--concurrency --context --data-file --debug --include --omit --rcfile --source";
+pub(super) const COVERAGE_BOOLEAN: &[u8] =
+    b"-a --append --branch -L --pylib -p --parallel-mode --save-signal --timid";
 pub(super) const PYTHON_VALUE: &[u8] = b"-W -X";
 pub(super) const PYTHON_BOOLEAN: &[u8] = b"-b -B -d -E -I -O -q -s -u";
 
