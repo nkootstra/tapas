@@ -129,7 +129,15 @@ fn is_find_ls_line(line: &[u8]) -> bool {
         && line
             .get(inode_end)
             .is_some_and(|byte| matches!(byte, b' ' | b'\t'))
+        && nth_field(line, 2).is_some_and(is_mode)
         && field_remainder(line, 10).is_some()
+}
+
+/// Matches a mode such as `drwxr-xr-x`, optionally followed by `@` or `+`.
+fn is_mode(field: &[u8]) -> bool {
+    matches!(field.len(), 10 | 11)
+        && b"-dlbcps".contains(&field[0])
+        && field[1..10].iter().all(|byte| b"-rwxsStT".contains(byte))
 }
 
 pub(super) fn write_omission(output: &mut Vec<u8>, total: usize, shown: usize) {
@@ -141,6 +149,7 @@ pub(super) fn write_omission(output: &mut Vec<u8>, total: usize, shown: usize) {
     output.extend_from_slice(b" omitted; --raw for all");
 }
 
+use super::find::nth_field;
 use super::tree_pipe::{parse_ascii_tree_line, unicode_tree_line};
 
 #[cfg(test)]

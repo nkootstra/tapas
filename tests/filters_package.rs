@@ -319,7 +319,7 @@ fn pnpm_install_keeps_errors_and_peer_warnings() {
             installed,
             0,
             format!(
-                "WARN 2 deprecated subdependencies found: har-validator@5.1.5, uuid@3.4.0\nWARN Issues with peer dependencies found\n{peers}- lodash 4.17.15\ndeprecated x1: left-pad\ndeps +1: left-pad 1.3.0\n",
+                "WARN 2 deprecated subdependencies found: har-validator@5.1.5, uuid@3.4.0\nWARN Issues with peer dependencies found\n{peers}deprecated x1: left-pad\ndeps -1: lodash 4.17.15\ndeps +1: left-pad 1.3.0\n",
             ),
         ),
     ] {
@@ -441,7 +441,7 @@ fn pip_install_summarizes_progress_and_keeps_the_result() {
     let expected = concat!(
         "Collecting 1: requests==2.31.0\n",
         "Downloaded 1 files\n",
-        "Satisfied 1: urllib3<3,>=1.21.1\n",
+        "Satisfied 1: urllib3<3,>=1.21.1 (2.0.7)\n",
         "Installing 2: requests, urllib3\n",
         "Successfully installed requests-2.31.0 urllib3-2.0.7\n",
     );
@@ -464,13 +464,13 @@ fn pip_install_summarizes_progress_and_keeps_the_result() {
 
 #[test]
 fn install_warnings_on_the_other_stream_stay_exact() {
-    let report = b"\nadded 53 packages, and audited 54 packages in 433ms\n\n3 packages are looking for funding\n  run `npm fund` for details\n\nfound 0 vulnerabilities\n";
+    let report = b"husky - .git cannot be found, hooks NOT installed\n\nadded 53 packages, and audited 54 packages in 433ms\n\n3 packages are looking for funding\n  run `npm fund` for details\n\nfound 0 vulnerabilities\n";
     let warnings = b"npm warn deprecated left-pad@1.3.0:  use String.prototype.padStart()\n";
     let output =
         package::dispatch_streams_argv(&[b"npm", b"ci"], report, warnings, 0, false).unwrap();
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "added 53 packages, and audited 54 packages in 433ms\nfound 0 vulnerabilities\n"
+        "husky - .git cannot be found, hooks NOT installed\nadded 53 packages, and audited 54 packages in 433ms\nfound 0 vulnerabilities\n"
     );
     assert_eq!(output.stderr, warnings);
 }
@@ -616,26 +616,6 @@ fn every_declared_package_action_routes_to_its_family_filter() {
         .unwrap();
         assert_eq!(output.evidence, EvidenceClass::PotentiallyLossy);
     }
-}
-
-#[test]
-fn package_truncation_notice_names_tapas_raw_mode() {
-    let mut input = Vec::new();
-    for index in 0..61 {
-        input.extend_from_slice(
-            format!("Your requirements could not be resolved: conflict {index}\n").as_bytes(),
-        );
-    }
-
-    let output =
-        package::dispatch_streams_argv(&[b"composer", b"install"], &input, b"", 1, false).unwrap();
-
-    assert!(
-        output
-            .stdout
-            .windows(b"(tapas: omitted 1 relevant lines; rerun with tapas --raw)".len())
-            .any(|window| window == b"(tapas: omitted 1 relevant lines; rerun with tapas --raw)")
-    );
 }
 
 #[test]

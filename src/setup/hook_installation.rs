@@ -608,9 +608,20 @@ fn unsetup_with_remove(
     let owned_value = match read_ownership(ownership_path)? {
         Ownership::Missing => {
             let existing = read_optional(config_path, MAX_CONFIG_BYTES)?;
-            if existing.as_deref().is_some_and(|input| {
-                lossless::tapas_hook_count(input, *target).unwrap_or(usize::MAX) > 0
-            }) {
+            let existing = existing.unwrap_or_default();
+            let hooks = lossless::tapas_hook_count(&existing, *target);
+            // An unreadable file, such as JSON with comments, counts only when
+            // it mentions the hook command.
+            if hooks.is_err() && crate::filters::find_subslice(&existing, b"--hook-eval ").is_some()
+            {
+                writeln!(
+                    stderr,
+                    "{} is not valid JSON; no hook was removed",
+                    config_path.display()
+                )?;
+                return Ok(1);
+            }
+            if hooks.is_ok_and(|count| count > 0) {
                 stderr.write_all(
                     b"a Tapas-looking hook exists without valid ownership; no hook was removed\n",
                 )?;

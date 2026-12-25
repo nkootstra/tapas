@@ -106,7 +106,7 @@ fn emit_tree_entry(entries: &[TreeEntry<'_>], index: usize, output: &mut Vec<u8>
             .count();
         let all_files = direct_children_all_files(entries, child, child_end);
         if direct_count >= 4 && (child_entry.depth >= 2 || all_files) {
-            write_collapsed_dir(output, entries, child, child_end, direct_count, all_files);
+            write_collapsed_dir(output, entries, child, child_end, all_files);
         } else {
             emit_tree_entry(entries, child, output);
         }
@@ -172,9 +172,10 @@ fn write_collapsed_dir(
     entries: &[TreeEntry<'_>],
     index: usize,
     end: usize,
-    count: usize,
     all_files: bool,
 ) {
+    // Everything below the directory, also what its subdirectories hold.
+    let count = end - index - 1;
     let entry = entries[index];
     start_output_line(output);
     write_indent(output, entry.depth);
