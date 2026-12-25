@@ -26,7 +26,10 @@ pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
         return false;
     };
     let arg1 = argv.get(1).copied().unwrap_or_default();
-    if matches!(command, b"nextest" | b"phpunit" | b"rspec" | b"unittest")
+    if matches!(
+        command,
+        b"nextest" | b"phpunit" | b"pest" | b"rspec" | b"unittest"
+    ) || command == b"artisan" && arg1 == b"test"
         || command == b"cargo" && arg1 == b"nextest" && argv.get(2) == Some(&b"run".as_slice())
         || command == b"dotnet" && arg1 == b"test"
         || command == b"rails" && crate::process::invocation::is_rails_test(arg1)
@@ -191,7 +194,7 @@ pub(crate) fn dispatch_streams_decision(
         }
         return Ok(compact_owned_streams(stdout, stderr, unittest::compact));
     }
-    if matches!(command, b"phpunit" | b"composer") {
+    if matches!(command, b"phpunit" | b"pest" | b"artisan" | b"composer") {
         if lossless
             || !streams_are_utf8(stdout, stderr)
             || crate::invocation_policy::requests_passthrough(argv)

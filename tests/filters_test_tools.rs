@@ -2822,6 +2822,40 @@ fn scripts_keep_failures_and_printed_text_of_deno_test() {
 }
 
 #[test]
+fn pest_and_artisan_test_keep_failures_skips_and_totals() {
+    let report = "\u{1b}[39;1m\u{1b}[0m\n   PASS  Tests\\Unit\\RulesTest\n  \u{1b}[32m✓\u{1b}[39m it adds   0.01s  \n\n\
+                  \u{20}  FAIL  Tests\\Unit\\FileTest\n  ⨯ it reads a file   0.02s  \n  ✓ it writes   0.01s  \n\n\
+                  \u{20}  WARN  Tests\\Unit\\VideoTest\n  - it converts → No ffmpeg   0.01s  \n  \
+                  ────────────────────────────────────────\n   FAILED  Tests\\Unit\\FileTest > it reads a file\n  \
+                  Failed asserting that '\n  ✓ expected\n' is true.\n\n  at tests/Unit/FileTest.php:27\n  \
+                  ➜  27▕     expect($file)->toBeFile();\n\n\n  Tests:    1 failed, 1 skipped, 2 passed (4 assertions, 1 cached)\n  Duration: 0.21s\n";
+    let expected = "   FAIL  Tests\\Unit\\FileTest\n  ⨯ it reads a file   0.02s\n   WARN  Tests\\Unit\\VideoTest\n  \
+                    - it converts → No ffmpeg   0.01s\n   FAILED  Tests\\Unit\\FileTest > it reads a file\n  \
+                    Failed asserting that '\n  ✓ expected\n' is true.\n\n  at tests/Unit/FileTest.php:27\n  \
+                    ➜  27▕     expect($file)->toBeFile();\n\n\n  Tests:    1 failed, 1 skipped, 2 passed (4 assertions, 1 cached)\n  Duration: 0.21s\n";
+    for argv in [
+        &[b"pest".as_slice()][..],
+        &[b"artisan", b"test"],
+        &[b"composer", b"test"],
+    ] {
+        let run = |input: &str| {
+            let output = test_tools::dispatch_streams_argv(argv, input.as_bytes(), b"", 1, false);
+            String::from_utf8(output.unwrap().stdout).unwrap()
+        };
+        assert!(run(report).ends_with(expected), "{}", run(report));
+        assert!(!run(report).contains("it adds"));
+        // The last test of a run that crashed shows where.
+        let crashed = report.split("  Tests:").next().unwrap();
+        assert!(run(crashed).contains("it writes"));
+        let stopped = "   PASS  Tests\\Unit\\ATest\n  ✓ it one\n  ✓ it two\nSegmentation fault\n";
+        assert_eq!(
+            run(&format!("{stopped}{report}")).split("\n   FAIL").next(),
+            Some("   PASS  Tests\\Unit\\ATest\n  ✓ it two\nSegmentation fault")
+        );
+    }
+}
+
+#[test]
 fn task_runners_shorten_the_test_reports_between_their_own_lines() {
     let passed = "============================= test session starts ==============================\n\
                   platform linux -- Python 3.12.1, pytest-8.3.2, pluggy-1.5.0\n\
