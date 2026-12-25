@@ -9,15 +9,32 @@ pub(super) fn matches_precommit(input: &[u8]) -> bool {
 
 pub(super) fn compact_precommit(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    let mut passed = 0usize;
-    scan_precommit(stdout, &mut output, &mut passed);
-    scan_precommit(stderr, &mut output, &mut passed);
-    if passed > 0 {
-        output.extend_from_slice(b"passed: ");
-        output.extend_from_slice(passed.to_string().as_bytes());
-        output.extend_from_slice(if passed == 1 { b" hook\n" } else { b" hooks\n" });
+    let mut quiet = Quiet::default();
+    scan_precommit(stdout, &mut output, &mut quiet);
+    scan_precommit(stderr, &mut output, &mut quiet);
+    append_count(&mut output, b"passed: ", quiet.passed);
+    append_count(&mut output, b"no files to check: ", quiet.without_files);
+    if !quiet.skipped.is_empty() {
+        append_line(&mut output, &[b"skipped: ", &quiet.skipped[..]].concat());
     }
     output
+}
+
+/// The hooks that did not fail.
+#[derive(Default)]
+struct Quiet {
+    passed: usize,
+    without_files: usize,
+    /// The names of the hooks that `SKIP` or `--skip` turned off.
+    skipped: Vec<u8>,
+}
+
+fn append_count(output: &mut Vec<u8>, label: &[u8], hooks: usize) {
+    if hooks > 0 {
+        output.extend_from_slice(label);
+        output.extend_from_slice(hooks.to_string().as_bytes());
+        output.extend_from_slice(if hooks == 1 { b" hook\n" } else { b" hooks\n" });
+    }
 }
 
 /// pre-commit pads every status line to at least this width.
@@ -51,10 +68,11 @@ pub(in crate::filters) fn compact_hooks(input: &[u8]) -> Option<Vec<u8>> {
     Some(output)
 }
 
-fn scan_precommit(input: &[u8], output: &mut Vec<u8>, passed: &mut usize) {
-    // A hook that passed or was skipped is only worth showing when it printed
-    // something, so its line waits here until then.
-    let mut quiet_hook: Option<(Vec<u8>, &[u8])> = None;
+fn scan_precommit(input: &[u8], output: &mut Vec<u8>, quiet: &mut Quiet) {
+    // A hook that passed is only worth showing when it printed something, so
+    // its line waits here until then.
+    let mut passed_hook: Option<Vec<u8>> = None;
+    let mut has_failed = false;
     // Every status line is padded to the same width. Another one is output of a
     // hook, such as `Applying 0001_initial...Passed`.
     let mut width = None;
@@ -64,22 +82,33 @@ fn scan_precommit(input: &[u8], output: &mut Vec<u8>, passed: &mut usize) {
         if let Some(status) = hook_status(line)
             && *width.get_or_insert(characters(line)) == characters(line)
         {
-            quiet_hook = None;
-            match status {
-                b"Failed" => append_depadded_status(output, line, status),
-                _ => quiet_hook = Some((line.to_vec(), status)),
+            passed_hook = None;
+            has_failed = status == b"Failed";
+            if has_failed {
+                append_depadded_status(output, line, status);
+            } else if status == b"Passed" {
+                quiet.passed += 1;
+                passed_hook = Some(line.to_vec());
+            } else if line.ends_with(b"(no files to check)Skipped") {
+                quiet.without_files += 1;
+            } else {
+                if !quiet.skipped.is_empty() {
+                    quiet.skipped.extend_from_slice(b", ");
+                }
+                quiet.skipped.extend_from_slice(hook_name(line, status));
             }
-            *passed += usize::from(status == b"Passed");
             continue;
         }
+        // Wide characters in a name change the count. Its details must stay.
+        has_failed |= hook_status(line) == Some(b"Failed");
         if line.is_empty() || is_environment_setup(line) {
             continue;
         }
-        if quiet_hook.is_some() && starts_with_any(line, &[b"- hook id: ", b"- duration: "]) {
+        if !has_failed && starts_with_any(line, &[b"- hook id: ", b"- duration: "]) {
             continue;
         }
-        if let Some((hook, status)) = quiet_hook.take() {
-            append_depadded_status(output, &hook, status);
+        if let Some(hook) = passed_hook.take() {
+            append_depadded_status(output, &hook, b"Passed");
         }
         append_line(output, line);
     }
@@ -123,11 +152,15 @@ fn line_ends_with_dot_status(line: &[u8], status: &[u8]) -> bool {
 }
 
 fn append_depadded_status(output: &mut Vec<u8>, line: &[u8], status: &[u8]) {
+    output.extend_from_slice(hook_name(line, status));
+    output.push(b' ');
+    append_line(output, status);
+}
+
+fn hook_name<'a>(line: &'a [u8], status: &[u8]) -> &'a [u8] {
     let mut end = line.len() - status.len();
     while end > 0 && line[end - 1] == b'.' {
         end -= 1;
     }
-    output.extend_from_slice(line[..end].trim_ascii_end());
-    output.push(b' ');
-    append_line(output, status);
+    line[..end].trim_ascii_end()
 }

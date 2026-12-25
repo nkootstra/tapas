@@ -395,12 +395,14 @@ fn precommit_fixture_keeps_failed_hook_and_counts_passes() {
 }
 
 #[test]
-fn precommit_shows_passed_hooks_only_when_they_printed_something() {
+fn precommit_names_skipped_hooks_and_passed_ones_that_printed_something() {
     let stdout = concat!(
         "[WARNING] Unstaged files detected.\n",
         "trim trailing whitespace....................Passed\n",
         "check yaml..............(no files to check)Skipped\n",
         "- hook id: check-yaml\n",
+        "unit tests.................................Skipped\n",
+        "types......................................Skipped\n",
         "lint........................................Passed\n",
         "- hook id: lint\n",
         "- duration: 0s\n",
@@ -419,7 +421,7 @@ fn precommit_shows_passed_hooks_only_when_they_printed_something() {
     .unwrap();
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "[WARNING] Unstaged files detected.\nlint Passed\nApplying 0001_initial...Passed\nwarning: deprecated option\npassed: 2 hooks\n"
+        "[WARNING] Unstaged files detected.\nlint Passed\nApplying 0001_initial...Passed\nwarning: deprecated option\npassed: 2 hooks\nno files to check: 1 hook\nskipped: unit tests, types\n"
     );
 }
 
@@ -1455,7 +1457,7 @@ fn scripts_count_passed_hooks_and_keep_what_the_last_failure_printed() {
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         "Checking database....Passed\nChecking cache.......Passed\n\
-         pre-commit run --all-files\npassed: 2 hooks\n\
+         pre-commit run --all-files\npassed: 2 hooks\nno files to check: 1 hook\n\
          ruff.....................................................................Failed\n\
          - hook id: ruff\n- exit code: 1\n\nF401 unused import\n\nmake: *** [lint] Error 1\n"
     );
