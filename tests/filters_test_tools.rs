@@ -571,6 +571,28 @@ fn turbo_output_is_grouped_by_task() {
 }
 
 #[test]
+fn turbo_output_cut_by_tail_is_grouped_without_the_starting_lines() {
+    let filter = |input: &str| {
+        let argv = [&b"turbo"[..], b"run", b"build"];
+        let output =
+            test_tools::dispatch_streams_argv(&argv, input.as_bytes(), b"", 0, false).unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let totals = " Tasks:    2 successful, 2 total\n";
+    assert_eq!(
+        filter(&format!(
+            "@acme/ui:build: dist/a.js 4 KB\nweb:build:css: done: 2 files\n@acme/ui:build: \n@acme/ui:build: dist/b.js 5 KB\nweb#build:  ERROR  command exited (1)\n\n{totals}"
+        )),
+        format!(
+            "@acme/ui:build:\ndist/a.js 4 KB\ndist/b.js 5 KB\nweb:build:css:\ndone: 2 files\nweb#build:  ERROR  command exited (1)\n{totals}"
+        )
+    );
+    // `--log-prefix=none` prints no names, so these are not tasks.
+    let unnamed = format!("a.css:rule: odd\nplain\na.css:rule: even\n{totals}");
+    assert_eq!(filter(&unnamed), unnamed);
+}
+
+#[test]
 fn go_test_pipe_filter_matches_the_pinned_oracle() {
     let input = fixture("go_test_v.txt");
     let expected = concat!(
