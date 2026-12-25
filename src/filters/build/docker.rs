@@ -15,23 +15,46 @@ pub(super) fn route(command: &[u8], argv: &[&[u8]]) -> bool {
 
 pub(super) fn pull_route(command: &[u8], argv: &[&[u8]]) -> bool {
     command == b"docker"
-        && (argv.get(1) == Some(&b"pull".as_slice())
-            || argv.get(1) == Some(&b"image".as_slice())
-                && argv.get(2) == Some(&b"pull".as_slice()))
+        && argv
+            .get(if argv.get(1) == Some(&b"image".as_slice()) {
+                2
+            } else {
+                1
+            })
+            .is_some_and(|action| matches!(*action, b"pull" | b"push"))
 }
 
-/// Drops the progress of each layer: `4bcff63911fc: Pull complete`.
+/// Drops the progress of each layer.
 pub(super) fn compact_pull(input: &[u8]) -> Option<Vec<u8>> {
     let mut output = Vec::new();
     for line in input.split(is_newline) {
-        let layer = line.len() > 14
-            && line[..12].iter().all(u8::is_ascii_hexdigit)
-            && line[12..].starts_with(b": ");
-        if !layer && !line.is_empty() {
+        if !is_layer_progress(line) && !line.is_empty() {
             append_line(&mut output, line);
         }
     }
     (!output.is_empty()).then_some(output)
+}
+
+/// `4bcff63911fc: Pull complete`
+pub(in crate::filters) fn is_layer_progress(line: &[u8]) -> bool {
+    line.len() > 14
+        && line[..12].iter().all(u8::is_ascii_hexdigit)
+        && line[12..].starts_with(b": ")
+        && starts_with_any(
+            &line[14..],
+            &[
+                b"Pull".as_slice(),
+                b"Push",
+                b"Waiting",
+                b"Preparing",
+                b"Download",
+                b"Verifying Checksum",
+                b"Extracting",
+                b"Already exists",
+                b"Layer already exists",
+                b"Mounted from ",
+            ],
+        )
 }
 
 /// Counts the finished steps and keeps the images, warnings and audit results.

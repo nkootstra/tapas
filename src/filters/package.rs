@@ -249,6 +249,7 @@ pub fn apply_pipe(input: &[u8]) -> Result<FilterOutput, FilterError> {
 pub(super) mod apt;
 mod bun_yarn;
 mod exact;
+pub(super) mod installs;
 mod npm;
 mod npm_install;
 pub(super) mod pip;
