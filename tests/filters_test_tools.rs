@@ -2355,6 +2355,70 @@ fn pytest_keeps_ambiguous_quiet_progress() {
 }
 
 #[test]
+fn pytest_drops_the_passed_rows_of_parallel_runs_and_subtests() {
+    // Cut from pytest 9.2 runs with pytest-xdist 3.9.
+    let rows = "created: 2/2 workers\n2 workers [4 items]\n\nscheduling tests via LoadScheduling\n\n\
+        test_s.py::test_ok[a b] \ntest_g.py::test_ok \n\
+        [gw1] [ 25%] SUBPASSED[check 0] (i='0') test_s.py::test_ok[a b] \n\
+        [gw1] [ 25%] PASSED test_s.py::test_ok[a b] \n\
+        [gw0] [ 50%] PASSED test_g.py::test_ok \n\
+        test_g.py::test_skip \ntest_s.py::test_last \n\
+        [gw0] [ 75%] SKIPPED test_g.py::test_skip \n";
+    let start = "============================= test session starts ==============================\n\
+        platform linux -- Python 3.12.11, pytest-9.2.0, pluggy-1.7.0\n";
+    let shown = "test_g.py::test_skip \n[gw0] [ 75%] SKIPPED test_g.py::test_skip \n";
+    let run = |report: &str, exit| {
+        let report = report.as_bytes();
+        let output =
+            test_tools::dispatch_streams_argv(&[b"pytest", b"-v"], report, b"", exit, false);
+        String::from_utf8(output.unwrap().stdout).unwrap()
+    };
+
+    let passed = run(
+        &format!(
+            "{start}{rows}[gw1] [100%] PASSED test_s.py::test_last \n\n\
+             ==== 3 passed, 1 skipped, 1 subtests passed in 75.31s (0:01:15) ====\n"
+        ),
+        0,
+    );
+    assert!(passed.contains(shown), "{passed}");
+    assert!(
+        !passed.contains("PASSED") && !passed.contains("test_last"),
+        "{passed}"
+    );
+
+    // A worker that hangs prints only the name of its test.
+    let failed = run(
+        &format!(
+            "{start}{rows}[gw0] [ 75%] FAILED test_g.py::test_bad \n\n\
+             ==== FAILURES ====\n____ test_bad ____\nE   assert 2 != 2\n\
+             ==== short test summary info ====\n\
+             FAILED test_g.py::test_bad - assert 2 != 2\n\
+             ==== 1 failed, 2 passed, 1 skipped, 1 subtests passed in 0.14s ====\n"
+        ),
+        1,
+    );
+    assert!(
+        failed.contains("SKIPPED test_g.py::test_skip\ntest_bad\n")
+            && failed.contains("test_s.py::test_last\n"),
+        "{failed}"
+    );
+    assert!(!failed.contains("PASSED"), "{failed}");
+
+    for summary in [
+        "2 passed, 3 subtests passed in 0.01s",
+        "2 passed in 75.31s (0:01:15)",
+    ] {
+        let report = format!(
+            "{start}collected 2 items\n\ntest_a.py::test_one SUBPASSED[part] (i=0) [ 50%]\n\
+             test_a.py::test_one PASSED [ 50%]\ntest_a.py::test_two PASSED [100%]\n\n\
+             ==== {summary} ====\n"
+        );
+        assert_eq!(run(&report, 0), "all tests passed\n");
+    }
+}
+
+#[test]
 fn pytest_failures_keep_arguments_printed_output_and_the_chain_of_causes() {
     // Cut from pytest 9.2 runs of the same tests.
     let report = r#"============================= test session starts ==============================
