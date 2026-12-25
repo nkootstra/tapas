@@ -23,7 +23,7 @@ fn has_number_summary_line(input: &[u8], marker: &[u8]) -> bool {
             .iter()
             .position(|byte| *byte == b'\n')
             .map_or(input.len(), |newline| at + newline);
-        if is_number_summary(input[start..end].trim_ascii(), marker) {
+        if is_number_summary(strip_ansi(&input[start..end]).trim_ascii(), marker) {
             return true;
         }
         from = end;
@@ -42,6 +42,7 @@ fn matches_node_test(input: &[u8]) -> bool {
     let mut has_tests = false;
     let mut has_result = false;
     for line in input.split(is_newline) {
+        let line = strip_ansi(line);
         let line = line.trim_ascii();
         let total = node_total(line);
         has_tests |= total.is_some_and(|total| total.starts_with(b"tests "));
