@@ -10,6 +10,26 @@ Tapas is validated against a static regression corpus of representative Git, tes
 
 This is a deterministic regression guarantee, not a claim about every model, prompt, or billing tokenizer. Exit status and actionable facts are the primary compatibility gates.
 
+Output sizes in bytes from single real runs. Your sizes depend on the project:
+
+| Command | Without Tapas | With Tapas |
+| --- | ---: | ---: |
+| `biome ci` | 70,497 | 1,917 |
+| `xcodebuild test`, failing | 35,053 | 1,869 |
+| `pnpm audit` | 27,098 | 2,887 |
+| `turbo` | 22,134 | 5,931 |
+| `git status` | 575 | 179 |
+| `docker images` | 2,919 | 1,282 |
+| `jest`, failing | 3,367 | 1,601 |
+| `git blame` | 31,229 | 16,541 |
+| `ps aux` | 158,491 | 130,302 |
+
+File contents, such as from `cat` or `sed`, are mostly kept exact, so they save little.
+
+`git log` shows one line per commit, without author and date. It counts message
+lines that it leaves out, such as `(+2 lines)`. Use `tapas --raw -- git log` for
+the full text.
+
 ## Usage
 
 Wrap a command:
@@ -86,10 +106,8 @@ Explain the selected filter and reduction for one command:
 tapas --explain git status
 ```
 
-Use `tapas docker container stats --no-stream` or `tapas docker stats --no-stream`
-to see each name, CPU usage, memory usage, memory limit and memory percentage.
-The summary omits IDs, network and disk I/O, and PID counts.
-Use `--raw` for every column. Live stats, `--format` and `--no-trunc` output
+`tapas docker stats --no-stream` keeps every column and removes only the padding
+between them. Live stats, `--format` and `--no-trunc` output
 pass through unchanged. For these snapshots and Compose stats snapshots,
 Tapas also skips generic whitespace folding if the table parser declines
 the output, the command fails or it writes to stderr.
