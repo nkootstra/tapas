@@ -866,6 +866,47 @@ fn cargo_test_keeps_a_long_report_and_lines_that_only_resemble_progress() {
 }
 
 #[test]
+fn rust_backtraces_leave_out_the_standard_library() {
+    let std = "   0: __rustc::rust_begin_unwind\n\
+        \x20            at /rustc/8bab26f4f/library/std/src/panicking.rs:689:5\n\
+        \x20  1: core::panicking::assert_failed_inner\n\
+        \x20  2: <usize as core::slice::index::SliceIndex<[u32]>>::index\n\
+        \x20            at /Users/x/.rustup/toolchains/1.97.1/lib/rustlib/src/rust/library/core/src/slice/index.rs:272:10\n\
+        \x20  3: core::panicking::panic_fmt\n\
+        \x20            at /rustc/8bab26f4f\\library\\core\\src\\panicking.rs:80:14\n";
+    let own = "   4: cart::total\n             at ./src/lib.rs:1:69\n   5: main\n";
+    let after = "   6: core::ops::function::FnOnce::call_once\n\
+        \x20            at /rustc/8bab26f4f/library/core/src/ops/function.rs:250:5\n";
+    let report = |trace: &str| {
+        format!(
+            "running 1 test\ntest total ... FAILED\n\nfailures:\n\n---- total stdout ----\n\
+             thread 'total' (7) panicked at src/lib.rs:1:69:\nindex out of bounds\n{trace}\
+             test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n"
+        )
+    };
+    let run = |argv: &[&[u8]], trace: &str| {
+        let output =
+            test_tools::dispatch_streams_argv(argv, report(trace).as_bytes(), b"", 101, false)
+                .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let trace = format!("stack backtrace:\n{std}{own}{after}note: Some details are omitted.\n");
+    for argv in [&[b"cargo".as_slice(), b"test"][..], &[b"npm", b"test"]] {
+        let output = run(argv, &trace);
+        let shown = format!(
+            "index out of bounds\nstack backtrace (without 5 frames of the standard library):\n\
+             {own}note: Some details are omitted.\n"
+        );
+        assert!(output.contains(&shown), "{output}");
+        // Without a frame of its own, or with every frame asked for.
+        let full = "stack backtrace:\n   0:  0x1045 - std::sys::print\n             at /rustc/8/library/std/src/sys.rs:1:2\n";
+        for whole in [format!("stack backtrace:\n{std}"), full.to_owned()] {
+            assert!(run(argv, &whole).contains(&whole), "{whole}");
+        }
+    }
+}
+
+#[test]
 fn cargo_test_keeps_the_failure_list_when_nothing_else_names_the_tests() {
     let report = concat!(
         "\nrunning 2 tests\n..\n",

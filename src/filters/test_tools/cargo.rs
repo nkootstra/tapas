@@ -103,7 +103,8 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
     if let Some(totals) = passed {
         totals.write(&mut output);
     }
-    merge_manifest_warnings(&output).unwrap_or(output)
+    let output = merge_manifest_warnings(&output).unwrap_or(output);
+    super::backtrace::compact(&output).unwrap_or(output)
 }
 
 /// A workspace prints the same warning for the manifest of every crate. Keeps

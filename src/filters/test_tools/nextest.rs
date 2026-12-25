@@ -46,7 +46,7 @@ pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
             append_line(&mut output, clean.trim_ascii_end());
         }
     }
-    (has_start && has_summary).then_some(output)
+    (has_start && has_summary).then(|| super::backtrace::compact(&output).unwrap_or(output))
 }
 
 fn is_noise(line: &[u8]) -> bool {
