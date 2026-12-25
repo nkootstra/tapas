@@ -309,6 +309,32 @@ fn gh_failed_log_without_step_names_shows_only_steps_with_an_error() {
     );
     assert!(shown(&log, b"--log").contains("HEAD is now at 62863c7"));
 
+    // The check kept its result, so a later step could still upload it.
+    let check = [
+        "##[group]Run git diff",
+        "shell: /usr/bin/bash -e {0}",
+        "##[endgroup]",
+        "-let a=1;",
+    ];
+    let upload = [
+        "##[group]Run actions/upload-artifact@v7",
+        "with:",
+        "##[endgroup]",
+        "Uploaded bytes 464",
+    ];
+    let verdict = [
+        "##[group]Run exit 1",
+        "shell: /usr/bin/bash -e {0}",
+        "##[endgroup]",
+        "##[error]Process completed with exit code 1.",
+    ];
+    let silent = job(&[&checkout[..], &check, &upload, &verdict].concat());
+    let text = shown(&silent, b"--log-failed");
+    assert!(text.contains("omitted 9 lines of steps") && text.contains("-let a=1;"));
+    // A failure that explains itself needs no other step.
+    let explained = job(&[&check[..], &failed].concat());
+    assert!(!shown(&explained, b"--log-failed").contains("-let a=1;"));
+
     // Only what the tools in the step say about passing work goes.
     let mixed = [
         "##[group]Run ./test.sh",

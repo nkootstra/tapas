@@ -552,8 +552,19 @@ fn failed_steps<'a, 'b>(lines: &'b [LogLine<'a>]) -> Vec<&'b [LogLine<'a>]> {
         failed |= line.text.starts_with(b"##[error]");
     }
     steps.push((&lines[start..], failed));
-    if !steps.iter().any(|(_, failed)| *failed) {
+    let Some(first) = steps.iter().position(|(_, failed)| *failed) else {
         return vec![lines];
+    };
+    // `exit 1` after a check that kept its result for later. The reason is in what
+    // an earlier command printed.
+    let silent = |lines| step_output(lines).all(|text| text.starts_with(b"##[error]Process"));
+    if steps.iter().all(|(lines, failed)| !failed || silent(lines))
+        && let Some(reason) = steps[..first].iter_mut().rev().find(|(lines, _)| {
+            step_header(lines).any(|text| text.starts_with(b"shell: "))
+                && step_output(lines).next().is_some()
+        })
+    {
+        reason.1 = true;
     }
     let failed = steps.into_iter().filter(|(_, failed)| *failed);
     failed.map(|(lines, _)| lines).collect()
@@ -567,11 +578,23 @@ fn starts_step(lines: &[LogLine]) -> bool {
     };
     let is_action = title.contains(&b'@') && !title.contains(&b' ');
     is_action
-        || lines[1..]
-            .iter()
-            .map(|line| line.text)
-            .take_while(|text| *text != b"##[endgroup]" && !text.starts_with(b"##[group]"))
+        || step_header(lines)
             .any(|text| text.starts_with(b"shell: ") || text == b"with:" || text == b"env:")
+}
+
+/// The command, shell and inputs of a step, which the runner prints in a group.
+fn step_header<'a>(lines: &[LogLine<'a>]) -> impl Iterator<Item = &'a [u8]> {
+    let texts = lines.iter().skip(1).map(|line| line.text);
+    texts.take_while(|text| *text != b"##[endgroup]" && !text.starts_with(b"##[group]"))
+}
+
+/// What the step itself printed, without empty lines.
+fn step_output<'a>(lines: &[LogLine<'a>]) -> impl Iterator<Item = &'a [u8]> {
+    let texts = lines.iter().map(|line| line.text);
+    texts
+        .skip_while(|text| *text != b"##[endgroup]")
+        .skip(1)
+        .filter(|text| !text.trim_ascii().is_empty())
 }
 
 /// `gh` prints the escape byte as `^[`, so the color `^[[36;1m` and `^[[2K`, which
