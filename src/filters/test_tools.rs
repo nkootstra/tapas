@@ -76,10 +76,17 @@ fn compact_tools(input: &[u8]) -> Vec<u8> {
     if cargo::matches_cargo_test(&output) || cargo::has_progress(&output) {
         output = cargo::compact(&output);
     }
-    if let Some(compacted) = pytest::compact_failed(&output) {
-        output = compacted;
+    for compact in [
+        // Finds the feature combinations that printed nothing but cargo's progress.
+        checks::compact_in_script,
+        pytest::compact_failed,
+        traceback::compact_repeated,
+    ] {
+        if let Some(compacted) = compact(&output) {
+            output = compacted;
+        }
     }
-    traceback::compact_repeated(&output).unwrap_or(output)
+    output
 }
 
 pub fn matches(input: &[u8]) -> bool {
@@ -424,7 +431,7 @@ mod tsc;
 mod unittest;
 
 use super::build::{apple, dotnet, java, maven_script, sphinx};
-use super::diagnostics::codeql;
+use super::diagnostics::{checks, codeql};
 use super::package::apt;
 use cargo::{apply_cargo_test, matches_cargo_test};
 use go::{apply_go_test, matches_go_test};
