@@ -747,6 +747,50 @@ fn swift_build_shows_the_marked_source_line_once() {
 }
 
 #[test]
+fn swift_build_reports_an_error_from_two_compile_stages_once() {
+    let first = concat!(
+        "/repo/Lib.swift:3:14: error: invalid redeclaration of 'x'\n",
+        "3 | let x: Int = 1\n",
+        "/repo/Lib.swift:1:5: note: 'x' previously declared here\n",
+        "1 | let x = 0\n",
+    );
+    // A different error keeps the note it shares with the first one.
+    let second = concat!(
+        "/repo/Lib.swift:4:14: error: invalid redeclaration of 'x'\n",
+        "4 | let x: Int = 2\n",
+        "/repo/Lib.swift:1:5: note: 'x' previously declared here\n",
+        "1 | let x = 0\n",
+    );
+    let marked = |report: &str| {
+        report
+            .replace(
+                "= 1\n",
+                "= 1\n  |     `- error: invalid redeclaration of 'x'\n",
+            )
+            .replace(
+                "= 2\n",
+                "= 2\n  |     `- error: invalid redeclaration of 'x'\n",
+            )
+            .replace(
+                "= 0\n",
+                "= 0\n  |     `- note: 'x' previously declared here\n",
+            )
+    };
+    let stdout = format!(
+        "[3/4] Emitting module Lib\n{0}[4/4] Compiling Lib Lib.swift\n{0}{1}",
+        marked(first),
+        marked(second)
+    );
+    let output =
+        build::dispatch_streams_argv(&[b"swift", b"build"], stdout.as_bytes(), b"", 1, false)
+            .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{first}{second}")
+    );
+}
+
+#[test]
 fn xcodebuild_drops_steps_and_keeps_diagnostics_and_failed_commands() {
     let stdout = concat!(
         "Command line invocation:\n",

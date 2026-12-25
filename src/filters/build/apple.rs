@@ -1,6 +1,7 @@
 use super::exact::strip_ansi;
 use super::{append_line, contains_any, find_subslice, trim_ascii_end, trim_ascii_start};
 use crate::filters::{is_newline, starts_with_any};
+use std::collections::HashSet;
 
 /// `swift build` and `swift test`, and any `xcodebuild` action that ends with a
 /// `** BUILD SUCCEEDED **` line. `xcodebuild -list` and the like stay as they are.
@@ -26,6 +27,9 @@ pub(super) fn compact_apple_build(input: &[u8]) -> Vec<u8> {
     let mut testing = false;
     let mut drop_totals = false;
     let mut diagnostic = Vec::new();
+    // Swift reports an error in a declaration once for each compile stage.
+    let mut reported: HashSet<Vec<u8>> = HashSet::new();
+    let mut repeated = false;
     let mut source: Option<Vec<u8>> = None;
     // Blank lines between two lines that a test printed.
     let mut blank_lines = 0;
@@ -52,6 +56,9 @@ pub(super) fn compact_apple_build(input: &[u8]) -> Vec<u8> {
         if !diagnostic.is_empty()
             && let Some((numbered, code)) = source_row(text)
         {
+            if repeated {
+                continue;
+            }
             if numbered {
                 source = Some(line.to_vec());
             } else if !code.is_empty() {
@@ -69,7 +76,13 @@ pub(super) fn compact_apple_build(input: &[u8]) -> Vec<u8> {
         testing |= starts_with_any(line, &[b"Test Suite '", b"Test Case '", "◇ ".as_bytes()]);
         if contains_any(line, &[b": error: ", b": warning: ", b": note: "]) {
             diagnostic.extend_from_slice(line);
-            append_line(&mut output, line);
+            // A new error can share a note with an earlier one, so that note stays.
+            let is_note = contains_any(line, &[b": note: "]);
+            repeated = !testing && (repeated || !is_note) && reported.contains(&diagnostic);
+            if !repeated {
+                append_line(&mut output, line);
+                reported.insert(diagnostic.clone());
+            }
             continue;
         }
 
