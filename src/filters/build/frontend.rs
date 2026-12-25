@@ -58,6 +58,44 @@ pub(super) fn compact_build_output(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     head_tail(output, 120, 80)
 }
 
+/// Sums up the lists of chunks that Vite prints in the output of a script. Every
+/// other line stays, so other tools can run before and after the build.
+pub(super) fn sum_up_vite_chunks(input: &[u8]) -> Option<Vec<u8>> {
+    /// A shorter list is not much longer than its summary.
+    const SHORT: usize = 7;
+    find_subslice(input, b"\xe2\x94\x82 gzip:")?;
+    let lines: Vec<_> = input.split_inclusive(is_newline).collect();
+    let chunk = |raw: &[u8]| {
+        let line = strip_ansi(raw);
+        vite_asset_size_bytes(&line).map(|bytes| (line.to_vec(), bytes))
+    };
+    let mut output = Vec::with_capacity(input.len() / 2);
+    let mut found = false;
+    let mut index = 0;
+    while index < lines.len() {
+        let chunks: Vec<_> = lines[index..]
+            .iter()
+            .map_while(|line| chunk(line))
+            .collect();
+        if chunks.len() > SHORT {
+            let mut assets = AssetSummary::default();
+            for (line, bytes) in &chunks {
+                assets.add(trim_ascii(line), *bytes);
+            }
+            assets.write(&mut output);
+            found = true;
+        } else {
+            output.extend(lines[index..index + chunks.len()].concat());
+        }
+        index += chunks.len();
+        if let Some(line) = lines.get(index) {
+            output.extend_from_slice(line);
+            index += 1;
+        }
+    }
+    found.then_some(output)
+}
+
 fn scan_build_output(
     input: &[u8],
     output: &mut Vec<u8>,

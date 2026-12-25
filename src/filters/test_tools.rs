@@ -345,7 +345,20 @@ pub(crate) fn dispatch_streams_decision(
             && (stream_matches(stdout, stderr, matches_jest)
                 || stream_matches(stdout, stderr, matches_js_test));
         if !js_report {
-            return Ok(match compact_script_streams(stdout, stderr) {
+            let tools = compact_script_streams(stdout, stderr);
+            if exit_code == 0 && (tools.is_some() || !super::build::is_js_build(argv)) {
+                let [out, err] = tools
+                    .as_ref()
+                    .map_or([stdout, stderr], |[out, err]| [out, err]);
+                if let Some([out, err]) = super::build::sum_up_script_chunks(out, err) {
+                    return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+                        out,
+                        err,
+                        EvidenceClass::PotentiallyLossy,
+                    )));
+                }
+            }
+            return Ok(match tools {
                 Some([stdout, stderr]) => StreamFilterDecision::Applied(StreamFilterOutput::new(
                     stdout,
                     stderr,

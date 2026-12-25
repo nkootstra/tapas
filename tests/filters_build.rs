@@ -1512,3 +1512,35 @@ fn failed_image_build_shows_what_the_failed_step_ran() {
         "BuildKit: 1 steps completed\n#2 [2/2] RUN sleep 99\nwaiting for db\n#2 CANCELED\n"
     );
 }
+
+#[test]
+fn scripts_that_pass_sum_up_the_chunks_of_a_vite_build() {
+    let chunks: String = (1..=9)
+        .map(|size| format!("dist/assets/page{size}.js   {size}.00 kB │ gzip: 0.10 kB\n"))
+        .collect();
+    let few = "dist/server.js  4.00 kB │ gzip: 1.20 kB\n";
+    let before = "> tsc && vite build\n\nvite v8.4.6 building client environment\n";
+    let after = "✓ built in 60ms\nCopied 12 files to public\n";
+    let report = format!("{before}{chunks}{after}{few}");
+    let expected = format!(
+        "{before}assets x9; largest:\n\
+         - dist/assets/page9.js 9.00 kB\n- dist/assets/page8.js 8.00 kB\n\
+         - dist/assets/page7.js 7.00 kB\n- dist/assets/page6.js 6.00 kB\n\
+         - dist/assets/page5.js 5.00 kB\n{after}{few}"
+    );
+    let script: &[&[u8]] = &[b"npm", b"run", b"build:prod"];
+    let make: &[&[u8]] = &[b"make", b"web"];
+    let run = |argv, exit_code| {
+        let dispatch = if argv == script {
+            tapas::filters::test_tools::dispatch_streams_argv
+        } else {
+            build::dispatch_streams_argv
+        };
+        let output = dispatch(argv, report.as_bytes(), b"", exit_code, false).unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for argv in [script, make] {
+        assert_eq!(run(argv, 0), expected);
+        assert_eq!(run(argv, 1), report);
+    }
+}

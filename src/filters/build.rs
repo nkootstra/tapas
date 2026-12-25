@@ -58,6 +58,13 @@ pub(crate) fn dispatch_streams_decision(
             .map(|(report, output)| report.as_deref().unwrap_or(output));
         // A target can run the tests or checks of any tool.
         let tools = super::test_tools::compact_script_streams(out, err);
+        let chunks = (exit_code == 0 && command != b"turbo")
+            .then(|| {
+                let [out, err] = tools.as_ref().map_or([out, err], |[out, err]| [out, err]);
+                sum_up_script_chunks(out, err)
+            })
+            .flatten();
+        let tools = chunks.or(tools);
         if found || tools.is_some() {
             let [out, err] = tools.unwrap_or_else(|| [out.to_vec(), err.to_vec()]);
             let rest = dispatch_known(argv, &out, &err, exit_code)?;
@@ -246,13 +253,10 @@ fn dispatch_known(
         ));
     }
 
-    let js_build_route = matches!(command, b"npm" | b"pnpm" | b"yarn" | b"bun")
-        && (arg1 == b"build"
-            || arg1 == b"run" && argv.get(2).copied().unwrap_or_default() == b"build");
     let frontend_build_route = command == b"webpack"
         || command == b"turbo"
         || command == b"next" && arg1 == b"build"
-        || js_build_route;
+        || is_js_build(argv);
     if frontend_build_route && (matches_build_output(stdout) || matches_build_output(stderr)) {
         return Ok(StreamFilterDecision::compact_report(
             stdout,
@@ -308,6 +312,27 @@ fn dispatch_known(
     }
 
     Ok(StreamFilterDecision::Unchanged)
+}
+
+/// Tells whether a package manager runs the script `build`. Its output is
+/// shortened as that of one build.
+pub(crate) fn is_js_build(argv: &[&[u8]]) -> bool {
+    matches!(
+        command_basename(argv[0]),
+        b"npm" | b"pnpm" | b"yarn" | b"bun"
+    ) && matches!(argv[1..], [b"build", ..] | [b"run", b"build", ..])
+}
+
+/// Sums up the chunks of a build in both streams of a script that passed.
+pub(crate) fn sum_up_script_chunks(stdout: &[u8], stderr: &[u8]) -> Option<[Vec<u8>; 2]> {
+    let found = [stdout, stderr].map(frontend::sum_up_vite_chunks);
+    found.iter().any(Option::is_some).then(|| {
+        let [out, err] = found;
+        [
+            out.unwrap_or_else(|| stdout.to_vec()),
+            err.unwrap_or_else(|| stderr.to_vec()),
+        ]
+    })
 }
 
 /// Reports whether a line, after leading spaces, tabs or carriage returns,
