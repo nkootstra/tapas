@@ -1233,6 +1233,7 @@ fn expanded_output_shaping_policies_remain_byte_exact() {
         &["./gradlew", "build", "--dry-run"],
         &["rspec", "--dry-run", "-fd"],
         &["pre-commit", "run", "--verbose"],
+        &["prek", "run", "--dry-run"],
         &["swift", "build", "-v"],
     ] {
         assert!(exact(values), "{values:?}");

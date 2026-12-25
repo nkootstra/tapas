@@ -3,7 +3,7 @@ use crate::catalog::{is_word, words};
 const QUERY_SHORT_FLAG_COMMANDS: &[u8] =
     b"make ninja just nox tox cargo go zig npm pnpm yarn bun webpack turbo next dotnet gradle gradlew mvn \
     mvnw swift xcodebuild uv uvx vite esbuild cmake ctest playwright poetry npx composer \
-    pip pip3 mypy ruff eslint biome pre-commit prettier terraform tofu curl docker \
+    pip pip3 mypy ruff eslint biome pre-commit prek prettier terraform tofu curl docker \
     docker-compose kubectl gh acli helm pytest jq";
 
 pub(crate) const COMPOSE_VALUE_OPTIONS: &[u8] =
@@ -347,7 +347,7 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
         b"composer" | b"gradle" | b"gradlew" | b"mocha" | b"poetry" => {
             has_any(arguments, b"--dry-run")
         }
-        b"pre-commit" => has_any(arguments, b"-v --verbose"),
+        b"pre-commit" | b"prek" => has_any(arguments, b"-v --verbose --dry-run"),
         b"swift" => equals_at(argv, 1, b"build") && has_any(arguments, b"-v --verbose -vv"),
         b"git" => arguments.iter().any(|argument| {
             matches!(*argument, b"--format" | b"--pretty")
@@ -539,7 +539,7 @@ fn equals_at(argv: &[&[u8]], index: usize, expected: &[u8]) -> bool {
 
 fn is_diagnostics(command: &[u8]) -> bool {
     is_word(
-        b"mypy ruff eslint biome pre-commit prettier terraform tofu flake8 pylint pyright \
+        b"mypy ruff eslint biome pre-commit prek prettier terraform tofu flake8 pylint pyright \
             basedpyright oxlint shellcheck stylelint yamllint markdownlint markdownlint-cli2 ty \
             cc c++ gcc g++ clang clang++ ansible-playbook",
         command,

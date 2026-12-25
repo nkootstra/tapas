@@ -199,14 +199,16 @@ pub(crate) fn dispatch_streams_decision(
         {
             Some((compact_lint, EvidenceClass::FactComplete))
         }
-        b"pre-commit" if matches_precommit(stdout) || matches_precommit(stderr) => Some((
-            |stdout, stderr| {
-                let hooks = compact_precommit(stdout, stderr);
-                super::test_tools::compact_script_streams(&hooks, b"")
-                    .map_or(hooks, |[hooks, _]| hooks)
-            },
-            EvidenceClass::FactComplete,
-        )),
+        b"pre-commit" | b"prek" if matches_precommit(stdout) || matches_precommit(stderr) => {
+            Some((
+                |stdout, stderr| {
+                    let hooks = compact_precommit(stdout, stderr);
+                    super::test_tools::compact_script_streams(&hooks, b"")
+                        .map_or(hooks, |[hooks, _]| hooks)
+                },
+                EvidenceClass::FactComplete,
+            ))
+        }
         b"prettier"
             if prettier_status_mode(argv)
                 && (matches_prettier(stdout) || matches_prettier(stderr)) =>
