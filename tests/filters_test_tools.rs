@@ -872,6 +872,7 @@ fn cargo_test_compacts_both_streams_and_keeps_whole_failure_reports() {
             "    printed by the test\n",
             "thread 'tests::wrong' panicked at src/lib.rs:3:5:\n",
             "one\ntwo\nthree\nfour\nfive\n",
+            "ignored, needs a network: tests::slow\n",
             "res 1p 1f 1 ignored 0.01s\n",
         )
     );

@@ -268,21 +268,10 @@ impl Skipped {
 
     /// Writes each reason once, above the names of its tests.
     fn write(&mut self, output: &mut Vec<u8>) {
-        const NAMED: usize = 3;
-        for (reason, mut tests) in self.0.drain(..) {
-            let count = tests.len();
-            tests.sort_unstable();
-            tests.dedup();
+        for (reason, tests) in self.0.drain(..) {
             output.extend_from_slice(&reason);
             output.extend_from_slice(b"--- SKIP: ");
-            output.extend_from_slice(&tests[..tests.len().min(NAMED)].join(&b", "[..]));
-            if tests.len() > NAMED {
-                output.extend_from_slice(b", ...");
-            }
-            if count > 1 {
-                output.extend_from_slice(format!(" ({count} tests)").as_bytes());
-            }
-            output.push(b'\n');
+            append_line(output, &name_tests(tests));
         }
     }
 }
@@ -376,4 +365,4 @@ fn is_go_diagnostic(line: &[u8]) -> bool {
 fn is_go_benchmark(line: &[u8]) -> bool {
     line.starts_with(b"Benchmark") && line.contains(&b'\t')
 }
-use super::{append_line, contains_any, find_subslice, strip_ansi};
+use super::{append_line, contains_any, find_subslice, name_tests, strip_ansi};
