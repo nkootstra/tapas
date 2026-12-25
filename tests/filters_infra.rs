@@ -245,6 +245,62 @@ fn gh_run_log_names_each_step_once() {
     );
 }
 
+/// `gh` prints a whole job when it cannot name the steps.
+#[test]
+fn gh_failed_log_without_step_names_shows_only_steps_with_an_error() {
+    let job = |lines: &[&str]| -> String {
+        let line = |text| format!("test\tUNKNOWN STEP\t2026-12-24T23:14:15.6829295Z {text}\n");
+        lines.iter().map(line).collect()
+    };
+    let shown = |log: &str, flag: &[u8]| {
+        let argv = [&b"gh"[..], b"run", b"view", b"1", flag];
+        let output = infra::dispatch_streams_argv(&argv, log.as_bytes(), b"", 0, false).unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let checkout = [
+        "Current runner version: '2.338.2'",
+        "##[group]Run actions/checkout@v7",
+        "with:",
+        "##[endgroup]",
+        "HEAD is now at 62863c7",
+    ];
+    let failed = [
+        "##[group]Run ./test.sh",
+        "\u{1b}[36;1m./test.sh\u{1b}[0m",
+        "shell: /usr/bin/bash -e {0}",
+        "##[endgroup]",
+        "FAIL one",
+        // Printed by the script, so the failure above belongs to the same step.
+        "##[group]Run more tests",
+        "ok two",
+        "##[endgroup]",
+        "Post job cleanup.",
+        "##[error]Process completed with exit code 1.",
+    ];
+    let cleanup = ["Post job cleanup.", "[command]/usr/bin/git version"];
+
+    let log = job(&[&checkout[..], &failed, &cleanup].concat());
+    assert_eq!(
+        shown(&log, b"--log-failed"),
+        concat!(
+            "== test / UNKNOWN STEP 2026-12-24T23:14:15Z\n",
+            "(tapas: omitted 7 lines of steps without an error)\n",
+            "Run ./test.sh\n",
+            "shell: /usr/bin/bash -e {0}\n",
+            "FAIL one\n",
+            "Run more tests\n",
+            "ok two\n",
+            "Post job cleanup.\n",
+            "##[error]Process completed with exit code 1.\n",
+        )
+    );
+    assert!(shown(&log, b"--log").contains("HEAD is now at 62863c7"));
+
+    // Without an error there is nothing that tells which step failed.
+    let log = job(&[&checkout[..], &cleanup].concat());
+    assert!(shown(&log, b"--log-failed").contains("HEAD is now at 62863c7"));
+}
+
 #[test]
 fn gh_run_view_keeps_the_file_and_line_of_annotations() {
     let view = concat!(

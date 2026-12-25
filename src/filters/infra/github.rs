@@ -18,11 +18,10 @@ pub(super) fn compact_gh(argv: &[&[u8]], stdout: &[u8]) -> Option<Vec<u8>> {
         return compact_gh_checks(stdout);
     }
     if arg1 == b"run" && arg2 == b"view" {
-        let log = crate::invocation_policy::options(argv)
-            .iter()
-            .any(|option| matches!(*option, b"--log" | b"--log-failed"));
-        return if log {
-            compact_gh_log(stdout)
+        let options = crate::invocation_policy::options(argv);
+        let failed = options.contains(&&b"--log-failed"[..]);
+        return if failed || options.contains(&&b"--log"[..]) {
+            compact_gh_log(stdout, failed)
         } else {
             Some(compact_gh_run_view(stdout))
         };
@@ -402,39 +401,122 @@ fn is_run_list_row(line: &[u8]) -> bool {
 /// Every line of a run's log repeats its job, its step and a long time:
 /// `test\tRun tests\t2026-12-24T23:14:15.6829295Z text`. Prints the job, the step
 /// and the start time once, above the lines of that step.
-fn compact_gh_log(stdout: &[u8]) -> Option<Vec<u8>> {
+fn compact_gh_log(stdout: &[u8], failed_only: bool) -> Option<Vec<u8>> {
+    let lines = stdout
+        .strip_suffix(b"\n")?
+        .split(is_newline)
+        .map(LogLine::parse)
+        .collect::<Option<Vec<_>>>()?;
     let mut output = Vec::with_capacity(stdout.len() / 2);
-    let mut step = &b""[..];
-    for line in stdout.strip_suffix(b"\n")?.split(is_newline) {
-        let job_end = memchr(b'\t', line)?;
-        let step_end = job_end + 1 + memchr(b'\t', &line[job_end + 1..])?;
-        let text = &line[step_end + 1..];
+    for lines in lines.chunk_by(|a, b| a.job == b.job && a.step == b.step) {
+        let LogLine {
+            job, step, time, ..
+        } = lines[0];
+        output.extend_from_slice(b"== ");
+        output.extend_from_slice(job);
+        output.extend_from_slice(b" / ");
+        output.extend_from_slice(step);
+        if !time.is_empty() {
+            output.push(b' ');
+            output.extend_from_slice(time);
+            output.push(b'Z');
+        }
+        output.push(b'\n');
+        let shown = if failed_only && step == b"UNKNOWN STEP" {
+            failed_steps(lines)
+        } else {
+            vec![lines]
+        };
+        let omitted = lines.len() - shown.iter().map(|step| step.len()).sum::<usize>();
+        if omitted > 0 {
+            output.extend_from_slice(
+                format!("(tapas: omitted {omitted} lines of steps without an error)\n").as_bytes(),
+            );
+        }
+        let mut title = Vec::new();
+        for line in shown.into_iter().flatten() {
+            let text = strip_visible_colors(&strip_ansi(line.text));
+            let text = text.trim_ascii_end();
+            // The title of a step repeats the first line of its command.
+            let repeated = std::mem::take(&mut title) == text;
+            if !text.is_empty() && text != b"##[endgroup]" && !repeated {
+                append_line(&mut output, text.strip_prefix(b"##[group]").unwrap_or(text));
+            }
+            if let Some(command) = text.strip_prefix(b"##[group]Run ") {
+                title = command.to_vec();
+            }
+        }
+    }
+    Some(output)
+}
+
+#[derive(Clone, Copy)]
+struct LogLine<'a> {
+    job: &'a [u8],
+    step: &'a [u8],
+    /// `2026-12-24T10:00:01`, empty for a line without a time.
+    time: &'a [u8],
+    text: &'a [u8],
+}
+
+impl<'a> LogLine<'a> {
+    fn parse(line: &'a [u8]) -> Option<Self> {
+        let (job, line) = line.split_at(memchr(b'\t', line)?);
+        let (step, text) = line[1..].split_at(memchr(b'\t', &line[1..])?);
+        let text = &text[1..];
         let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(text);
         let (time, text) = match text.iter().position(|byte| *byte == b' ') {
             Some(end) if is_log_time(&text[..end]) => (&text[..19], &text[end + 1..]),
             _ if is_log_time(text) => (&text[..19], &b""[..]),
             _ => (&b""[..], text),
         };
-        if step != &line[..step_end] {
-            step = &line[..step_end];
-            output.extend_from_slice(b"== ");
-            output.extend_from_slice(&line[..job_end]);
-            output.extend_from_slice(b" / ");
-            output.extend_from_slice(&line[job_end + 1..step_end]);
-            if !time.is_empty() {
-                output.push(b' ');
-                output.extend_from_slice(time);
-                output.push(b'Z');
-            }
-            output.push(b'\n');
-        }
-        let text = strip_visible_colors(&strip_ansi(text));
-        let text = text.trim_ascii_end();
-        if !text.is_empty() && text != b"##[endgroup]" {
-            append_line(&mut output, text.strip_prefix(b"##[group]").unwrap_or(text));
-        }
+        Some(Self {
+            job,
+            step,
+            time,
+            text,
+        })
     }
-    Some(output)
+}
+
+/// `gh` cannot always tell the steps of a job apart. It then calls all of them
+/// `UNKNOWN STEP` and `--log-failed` prints the whole job. The runner still marks
+/// where a step starts, and ends one that failed with an error. Gives all lines
+/// when no step has an error.
+fn failed_steps<'a, 'b>(lines: &'b [LogLine<'a>]) -> Vec<&'b [LogLine<'a>]> {
+    let mut steps = Vec::new();
+    let mut start = 0;
+    let mut failed = false;
+    for (index, line) in lines.iter().enumerate() {
+        // Cleanup has no other mark. Before an error, the text can come from a step.
+        let cleanup = failed && line.text == b"Post job cleanup.";
+        if cleanup || starts_step(&lines[index..]) {
+            steps.push((&lines[start..index], failed));
+            (start, failed) = (index, false);
+        }
+        failed |= line.text.starts_with(b"##[error]");
+    }
+    steps.push((&lines[start..], failed));
+    if !steps.iter().any(|(_, failed)| *failed) {
+        return vec![lines];
+    }
+    let failed = steps.into_iter().filter(|(_, failed)| *failed);
+    failed.map(|(lines, _)| lines).collect()
+}
+
+/// Whether the runner starts a step here. A step can print `##[group]Run` too, but
+/// the runner's group names an action or has the shell or the inputs.
+fn starts_step(lines: &[LogLine]) -> bool {
+    let Some(title) = lines[0].text.strip_prefix(b"##[group]Run ") else {
+        return false;
+    };
+    let is_action = title.contains(&b'@') && !title.contains(&b' ');
+    is_action
+        || lines[1..]
+            .iter()
+            .map(|line| line.text)
+            .take_while(|text| *text != b"##[endgroup]" && !text.starts_with(b"##[group]"))
+            .any(|text| text.starts_with(b"shell: ") || text == b"with:" || text == b"env:")
 }
 
 /// `gh` prints the escape byte of a color as `^[`, so `^[[36;1m` shows as text.
