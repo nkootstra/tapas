@@ -12,7 +12,7 @@
     "ctest_finite": "tests/filters_test_tools.rs::ctest_and_playwright_routes_require_known_finite_human_modes",
     "helm_read": "tests/filters_infra.rs::helm_human_read_routes_compact_and_exact_forms_fail_closed",
     "grep_multifile": "tests/filters_listing.rs::grep_compacts_only_large_path_prefixed_multi_file_human_matches",
-    "docker_buildkit": "tests/filters_build.rs::docker_buildkit_routes_compact_only_successful_recognized_human_progress",
+    "docker_buildkit": "tests/filters_build.rs::docker_buildkit_routes_compact_recognized_human_progress",
     "docker_stats_finite": "tests/process.rs::failed_docker_stats_keep_their_layout",
     "docker_container_stats_finite": "tests/process.rs::failed_docker_stats_keep_their_layout",
     "git_status": "tests/filters_git.rs::argv_status_dispatch_matches_long_and_short_oracle_output",

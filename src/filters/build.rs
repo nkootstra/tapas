@@ -130,6 +130,18 @@ fn dispatch_known(
             StreamFilterDecision::Applied(output)
         });
     }
+    if exit_code != 0 && docker::route(command, argv) {
+        return Ok(
+            match super::test_tools::compact_script_streams(stdout, stderr) {
+                Some([stdout, stderr]) => StreamFilterDecision::Applied(StreamFilterOutput::new(
+                    stdout,
+                    stderr,
+                    compact_evidence(exit_code),
+                )),
+                None => StreamFilterDecision::Unchanged,
+            },
+        );
+    }
     if exit_code != 0
         && !stderr.is_empty()
         && !(has_recognized_failure(&exact::strip_ansi(stdout))
@@ -142,7 +154,8 @@ fn dispatch_known(
         && (stdout.is_empty() != stderr.is_empty())
         && let output = if stdout.is_empty() { stderr } else { stdout }
         && let Some(compact) = if docker::route(command, argv) {
-            docker::compact(output)
+            // Docker can print its own lines below the build, such as warnings.
+            docker::compact(output).or_else(|| docker::compact_in_script(output))
         } else if docker::pull_route(command, argv) {
             docker::compact_pull(output)
         } else {
@@ -310,7 +323,7 @@ const PACKAGE_PRELUDE_PREFIXES: &[&[u8]] =
 
 pub(super) mod apple;
 mod catalog_routes;
-mod docker;
+pub(super) mod docker;
 pub(super) mod dotnet;
 mod exact;
 mod frontend;

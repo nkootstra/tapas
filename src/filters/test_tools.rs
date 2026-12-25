@@ -70,7 +70,9 @@ fn compact_tools(input: &[u8]) -> Vec<u8> {
 }
 
 fn compact_tools_of(script: Script, input: &[u8]) -> Vec<u8> {
-    let mut output = go::compact_reports(&script.compact(input));
+    // First, so the filters below see what the failed step of an image build ran.
+    let image = docker::compact_in_script(input);
+    let mut output = go::compact_reports(&script.compact(image.as_deref().unwrap_or(input)));
     for compact in [
         nextest::compact,
         dotnet::compact_in_script,
@@ -470,7 +472,7 @@ mod traceback;
 mod tsc;
 mod unittest;
 
-use super::build::{apple, dotnet, java, maven_script, sphinx};
+use super::build::{apple, docker, dotnet, java, maven_script, sphinx};
 use super::diagnostics::{self, checks, codeql};
 use super::infra::dependabot;
 use super::package::{apt, pip};

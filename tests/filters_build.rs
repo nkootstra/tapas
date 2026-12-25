@@ -1192,7 +1192,7 @@ fn docker_pull_drops_the_progress_of_each_layer() {
 }
 
 #[test]
-fn docker_buildkit_routes_compact_only_successful_recognized_human_progress() {
+fn docker_buildkit_routes_compact_recognized_human_progress() {
     let success = fixture("docker_buildkit_success.txt");
     for argv in [
         &[b"docker".as_slice(), b"build", b"."][..],
@@ -1218,11 +1218,14 @@ fn docker_buildkit_routes_compact_only_successful_recognized_human_progress() {
     );
     assert_eq!(stderr_only.evidence, EvidenceClass::PotentiallyLossy);
 
-    let failure = fixture("docker_buildkit_failure.txt");
-    let raw = build::dispatch_streams_argv(&[b"docker", b"build", b"."], &failure, b"", 1, false)
-        .unwrap();
-    assert_eq!(raw.evidence, EvidenceClass::ByteExact);
-    assert_eq!(raw.stdout, failure);
+    let warning = b"\n 1 warning found (use docker --debug to expand):\n - FromAsCasing: 'as' and 'FROM' keywords' casing do not match (line 1)\n";
+    let warned = [&success[..], warning].concat();
+    let output =
+        build::dispatch_streams_argv(&[b"docker", b"build", b"."], b"", &warned, 0, false).unwrap();
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "image: docker.io/library/demo:latest\nBuildKit: 5 steps completed\n 1 warning found (use docker --debug to expand):\n - FromAsCasing: 'as' and 'FROM' keywords' casing do not match (line 1)\n"
+    );
 
     let rawjson = fixture("docker_buildkit_rawjson.txt");
     let output = build::dispatch_streams_argv(
@@ -1449,5 +1452,63 @@ fn dotnet_shows_a_repeated_warning_once_with_its_files() {
          /r/src/Lib/A.cs(7,1): error CS1002: ; expected\n\
          /r/src/Lib/B.cs(7,1): error CS1002: ; expected\n\
          Build FAILED.\n"
+    );
+}
+
+#[test]
+fn failed_image_build_shows_what_the_failed_step_ran() {
+    let build = "#1 [internal] load build definition from Dockerfile\n\
+        #1 transferring dockerfile: 227B done\n\
+        #1 DONE 0.0s\n\n\
+        #2 [1/4] FROM docker.io/library/node:22\n\
+        #2 sha256:7150aa69525b95f82b3df6a61a002f82 2.35MB / 2.35MB 0.2s done\n\
+        #2 DONE 1.2s\n\n\
+        #3 [2/4] RUN npm ci\n\
+        #3 2.100 npm warn deprecated left-pad@1.3.0: use padStart\n\
+        #3 2.300 added 53 packages in 2s\n\
+        #3 2.310 warning: pass -Wno to hide\n\
+        #3 2.320 cc -Werror=format -c a.c\n\
+        Deploy URL: https://x.test\n\
+        #3 DONE 2.4s\n\n\
+        #4 [3/4] RUN npm run build\n\
+        #4 0.400 src/a.ts(4,2): cannot find name x\n\
+        #4 ...\n\n\
+        #5 [lint 1/1] RUN npm run lint\n\
+        #5 0.500 linting\n\
+        #5 CANCELED\n\n\
+        #4 [3/4] RUN npm run build\n\
+        #4 0.700 exit 2\n\
+        #4 ERROR: process \"npm run build\" did not complete successfully: exit code: 2\n";
+    let summary = "Dockerfile:4\n\
+        --------------------\n   4 | >>> RUN npm run build\n--------------------\n\
+        ERROR: failed to solve: process \"npm run build\" did not complete successfully: exit code: 2\n";
+    let repeated = "------\n > [3/4] RUN npm run build:\n0.400 src/a.ts(4,2): cannot find name x\n0.700 exit 2\n------\n";
+    let input = format!("{build}{repeated}{summary}");
+    let expected = format!(
+        "npm warn deprecated left-pad@1.3.0: use padStart\n\
+         warning: pass -Wno to hide\n\
+         BuildKit: 3 steps completed\n\
+         Deploy URL: https://x.test\n\
+         #4 [3/4] RUN npm run build\n\
+         src/a.ts(4,2): cannot find name x\n\
+         exit 2\n\
+         #4 ERROR: process \"npm run build\" did not complete successfully: exit code: 2\n{summary}"
+    );
+    for argv in [
+        &[b"docker".as_slice(), b"build", b"."][..],
+        &[b"make", b"image"],
+    ] {
+        let output = build::dispatch_streams_argv(argv, b"", input.as_bytes(), 1, false).unwrap();
+        assert_eq!(String::from_utf8(output.stderr).unwrap(), expected);
+    }
+
+    // A build that was stopped has no failed step, so the step it was in stays whole.
+    let stopped = "#1 [1/2] FROM alpine\n#1 DONE 0.1s\n\n#2 [2/2] RUN sleep 99\n#2 0.100 waiting for db\n#2 CANCELED\n";
+    let output =
+        build::dispatch_streams_argv(&[b"make", b"image"], b"", stopped.as_bytes(), 1, false)
+            .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "BuildKit: 1 steps completed\n#2 [2/2] RUN sleep 99\nwaiting for db\n#2 CANCELED\n"
     );
 }
