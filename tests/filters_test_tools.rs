@@ -1128,6 +1128,20 @@ fn playwright_keeps_printed_text_and_flaky_tests() {
         "  1 flaky\n    tests/a.spec.js:3:1 › flaky one\n",
         "  1 skipped\n  1 passed (702ms)\n",
     );
+    // A script adds lines of its own, and a title that fills the line has no rule.
+    let script = |run: &str| format!("> e2e\n\n  ✓  built a.js\n{run}\n[ELIFECYCLE] failed\n");
+    let long = input.replace("flaky one ─────────────\n\n", "flaky one\n\n");
+    let output = test_tools::dispatch_streams_argv(
+        &[b"npm", b"test"],
+        script(&long[1..]).as_bytes(),
+        b"",
+        1,
+        false,
+    );
+    assert_eq!(
+        String::from_utf8(output.unwrap().stdout).unwrap(),
+        script(expected)
+    );
     for exit_code in [0, 1] {
         let output = test_tools::dispatch_streams_argv(
             &[b"playwright", b"test", b"--reporter=line"],

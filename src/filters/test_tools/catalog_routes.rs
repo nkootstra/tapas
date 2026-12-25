@@ -1,5 +1,5 @@
 use super::jest::{code_frame, is_source_line};
-use super::{append_line, find_subslice};
+use super::{append_line, find_subslice, strip_ansi};
 use crate::filters::contains_ignore_ascii_case;
 use crate::filters::is_newline;
 use std::borrow::Cow;
@@ -51,6 +51,35 @@ pub(super) fn matches_playwright(input: &[u8]) -> bool {
     lines.any(playwright_running_line) && lines.any(playwright_summary)
 }
 
+/// Shortens the runs of Playwright between what other tools printed.
+pub(super) fn compact_playwright_in_script(input: &[u8]) -> Option<Vec<u8>> {
+    find_subslice(input, b"Running ")?;
+    let text = strip_ansi(input);
+    let lines: Vec<_> = text.split_inclusive(is_newline).collect();
+    let mut output = Vec::with_capacity(text.len());
+    let mut rest = 0;
+    for (start, line) in lines.iter().enumerate() {
+        if start < rest || !playwright_running_line(line) {
+            continue;
+        }
+        let run = &lines[start + 1..];
+        let run = &run[..run
+            .iter()
+            .position(|line| playwright_running_line(line))
+            .unwrap_or(run.len())];
+        if let Some(last) = run.iter().rposition(|line| playwright_summary(line)) {
+            let end = start + last + 2;
+            output.extend(lines[rest..start].concat());
+            output.extend(compact_playwright(&lines[start..end].concat()));
+            rest = end;
+        }
+    }
+    (rest > 0).then(|| {
+        output.extend(lines[rest..].concat());
+        output
+    })
+}
+
 /// Drops passed tests, progress and the source around a failing line. What the
 /// tests printed, failure blocks and the names in the summary stay.
 pub(super) fn compact_playwright(input: &[u8]) -> Vec<u8> {
@@ -64,12 +93,17 @@ pub(super) fn compact_playwright(input: &[u8]) -> Vec<u8> {
         index += 1;
         let title = without_rule(text);
         if title.len() < text.len() {
-            in_failure = true;
-            output.extend_from_slice(&line[..line.len() - text.len()]);
-            append_line(&mut output, title);
+            // The end of an attachment is only a rule.
+            if !title.is_empty() {
+                in_failure = true;
+                output.extend_from_slice(&line[..line.len() - text.len()]);
+                append_line(&mut output, title);
+            }
             continue;
         }
         in_failure &= !playwright_summary(text);
+        // A title that fills the line has no rule.
+        in_failure |= is_failure_title(text);
         // A failure message can hold a table, which has no `^` below a line.
         if in_failure
             && is_source_line(text)
@@ -100,6 +134,14 @@ fn without_rule(line: &[u8]) -> &[u8] {
         title = rest;
     }
     title.trim_ascii_end()
+}
+
+/// `1) a.spec.js:3:1 › name`
+fn is_failure_title(line: &[u8]) -> bool {
+    let digits = line.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    digits > 0
+        && line[digits..].starts_with(b") ")
+        && find_subslice(line, " › ".as_bytes()).is_some()
 }
 
 /// An empty line or one of only `·`.
