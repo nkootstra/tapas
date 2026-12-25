@@ -685,15 +685,23 @@ fn pytest_keeps_failure_locations_after_blank_lines() {
 }
 
 #[test]
-fn cargo_summary_distinguishes_ignored_tests_from_an_empty_selection() {
-    let report = concat!(
-        "test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 12 filtered out; finished in 0.01s\n",
-        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.02s\n",
-    );
+fn cargo_test_adds_up_the_results_of_passed_runs() {
+    let result = |counts: &str, seconds: &str| {
+        format!("test result: ok. {counts} filtered out; finished in {seconds}s\n\n")
+    };
+    let report = [
+        result("4 passed; 0 failed; 0 ignored; 0 measured; 12", "0.01"),
+        result("0 passed; 0 failed; 1 ignored; 0 measured; 13", "1.02"),
+        "running 1 test\ntest cart ... FAILED\n".into(),
+        result("0 passed; 1 failed; 0 ignored; 0 measured; 0", "0.01"),
+        result("7 passed; 0 failed; 0 ignored; 0 measured; 0", "0.10"),
+    ]
+    .concat();
     let output = test_tools::apply_matched(report.as_bytes()).unwrap();
     assert_eq!(
-        output.bytes,
-        b"res 0p 0f 1 ignored 12 filtered out 0.01s\nres 0p 0f 13 filtered out 0.02s\n"
+        String::from_utf8(output.bytes).unwrap(),
+        "res 4p 0f 1 ignored 25 filtered out 1.03s (2 runs)\n\
+         test cart ... FAILED\nres 0p 1f 0.01s\nres 7p 0f 0.10s\n"
     );
 }
 

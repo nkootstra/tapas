@@ -33,6 +33,7 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
     let mut in_report = false;
     let mut failures = 0;
     let mut reports = 0;
+    let mut passed: Option<Totals> = None;
 
     while let Some(raw) = lines.get(index) {
         let stripped = strip_ansi(raw);
@@ -69,7 +70,19 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
             reports += 1;
         } else if line.starts_with(b"test result: ") && find_subslice(line, b" passed; ").is_some()
         {
-            write_cargo_result(&mut output, line);
+            // Every test binary and crate has its own result.
+            let result = Totals::parse(line);
+            if result.failed == 0 {
+                passed = Some(match passed {
+                    Some(totals) => totals.add(&result),
+                    None => result,
+                });
+                continue;
+            }
+            if let Some(totals) = passed.take() {
+                totals.write(&mut output);
+            }
+            result.write(&mut output);
             continue;
         } else if !in_report {
             if line.starts_with(b"running ") && find_subslice(line, b" test").is_some() {
@@ -82,7 +95,13 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
             }
             failures += usize::from(line.ends_with(b" ... FAILED"));
         }
+        if let Some(totals) = passed.take() {
+            totals.write(&mut output);
+        }
         append_line(&mut output, line);
+    }
+    if let Some(totals) = passed {
+        totals.write(&mut output);
     }
     merge_manifest_warnings(&output).unwrap_or(output)
 }
@@ -185,29 +204,83 @@ fn is_cargo_progress(line: &[u8]) -> bool {
     .any(|status| line.starts_with(status))
 }
 
-fn write_cargo_result(output: &mut Vec<u8>, line: &[u8]) {
-    output.extend_from_slice(b"res ");
-    output.extend_from_slice(number_before(line, b" passed").unwrap_or(b"0"));
-    output.extend_from_slice(b"p ");
-    output.extend_from_slice(number_before(line, b" failed").unwrap_or(b"0"));
-    output.push(b'f');
-    for field in [b" ignored".as_slice(), b" measured", b" filtered out"] {
-        if let Some(count) = number_before(line, field)
-            && count != b"0"
-        {
-            output.push(b' ');
-            output.extend_from_slice(count);
-            output.extend_from_slice(field);
+/// One or more `test result:` lines.
+struct Totals {
+    runs: usize,
+    passed: u64,
+    failed: u64,
+    others: [(&'static str, u64); 3],
+    /// The time as cargo printed it, and in hundredths of a second.
+    duration: Vec<u8>,
+    hundredths: Option<u64>,
+}
+
+impl Totals {
+    fn parse(line: &[u8]) -> Self {
+        let duration = find_subslice(line, b"finished in ").map_or(b"".as_slice(), |position| {
+            first_token(&line[position + b"finished in ".len()..])
+        });
+        let count = |marker: &str| {
+            number_before(line, marker.as_bytes())
+                .and_then(parse_ascii)
+                .unwrap_or(0)
+        };
+        Self {
+            runs: 1,
+            passed: count(" passed"),
+            failed: count(" failed"),
+            others: [" ignored", " measured", " filtered out"].map(|name| (name, count(name))),
+            duration: duration.to_vec(),
+            hundredths: parse_hundredths(duration),
         }
     }
-    if let Some(position) = find_subslice(line, b"finished in ") {
-        let duration = first_token(&line[position + b"finished in ".len()..]);
-        if !duration.is_empty() {
-            output.push(b' ');
-            output.extend_from_slice(duration);
+
+    fn add(mut self, other: &Self) -> Self {
+        self.runs += other.runs;
+        self.passed += other.passed;
+        self.failed += other.failed;
+        for (total, other) in self.others.iter_mut().zip(other.others) {
+            total.1 += other.1;
         }
+        self.hundredths = self
+            .hundredths
+            .zip(other.hundredths)
+            .map(|(left, right)| left + right);
+        self
     }
-    output.push(b'\n');
+
+    fn write(&self, output: &mut Vec<u8>) {
+        let mut text = format!("res {}p {}f", self.passed, self.failed);
+        for (name, count) in self.others {
+            if count > 0 {
+                text += &format!(" {count}{name}");
+            }
+        }
+        if self.runs == 1 {
+            if !self.duration.is_empty() {
+                text.push(' ');
+                text += &String::from_utf8_lossy(&self.duration);
+            }
+        } else {
+            if let Some(time) = self.hundredths {
+                text += &format!(" {}.{:02}s", time / 100, time % 100);
+            }
+            text += &format!(" ({} runs)", self.runs);
+        }
+        append_line(output, text.as_bytes());
+    }
+}
+
+fn parse_ascii(input: &[u8]) -> Option<u64> {
+    std::str::from_utf8(input).ok()?.parse().ok()
+}
+
+/// Cargo prints seconds with two decimals: `1.02s`.
+fn parse_hundredths(duration: &[u8]) -> Option<u64> {
+    let [seconds @ .., b'.', tenth, hundredth, b's'] = duration else {
+        return None;
+    };
+    Some(parse_ascii(seconds)? * 100 + parse_ascii(&[*tenth, *hundredth])?)
 }
 
 fn number_before<'a>(line: &'a [u8], marker: &[u8]) -> Option<&'a [u8]> {
