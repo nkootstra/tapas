@@ -1457,10 +1457,19 @@ Expected: 1
         )
         .unwrap();
         assert_eq!(
-            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stdout.clone()).unwrap(),
             format!("Run options: --seed 1\n\n{kept}\n{report}\n")
         );
         assert_eq!(output.stderr, b"rake aborted!\n");
+        let rails = test_tools::dispatch_streams_argv(
+            &[b"bin/rails", b"test"],
+            input.as_bytes(),
+            b"",
+            1,
+            false,
+        )
+        .unwrap();
+        assert_eq!(rails.stdout, output.stdout);
     }
 }
 

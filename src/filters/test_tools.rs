@@ -29,6 +29,7 @@ pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
     if matches!(command, b"nextest" | b"phpunit" | b"rspec" | b"unittest")
         || command == b"cargo" && arg1 == b"nextest" && argv.get(2) == Some(&b"run".as_slice())
         || command == b"dotnet" && arg1 == b"test"
+        || command == b"rails" && crate::process::invocation::is_rails_test(arg1)
     {
         return true;
     }
@@ -183,6 +184,12 @@ pub(crate) fn dispatch_streams_decision(
                 decision => decision,
             },
         );
+    }
+    if command == b"rails" {
+        if lossless || !crate::process::invocation::is_rails_test(arg1) {
+            return Ok(StreamFilterDecision::Passthrough);
+        }
+        return Ok(compact_ruby_tests(stdout, stderr));
     }
     if command == b"rspec" {
         if lossless
