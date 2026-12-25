@@ -30,6 +30,36 @@ pub(super) fn compact_failed(input: &[u8]) -> Option<Vec<u8>> {
         .then(|| compact_failures(input))
 }
 
+/// Shortens the runs that passed in the output of a script and keeps what other
+/// tools printed around them.
+pub(super) fn compact_passed(input: &[u8]) -> Option<Vec<u8>> {
+    let mut output = Vec::with_capacity(input.len());
+    let mut session = None;
+    let mut kept = 0;
+    let mut end = 0;
+    for line in input.split_inclusive(is_newline) {
+        let start = end;
+        end += line.len();
+        let text = strip_ansi(line);
+        let Some(title) = framed_title(text.trim_ascii_end(), b"====") else {
+            continue;
+        };
+        if title == b"test session starts" {
+            session = Some(start);
+        } else if find_subslice(title, b" passed").is_some()
+            && find_subslice(title, b" in ").is_some()
+            && let Some(start) = session.take()
+            && let Some(report) = compact_session(&input[start..end], 0, true)
+        {
+            output.extend_from_slice(&input[kept..start]);
+            output.extend(report);
+            kept = end;
+        }
+    }
+    output.extend_from_slice(&input[kept..]);
+    (kept > 0).then_some(output)
+}
+
 pub(super) fn apply_pytest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     if quiet_has_details(stdout) || quiet_has_details(stderr) {
         return None;
