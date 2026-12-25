@@ -61,7 +61,10 @@ pub(crate) fn compact_failed_output(input: &[u8]) -> Vec<u8> {
 /// Returns `None` when neither holds a report that can be shorter.
 pub(crate) fn compact_script_streams(stdout: &[u8], stderr: &[u8]) -> Option<[Vec<u8>; 2]> {
     let script = Script::detect(&[stdout, stderr]);
-    let output = [stdout, stderr].map(|stream| compact_tools_of(script, stream));
+    let mut output = [stdout, stderr].map(|stream| compact_tools_of(script, stream));
+    if deno::has_report(stdout) {
+        output[1] = deno::without_progress(&output[1]);
+    }
     (output[0] != stdout || output[1] != stderr).then_some(output)
 }
 
@@ -86,6 +89,7 @@ fn compact_tools_of(script: Script, input: &[u8]) -> Vec<u8> {
         sphinx::compact_in_script,
         codeql::compact_in_script,
         phpunit::compact,
+        deno::compact,
         ruby::compact_in_script,
         dependabot::compact_in_script,
     ] {
@@ -460,6 +464,7 @@ fn compact_owned_streams(
 
 pub(super) mod cargo;
 mod catalog_routes;
+mod deno;
 mod go;
 mod javascript;
 mod jest;

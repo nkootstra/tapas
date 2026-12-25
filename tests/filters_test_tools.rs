@@ -2761,6 +2761,67 @@ fn cargo_test_drops_the_passed_tests_after_the_failures_of_deno() {
 }
 
 #[test]
+fn scripts_keep_failures_and_printed_text_of_deno_test() {
+    let grey = |text: &str| format!("\u{1b}[0m\u{1b}[38;5;245m{text}\u{1b}[0m");
+    let ok = |name: &str| {
+        format!(
+            "{name} ... \u{1b}[0m\u{1b}[32mok\u{1b}[0m {}\n",
+            grey("(1ms)")
+        )
+    };
+    let stdout = [
+        "Building ...\n",
+        &grey("running 4 tests from ./a_test.ts"),
+        "\n",
+        &ok("adds"),
+        "prints ...\n",
+        &grey("------- output -------"),
+        "\nx ... ok (1ms)\n",
+        &grey("----- output end -----"),
+        "\n",
+        &ok("prints"),
+        "group ...\n",
+        &ok("  first"),
+        "  second ...\n",
+        &ok("    inner"),
+        &ok("  second"),
+        "  bad ... FAILED (0ms)\ngroup ... FAILED (due to 1 failed step) (1ms)\n",
+        "running 1 test from ./b_test.ts\ngroup ok ...\n",
+        &ok("  step"),
+        &ok("group ok"),
+        "\n ERRORS \n\ngroup ... bad => ./a_test.ts:10:11\nerror: Error: a !== b\n",
+        "    at eq (file:///p/a_test.ts:1:58)\n",
+        "    at innerWrapped (ext:cli/40_test.js:300:11)\n",
+        "\n FAILURES \n\ngroup ... bad => ./a_test.ts:10:11\n",
+        "\nFAILED | 3 passed (4 steps) | 1 failed (1 step) (5ms)\n\n",
+        &grey("./c_test.ts => "),
+        &ok("in parallel"),
+        "uploaded ... ok (1ms)\nCheck http://localhost:3000/health\n",
+    ]
+    .concat();
+    let stderr = "Check a_test.ts\nCheck b_test.ts\nerror: Test failed\n";
+    let output = tapas::filters::build::dispatch_streams_argv(
+        &[b"make", b"test"],
+        stdout.as_bytes(),
+        stderr.as_bytes(),
+        1,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Building ...\nprints ...\n------- output -------\nx ... ok (1ms)\n\
+         ----- output end -----\ngroup ...\n  bad ... FAILED (0ms)\n\
+         group ... FAILED (due to 1 failed step) (1ms)\n ERRORS\n\
+         group ... bad => ./a_test.ts:10:11\nerror: Error: a !== b\n    \
+         at eq (file:///p/a_test.ts:1:58)\n\
+         FAILED | 3 passed (4 steps) | 1 failed (1 step) (5ms)\nuploaded ... ok (1ms)\n\
+         Check http://localhost:3000/health\n"
+    );
+    assert_eq!(output.stderr, b"error: Test failed\n");
+}
+
+#[test]
 fn task_runners_shorten_the_test_reports_between_their_own_lines() {
     let passed = "============================= test session starts ==============================\n\
                   platform linux -- Python 3.12.1, pytest-8.3.2, pluggy-1.5.0\n\
