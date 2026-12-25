@@ -108,7 +108,11 @@ fn pnpm_machine_formats_unknown_shapes_and_failures_stay_exact() {
 fn npm_install_fixture_matches_the_pinned_summary_oracle() {
     let input = fixture("npm_install.txt");
     let expected = concat!(
-        "deprecated x5: lodash.isequal, rimraf, inflight, glob, querystring\n",
+        "deprecated lodash.isequal@4.5.0: This package is deprecated. Use require('node:util').isDeepStrictEqual instead.\n",
+        "deprecated rimraf@3.0.2: Rimraf versions prior to v4 are no longer supported\n",
+        "deprecated inflight@1.0.6: This module is not supported, and leaks memory.\n",
+        "deprecated glob@7.2.3: Glob versions prior to v9 are no longer supported\n",
+        "deprecated querystring@0.2.0: The querystring API is considered Legacy.\n",
         "added 847 packages, and audited 848 packages in 12s\n",
         "found 2 vulnerabilities (1 moderate, 1 high)\n",
         "run `npm audit` for details\n",
@@ -130,6 +134,7 @@ fn npm_install_reads_the_lowercase_warnings_of_npm_10_and_later() {
         "npm warn ERESOLVE overriding peer dependency\n",
         "npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory.\n",
         "npm warn deprecated glob@7.2.3: Glob versions prior to v9 are no longer supported\n",
+        "npm warn deprecated glob@8.1.0: Glob versions prior to v9 are no longer supported\n",
         "\n",
         "added 3 packages, and audited 4 packages in 1s\n",
         "\n",
@@ -143,7 +148,8 @@ fn npm_install_reads_the_lowercase_warnings_of_npm_10_and_later() {
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         concat!(
-            "deprecated x2: inflight, glob\n",
+            "deprecated inflight@1.0.6: This module is not supported, and leaks memory.\n",
+            "deprecated glob@7.2.3, glob@8.1.0: Glob versions prior to v9 are no longer supported\n",
             "npm warn ERESOLVE overriding peer dependency\n",
             "added 3 packages, and audited 4 packages in 1s\n",
             "found 0 vulnerabilities\n",
@@ -209,7 +215,8 @@ fn pnpm_bun_yarn_and_composer_install_fixtures_match_the_pinned_oracles() {
             &[b"pnpm", b"install"],
             "pnpm_install.txt",
             concat!(
-                "deprecated x2: lodash.isequal, rimraf\n",
+                "deprecated lodash.isequal@4.5.0: This package is deprecated. Use require('node:util').isDeepStrictEqual instead.\n",
+                "deprecated rimraf@3.0.2: Rimraf versions prior to v4 are no longer supported\n",
                 "deps +2: react 18.2.0, react-dom 18.2.0\n",
                 "dev +1: vite 5.0.0\n",
             ),
@@ -220,8 +227,8 @@ fn pnpm_bun_yarn_and_composer_install_fixtures_match_the_pinned_oracles() {
             concat!(
                 "The following dependencies have build scripts that were ignored: esbuild\n",
                 "To allow the execution of build scripts for these packages, add their names to \"pnpm.onlyBuiltDependencies\" in your \"package.json\", then run \"pnpm rebuild\"\n",
-                "deps +2: react 18.2.0, react-dom 18.2.0\n",
-                "dev +1: vite 5.0.0\n",
+                "deps +2: react 18.2.0 (19.2.7 is available), react-dom 18.2.0 (19.2.7 is available)\n",
+                "dev +1: vite 5.0.0 (8.0.16 is available)\n",
             ),
         ),
         (
@@ -253,6 +260,7 @@ fn pnpm_bun_yarn_and_composer_install_fixtures_match_the_pinned_oracles() {
                 "Package operations: 4 installs, 0 updates, 0 removals\n",
                 "No security vulnerability advisories found.\n",
                 "Using version ^7.8 for guzzlehttp/guzzle\n",
+                "deps +4: guzzlehttp/guzzle (7.8.0), guzzlehttp/promises (2.0.1), guzzlehttp/psr7 (2.6.1), psr/http-client (1.0.3)\n",
             ),
         ),
     ];
@@ -319,7 +327,7 @@ fn pnpm_install_keeps_errors_and_peer_warnings() {
             installed,
             0,
             format!(
-                "WARN 2 deprecated subdependencies found: har-validator@5.1.5, uuid@3.4.0\nWARN Issues with peer dependencies found\n{peers}deprecated x1: left-pad\ndeps -1: lodash 4.17.15\ndeps +1: left-pad 1.3.0\n",
+                "WARN 2 deprecated subdependencies found: har-validator@5.1.5, uuid@3.4.0\nWARN Issues with peer dependencies found\n{peers}deprecated left-pad@1.3.0: use String.prototype.padStart()\ndeps -1: lodash 4.17.15\ndeps +1: left-pad 1.3.0\n",
             ),
         ),
     ] {
@@ -660,6 +668,30 @@ fn every_declared_package_action_routes_to_its_family_filter() {
         .unwrap();
         assert_eq!(output.evidence, EvidenceClass::PotentiallyLossy);
     }
+}
+
+#[test]
+fn composer_remove_names_the_removed_packages_once() {
+    let output = package::dispatch_streams_argv(
+        &[b"composer", b"remove", b"acme/log"],
+        b"Lock file operations: 0 installs, 0 updates, 2 removals\n\
+            \x20 - Removing acme/log (3.0.2)\n\
+            \x20 - Removing acme/clock (1.0.0)\n\
+            Writing lock file\n\
+            Package operations: 0 installs, 0 updates, 2 removals\n\
+            \x20 - Removing acme/log (3.0.2)\n\
+            \x20 - Removing acme/clock (1.0.0)\n",
+        b"",
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Lock file operations: 0 installs, 0 updates, 2 removals\n\
+         Package operations: 0 installs, 0 updates, 2 removals\n\
+         deps -2: acme/log (3.0.2), acme/clock (1.0.0)\n"
+    );
 }
 
 #[test]

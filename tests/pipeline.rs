@@ -286,7 +286,11 @@ fn pipe_chain_matches_container_package_and_curl_oracles() {
     assert_eq!(
         pipeline::filter_bytes(npm),
         concat!(
-            "deprecated x5: lodash.isequal, rimraf, inflight, glob, querystring\n",
+            "deprecated lodash.isequal@4.5.0: This package is deprecated. Use require('node:util').isDeepStrictEqual instead.\n",
+            "deprecated rimraf@3.0.2: Rimraf versions prior to v4 are no longer supported\n",
+            "deprecated inflight@1.0.6: This module is not supported, and leaks memory.\n",
+            "deprecated glob@7.2.3: Glob versions prior to v9 are no longer supported\n",
+            "deprecated querystring@0.2.0: The querystring API is considered Legacy.\n",
             "added 847 packages, and audited 848 packages in 12s\n",
             "found 2 vulnerabilities (1 moderate, 1 high)\n",
             "run `npm audit` for details\n",

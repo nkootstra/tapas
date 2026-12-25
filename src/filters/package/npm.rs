@@ -1,8 +1,7 @@
 use crate::filters::is_newline;
 
 pub(super) fn compact_npm(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
-    let mut deprecations = Vec::new();
-    let mut deprecation_count = 0usize;
+    let mut deprecations = Deprecations::default();
     let mut lines = Vec::new();
     for input in [stdout, stderr] {
         for raw in input.split(is_newline) {
@@ -15,10 +14,7 @@ pub(super) fn compact_npm(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
                 .strip_prefix(b"npm WARN deprecated ")
                 .or_else(|| line.strip_prefix(b"npm warn deprecated "))
             {
-                deprecation_count += 1;
-                if deprecations.len() < 8 {
-                    deprecations.push(deprecated_package_name(rest).to_vec());
-                }
+                deprecations.add(rest);
                 continue;
             }
             // Install scripts of packages print here too, so only known lines go.
@@ -29,56 +25,48 @@ pub(super) fn compact_npm(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     }
 
     let mut output = Vec::new();
-    write_name_summary(
-        &mut output,
-        b"deprecated",
-        b'x',
-        deprecation_count,
-        &deprecations,
-    );
+    deprecations.write(&mut output);
     output.extend_from_slice(&lines);
     output
 }
 
-pub(super) fn deprecated_package_name(rest: &[u8]) -> &[u8] {
-    let token_end = rest
-        .iter()
-        .position(|byte| matches!(byte, b':' | b' ' | b'\t'))
-        .unwrap_or(rest.len());
-    let token = &rest[..token_end];
-    token
-        .iter()
-        .rposition(|byte| *byte == b'@')
-        .filter(|index| *index > 0)
-        .map_or(token, |at| &token[..at])
+/// The deprecation warnings of an installer. The message often names the
+/// replacement or a security problem, so it stays, once for all packages with it.
+#[derive(Default)]
+pub(super) struct Deprecations(Vec<(Vec<u8>, Vec<Vec<u8>>)>);
+
+impl Deprecations {
+    /// Reads `glob@7.2.3: Glob versions prior to v9 are no longer supported`.
+    pub(super) fn add(&mut self, warning: &[u8]) {
+        let at = find_subslice(warning, b": ").unwrap_or(warning.len());
+        let (package, message) = (warning[..at].to_vec(), &warning[at..]);
+        match self.0.iter_mut().find(|(known, _)| known == message) {
+            Some((_, packages)) if packages.contains(&package) => {}
+            Some((_, packages)) => packages.push(package),
+            None => self.0.push((message.to_vec(), vec![package])),
+        }
+    }
+
+    pub(super) fn write(&self, output: &mut Vec<u8>) {
+        for (message, packages) in &self.0 {
+            output.extend_from_slice(b"deprecated ");
+            output.extend_from_slice(&packages.join(b", ".as_slice()));
+            output.extend_from_slice(message);
+            output.push(b'\n');
+        }
+    }
 }
 
-pub(super) fn write_name_summary(
-    output: &mut Vec<u8>,
-    label: &[u8],
-    sigil: u8,
-    count: usize,
-    items: &[Vec<u8>],
-) {
-    if count == 0 {
+pub(super) fn write_name_summary(output: &mut Vec<u8>, label: &[u8], sigil: u8, items: &[Vec<u8>]) {
+    if items.is_empty() {
         return;
     }
     output.extend_from_slice(label);
     output.push(b' ');
     output.push(sigil);
-    output.extend_from_slice(count.to_string().as_bytes());
-    if !items.is_empty() {
-        output.extend_from_slice(b": ");
-        for (index, item) in items.iter().enumerate() {
-            if index > 0 {
-                output.extend_from_slice(b", ");
-            }
-            output.extend_from_slice(item);
-        }
-        if count > items.len() {
-            output.extend_from_slice(b", ...");
-        }
-    }
+    output.extend_from_slice(items.len().to_string().as_bytes());
+    output.extend_from_slice(b": ");
+    output.extend_from_slice(&items.join(b", ".as_slice()));
     output.push(b'\n');
 }
 
@@ -151,8 +139,6 @@ const DROPPED_INSTALL_PREFIXES: &[&[u8]] = &[
     b"INFO  Discovering packages.",
     b"- Downloading ",
     b"- Installing ",
-    b"- Locking ",
-    b"- Removing ",
 ];
 
 pub(super) fn has_package_error_marker(input: &[u8]) -> bool {

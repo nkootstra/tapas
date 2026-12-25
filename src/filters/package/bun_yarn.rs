@@ -3,7 +3,6 @@ use crate::filters::is_newline;
 pub(super) fn compact_bun_yarn(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     let mut head = Vec::new();
     let mut dependencies = Vec::new();
-    let mut dependency_count = 0usize;
     let mut tail = Vec::new();
 
     for input in [stdout, stderr] {
@@ -33,10 +32,7 @@ pub(super) fn compact_bun_yarn(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> 
             {
                 let package = first_token(rest);
                 if !package.is_empty() {
-                    dependency_count += 1;
-                    if dependencies.len() < 8 {
-                        dependencies.push(package.to_vec());
-                    }
+                    dependencies.push(package.to_vec());
                 }
                 continue;
             }
@@ -50,10 +46,7 @@ pub(super) fn compact_bun_yarn(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> 
             }
             if in_yarn_direct_dependencies {
                 if let Some(package) = yarn_tree_package(line) {
-                    dependency_count += 1;
-                    if dependencies.len() < 8 {
-                        dependencies.push(package.to_vec());
-                    }
+                    dependencies.push(package.to_vec());
                 }
                 continue;
             }
@@ -66,7 +59,7 @@ pub(super) fn compact_bun_yarn(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> 
     }
 
     let mut output = head;
-    write_name_summary(&mut output, b"deps", b'+', dependency_count, &dependencies);
+    write_name_summary(&mut output, b"deps", b'+', &dependencies);
     output.extend_from_slice(&tail);
     (!output.is_empty()).then_some(output)
 }
