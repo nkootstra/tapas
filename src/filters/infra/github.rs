@@ -450,9 +450,58 @@ fn compact_gh_log(stdout: &[u8], failed_only: bool) -> Option<Vec<u8>> {
         if failed_only {
             body = compact_failed_output(&body);
         }
-        output.extend_from_slice(&body);
+        output.extend_from_slice(&relative_to_checkout(&body));
     }
     Some(output)
+}
+
+/// Writes `/home/runner/work/tapas/tapas/src/main.rs`, a file in the checkout of a
+/// GitHub runner, as `./src/main.rs`. A line that already has such a short path
+/// can compare the two, so it stays.
+fn relative_to_checkout(text: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(text.len());
+    for line in text.split_inclusive(is_newline) {
+        let compares = [b" ./".as_slice(), b"\"./", b"'./", b"`./"]
+            .iter()
+            .any(|path| find_subslice(line, path).is_some());
+        if compares {
+            output.extend_from_slice(line);
+        } else {
+            append_relative(&mut output, line);
+        }
+    }
+    output
+}
+
+fn append_relative(output: &mut Vec<u8>, mut text: &[u8]) {
+    while let Some(start) = find_subslice(text, b"/runner/work/") {
+        let path = start + b"/runner/work/".len();
+        let root = [b"/home".as_slice(), b"/Users"]
+            .iter()
+            .find_map(|root| text[..start].strip_suffix(*root))
+            .map(|before| before.strip_suffix(b"file://").unwrap_or(before))
+            .filter(|before| {
+                !before.last().is_some_and(u8::is_ascii_alphanumeric) && !before.ends_with(b"://")
+            });
+        if let (Some(before), Some(file)) = (root, checkout_file(&text[path..])) {
+            output.extend_from_slice(before);
+            output.extend_from_slice(b"./");
+            text = file;
+        } else {
+            output.extend_from_slice(&text[..path]);
+            text = &text[path..];
+        }
+    }
+    output.extend_from_slice(text);
+}
+
+/// The text after `tapas/tapas/`. The runner names both folders after the repository.
+fn checkout_file(path: &[u8]) -> Option<&[u8]> {
+    let (name, rest) = path.split_at(memchr(b'/', path)?);
+    let file = rest[1..].strip_prefix(name)?.strip_prefix(b"/")?;
+    file.first()
+        .is_some_and(|byte| !byte.is_ascii_whitespace())
+        .then_some(file)
 }
 
 #[derive(Clone, Copy)]

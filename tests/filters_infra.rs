@@ -226,6 +226,9 @@ fn gh_run_log_names_each_step_once() {
         "test\tRun tests\t2026-12-24T23:14:20.1000000Z \u{1b}[36;1mcargo test\u{1b}[0m\n",
         "test\tRun tests\t2026-12-24T23:14:21.1000000Z ^[[36;1mgrep '^[[a-z]' x^[[0m\n",
         "test\tRun tests\t2026-12-24T23:14:25.1000000Z\n",
+        "test\tRun tests\t2026-12-24T23:14:25.1000000Z file:///home/runner/work/app/app/a.rs:3 (/Users/runner/work/app/app/b.rs)\n",
+        "test\tRun tests\t2026-12-24T23:14:25.1000000Z \"/home/runner/work/app/app/out\" != \"./out\"\n",
+        "test\tRun tests\t2026-12-24T23:14:25.1000000Z cd /home/runner/work/app/app /home/runner/work/app/app/ /home/runner/work/_temp/a /mnt/home/runner/work/app/app/a\n",
         "test\tRun tests\t2026-12-24T23:14:25.2000000Z ##[error]Process completed with exit code 101.\n",
     );
     let argv = [&b"gh"[..], b"run", b"view", b"1", b"--log-failed"];
@@ -240,6 +243,9 @@ fn gh_run_log_names_each_step_once() {
             "== test / Run tests 2026-12-24T23:14:20Z\n",
             "cargo test\n",
             "grep '^[[a-z]' x\n",
+            "./a.rs:3 (./b.rs)\n",
+            "\"/home/runner/work/app/app/out\" != \"./out\"\n",
+            "cd /home/runner/work/app/app /home/runner/work/app/app/ /home/runner/work/_temp/a /mnt/home/runner/work/app/app/a\n",
             "##[error]Process completed with exit code 101.\n",
         )
     );

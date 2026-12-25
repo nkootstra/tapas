@@ -153,7 +153,8 @@ one line with a count and the time of the last one: `10:00:05 WARN retrying ×3 
 of that step. With `--log-failed`, `gh` often labels every step `UNKNOWN STEP` and prints
 the whole job. Tapas then shows only the steps that end with an error, and says how many lines
 it left out. Passed tests and build progress in the failed steps are left out too. `--raw` shows
-them.
+them. A path in the runner's checkout, `/home/runner/work/app/app/src/main.rs`, becomes
+`./src/main.rs`.
 
 Interactive terminal runs still inherit the terminal. Use `--raw` or
 `TAPAS_LOSSLESS=1` for byte-exact redirected output. An explicit
