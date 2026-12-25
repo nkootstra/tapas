@@ -251,8 +251,11 @@ jobs:
           # Rebuild the standard library without its backtrace reader, which
           # is about a quarter of the binary. The flags are unstable, and
           # rust-toolchain.toml pins the compiler that accepts them.
+          # Source locations take 50 KB and only appear when Tapas crashes.
+          # Debug builds keep them. `--config` adds to the flags in .cargo.
           for profile in z s 3; do
             cargo build --locked --profile "${profile}" --target "${TARGET}" \
+              --config 'build.rustflags=["-Zlocation-detail=none"]' \
               -Zbuild-std=std,panic_abort -Zbuild-std-features=
           done
         env:
