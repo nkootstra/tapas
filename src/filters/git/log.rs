@@ -97,6 +97,7 @@ fn apply_log_with_body(input: &[u8]) -> Vec<u8> {
     let mut subject_emitted = false;
     let mut in_body = false;
     let mut merge_parents = None;
+    let mut details: Vec<&[u8]> = Vec::new();
 
     for line in input.split(is_newline) {
         if is_commit_line(line) {
@@ -106,6 +107,7 @@ fn apply_log_with_body(input: &[u8]) -> Vec<u8> {
             subject_emitted = false;
             in_body = false;
             merge_parents = None;
+            details.clear();
             continue;
         }
         let Some(commit_sha) = sha7 else {
@@ -117,6 +119,11 @@ fn apply_log_with_body(input: &[u8]) -> Vec<u8> {
                 continue;
             }
             let Some(body) = line.strip_prefix(b"    ") else {
+                if let Some(author) = line.strip_prefix(b"Author: ") {
+                    details.push(author);
+                } else if let Some(date) = line.strip_prefix(b"Date: ") {
+                    details.push(date);
+                }
                 continue;
             };
             let subject = body.trim_ascii();
@@ -132,6 +139,13 @@ fn apply_log_with_body(input: &[u8]) -> Vec<u8> {
             if let Some(parents) = merge_parents {
                 output.extend_from_slice(b"\np ");
                 output.extend_from_slice(parents);
+            }
+            if !details.is_empty() {
+                output.extend_from_slice(b"\nby");
+            }
+            for detail in &details {
+                output.push(b' ');
+                output.extend_from_slice(detail.trim_ascii());
             }
             subject_emitted = true;
             in_body = true;
@@ -169,6 +183,25 @@ struct CompactCommit {
     sha7: Option<[u8; 7]>,
     subject: Vec<u8>,
     important: Vec<u8>,
+    omitted: usize,
+}
+
+impl CompactCommit {
+    fn push(&mut self, body: &[u8]) {
+        if body.is_empty() {
+            return;
+        }
+        if self.subject.is_empty() {
+            self.subject.extend_from_slice(body);
+        } else if is_important_log_body_line(body) {
+            if !self.important.is_empty() {
+                self.important.extend_from_slice(b"; ");
+            }
+            self.important.extend_from_slice(body);
+        } else {
+            self.omitted += 1;
+        }
+    }
 }
 
 pub(super) fn apply_log_compact(input: &[u8]) -> Vec<u8> {
@@ -190,23 +223,7 @@ pub(super) fn apply_log_compact(input: &[u8]) -> Vec<u8> {
         let Some(body) = line.strip_prefix(b"    ") else {
             continue;
         };
-        let body = body.trim_ascii();
-        if body.is_empty() {
-            continue;
-        }
-        if current.subject.is_empty() {
-            current
-                .subject
-                .extend_from_slice(&body[..body.len().min(512)]);
-        } else if is_important_log_body_line(body) {
-            if !current.important.is_empty() && current.important.len() + 2 < 768 {
-                current.important.extend_from_slice(b"; ");
-            }
-            let room = 768usize.saturating_sub(current.important.len());
-            current
-                .important
-                .extend_from_slice(&body[..body.len().min(room)]);
-        }
+        current.push(body.trim_ascii());
     }
     flush_compact_commit(&mut output, &current);
     if !output.is_empty() {
@@ -229,6 +246,11 @@ fn flush_compact_commit(output: &mut Vec<u8>, commit: &CompactCommit) {
         output.extend_from_slice(b" [");
         output.extend_from_slice(&commit.important);
         output.push(b']');
+    }
+    if commit.omitted > 0 {
+        output.extend_from_slice(b" (+");
+        output.extend_from_slice(commit.omitted.to_string().as_bytes());
+        output.extend_from_slice(b" lines)");
     }
 }
 
@@ -309,23 +331,7 @@ fn parse_stat_commit(record: &[u8]) -> Option<StatCommit<'_>> {
             if body.contains(&b'|') {
                 return None;
             }
-            let body = body.trim_ascii();
-            if current.header.subject.is_empty() {
-                current
-                    .header
-                    .subject
-                    .extend_from_slice(&body[..body.len().min(512)]);
-            } else if is_important_log_body_line(body) {
-                if !current.header.important.is_empty() && current.header.important.len() + 2 < 768
-                {
-                    current.header.important.extend_from_slice(b"; ");
-                }
-                let room = 768usize.saturating_sub(current.header.important.len());
-                current
-                    .header
-                    .important
-                    .extend_from_slice(&body[..body.len().min(room)]);
-            }
+            current.header.push(body.trim_ascii());
             continue;
         }
         if !current.header.subject.is_empty() {
