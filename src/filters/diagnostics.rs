@@ -10,6 +10,7 @@ pub(super) mod codeql;
 mod concise;
 mod findings;
 mod golangci_lint;
+mod in_script;
 mod lint;
 mod mypy;
 mod plan;
@@ -27,6 +28,7 @@ use concise::{
 };
 use findings::Findings;
 use golangci_lint::classify_golangci_lint;
+pub(super) use in_script::compact_lint_reports;
 use lint::{compact_lint, lint_reports_findings, matches_lint};
 pub(in crate::filters) use lint::{compact_lint_rows, has_lint_totals};
 use mypy::classify_mypy;
@@ -193,9 +195,14 @@ pub(crate) fn dispatch_streams_decision(
         {
             Some((compact_lint, EvidenceClass::FactComplete))
         }
-        b"pre-commit" if matches_precommit(stdout) || matches_precommit(stderr) => {
-            Some((compact_precommit, EvidenceClass::FactComplete))
-        }
+        b"pre-commit" if matches_precommit(stdout) || matches_precommit(stderr) => Some((
+            |stdout, stderr| {
+                let hooks = compact_precommit(stdout, stderr);
+                super::test_tools::compact_script_streams(&hooks, b"")
+                    .map_or(hooks, |[hooks, _]| hooks)
+            },
+            EvidenceClass::FactComplete,
+        )),
         b"prettier"
             if prettier_status_mode(argv)
                 && (matches_prettier(stdout) || matches_prettier(stderr)) =>

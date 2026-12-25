@@ -28,6 +28,11 @@ pub(super) fn classify_ruff(input: &[u8]) -> Option<RecognizedStream> {
     compact_concise(&lines)
 }
 
+/// Whether a report starts here, in the full or the concise format.
+pub(super) fn starts_report(line: &[u8], next: &[u8]) -> bool {
+    is_rule_header(line) && is_arrow_location(next) || parse_concise_diagnostic(line).is_some()
+}
+
 fn has_full_diagnostic(lines: &[Cow<'_, [u8]>]) -> bool {
     lines.iter().enumerate().any(|(index, line)| {
         is_rule_header(line)
