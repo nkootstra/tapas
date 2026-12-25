@@ -1,4 +1,4 @@
-use super::find_subslice;
+use super::{find_subslice, strip_ansi};
 use crate::filters::is_newline;
 
 pub(super) fn human_route(argv: &[&[u8]]) -> bool {
@@ -43,6 +43,7 @@ pub(super) fn human_route(argv: &[&[u8]]) -> bool {
 /// Drops progress dots and passing examples. Errors outside examples, pending
 /// examples and failures come before the totals and stay.
 pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
+    let input = &*strip_ansi(input);
     let finished = line_start(input, b"Finished in ")?;
     let summary = input[finished..]
         .split(is_newline)

@@ -2921,3 +2921,44 @@ fn task_runners_shorten_the_test_reports_between_their_own_lines() {
         }
     }
 }
+
+#[test]
+fn reports_in_colour_get_as_short_as_plain_ones() {
+    let vitest = " ~32m\u{2713}~39m a.test.ts~2m > ~22madds~32m 1~2mms~22m~39m\n\n\
+                  ~2m Test Files ~22m ~1m~32m1 passed~39m~22m~90m (1)~39m\n\
+                  ~2m      Tests ~22m ~1m~32m1 passed~39m~22m~90m (1)~39m\n\
+                  ~2m   Start at ~22m 14:08:15\n~2m   Duration ~22m 72ms\n";
+    let stylelint = "\na.css\n  ~2m1:9~22m  ~31m\u{2716}~39m  Unknown property     ~2mproperty-no-unknown~22m\n\n\
+                     ~31m\u{2716}~39m 1 problem (~31m1 error~39m, ~33m0 warnings~39m)\n";
+    let playwright = "\n~2mRunning ~22m1~2m test using ~22m1~2m worker~22m\n\n\
+                      \x20 ~32m\u{2713}~39m  ~2m1 ~22ma.spec.js:2:1 \u{203a} adds~2m (2ms)~22m\n\n\
+                      ~32m  1 passed~39m~2m (346ms)~22m\n";
+    let rspec = "~32m.~0m~31mF~0m\n\nFailures:\n\n  1) Cart adds\n     ~31mFailure/Error: ~0mfail\n\n\
+                 Finished in ~1m0.01~0m seconds (files took 0.1 seconds to load)\n\
+                 ~31m2 examples, 1 failure~0m\n";
+    for (argv, report) in [
+        ([b"npm".as_slice(), b"run", b"check"], vitest),
+        ([b"npm", b"run", b"lint"], stylelint),
+        ([b"npm", b"run", b"specs"], rspec),
+        ([b"playwright", b"test", b"--workers=1"], playwright),
+        ([b"rspec", b"spec", b"--force-color"], rspec),
+    ] {
+        // `~32m` stands for a colour code.
+        let colour = report.replace('~', "\x1b[");
+        let mut plain = String::new();
+        for (index, part) in report.split('~').enumerate() {
+            let code = if index == 0 {
+                0
+            } else {
+                part.find('m').unwrap() + 1
+            };
+            plain.push_str(&part[code..]);
+        }
+        let shown = |input: &str| {
+            let output = test_tools::dispatch_streams_argv(&argv, input.as_bytes(), b"", 1, false);
+            String::from_utf8(output.unwrap().stdout).unwrap()
+        };
+        assert_eq!(shown(&colour), shown(&plain));
+        assert!(shown(&plain).len() < plain.len(), "{plain}");
+    }
+}

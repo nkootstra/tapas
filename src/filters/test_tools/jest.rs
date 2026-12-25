@@ -17,7 +17,8 @@ pub(super) fn has_totals(input: &[u8]) -> bool {
             .split(is_newline)
             .any(|line| strip_ansi(line).trim_ascii().starts_with(prefix))
     };
-    find_subslice(input, b"Test Files  ").is_some()
+    // In colour, a code stands between the two spaces.
+    find_subslice(input, b"Test Files ").is_some()
         && has_line(b"Test Files  ")
         && has_line(b"Tests  ")
         || find_subslice(input, b"Test Suites: ").is_some()

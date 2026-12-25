@@ -25,7 +25,7 @@ pub(super) fn lint_reports_findings(stdout: &[u8], stderr: &[u8]) -> bool {
 
 /// Whether a line is eslint's closing count, `✖ 2 problems (1 error, 1 warning)`.
 pub(in crate::filters) fn has_lint_totals(input: &[u8]) -> bool {
-    find_subslice(input, "\u{2716} ".as_bytes()).is_some()
+    find_subslice(input, "\u{2716}".as_bytes()).is_some()
         && input.split(is_newline).any(|line| {
             strip_ansi(line)
                 .strip_prefix("\u{2716} ".as_bytes())
