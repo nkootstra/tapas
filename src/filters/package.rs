@@ -81,26 +81,23 @@ pub(crate) fn dispatch_streams_decision(
     let pnpm_route = (command == b"pnpm").then(|| pnpm::classify(argv));
     if pnpm_route == Some(pnpm::Route::Exact)
         || crate::invocation_policy::requests_passthrough(argv)
-            && !pnpm_route.is_some_and(pnpm::Route::is_human)
+            && pnpm_route != Some(pnpm::Route::List)
     {
         return Ok(StreamFilterDecision::Unchanged);
     }
-    if pnpm_route.is_some_and(pnpm::Route::is_human) {
+    if pnpm_route == Some(pnpm::Route::List) {
         if exit_code != 0 {
             return Ok(StreamFilterDecision::Unchanged);
         }
-        let compacted = match pnpm_route {
-            Some(pnpm::Route::List) => tree::compact_tree(stdout),
-            Some(pnpm::Route::Outdated) => pnpm::compact_outdated(stdout),
-            _ => None,
-        };
-        return Ok(compacted.map_or(StreamFilterDecision::Unchanged, |stdout| {
-            StreamFilterDecision::Applied(StreamFilterOutput::new(
-                stdout,
-                stderr.to_vec(),
-                EvidenceClass::FactComplete,
-            ))
-        }));
+        return Ok(
+            tree::compact_tree(stdout).map_or(StreamFilterDecision::Unchanged, |stdout| {
+                StreamFilterDecision::Applied(StreamFilterOutput::new(
+                    stdout,
+                    stderr.to_vec(),
+                    EvidenceClass::FactComplete,
+                ))
+            }),
+        );
     }
     let tree_route = matches!(
         (command, arg1),
