@@ -16,5 +16,7 @@ fn main() {
     let is = |name, value| env::var(name).is_ok_and(|actual| actual == value);
     if is("CARGO_CFG_TARGET_OS", "macos") && is("PROFILE", "release") {
         println!("cargo:rustc-link-arg-bins=-Wl,-no_compact_unwind");
+        // Only debuggers and profilers read this table of 3 KB.
+        println!("cargo:rustc-link-arg-bins=-Wl,-no_function_starts");
     }
 }
