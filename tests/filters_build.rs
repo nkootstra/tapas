@@ -146,11 +146,11 @@ fn npm_build_fixture_matches_the_pinned_bundler_oracle() {
         "✓ built in 12.34s\n",
         "\n",
         "assets x10; largest:\n",
-        "- dist/assets/index-Bj4i90KS.js 485.20 kB\n",
-        "- dist/assets/vendor-chart-Lk2P0nMz.js 321.10 kB\n",
-        "- dist/assets/vendor-react-Qf8X1pPw.js 142.65 kB\n",
-        "- dist/assets/index-Bj4i90KS.css 18.42 kB\n",
-        "- dist/assets/dashboard-Mf3K2sxR.js 12.18 kB\n",
+        "- dist/assets/index-Bj4i90KS.js 485.20 kB │ gzip: 148.71 kB\n",
+        "- dist/assets/vendor-chart-Lk2P0nMz.js 321.10 kB │ gzip: 98.42 kB\n",
+        "- dist/assets/vendor-react-Qf8X1pPw.js 142.65 kB │ gzip: 45.23 kB\n",
+        "- dist/assets/index-Bj4i90KS.css 18.42 kB │ gzip: 4.10 kB\n",
+        "- dist/assets/dashboard-Mf3K2sxR.js 12.18 kB │ gzip: 4.43 kB\n",
     );
 
     assert_eq!(
@@ -161,6 +161,39 @@ fn npm_build_fixture_matches_the_pinned_bundler_oracle() {
             EvidenceClass::PotentiallyLossy,
         ),
     );
+}
+
+#[test]
+fn web_builds_keep_warnings_of_node_that_are_not_about_deprecation() {
+    let build_log = "vite v7.1.2 building for production...\n\
+        (node:42) [DEP0040] DeprecationWarning: The `punycode` module is deprecated.\n\
+        (Use `node --trace-deprecation ...` to show where the warning was created)\n\
+        (node:42) MaxListenersExceededWarning: Possible EventEmitter memory leak detected.\n\
+        \u{2713} built in 512ms\n";
+    let output =
+        build::dispatch_streams_argv(&[b"vite", b"build"], build_log.as_bytes(), b"", 0, false)
+            .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "vite v7.1.2 building for production...\n\
+         (node:42) MaxListenersExceededWarning: Possible EventEmitter memory leak detected.\n\
+         \u{2713} built in 512ms\n\n"
+    );
+}
+
+#[test]
+fn a_failed_make_shows_the_command_that_ran_last() {
+    let output = build::dispatch_streams_argv(
+        &[b"make"],
+        b"cc -c -O2 a.c -o a.o\ncc -c -DOLD b.c -o b.o\n",
+        b"b.c:3:5: error: expected ';'\nmake: *** [b.o] Error 1\n",
+        2,
+        false,
+    )
+    .unwrap();
+    let shown = [output.stdout, output.stderr].concat();
+    let shown = String::from_utf8(shown).unwrap();
+    assert!(shown.contains("cc -c -DOLD b.c -o b.o\n"), "{shown}");
 }
 
 #[test]
@@ -215,8 +248,7 @@ fn next_webpack_and_turbo_outputs_match_the_pinned_oracles() {
     let webpack_expected = concat!(
         "webpack 5.107.2 compiled successfully in 124 ms\n",
         "\n",
-        "assets x1; largest:\n",
-        "- asset bundle.js 49 bytes [emitted] [minimized] (name: main)\n",
+        "asset bundle.js 49 bytes [emitted] [minimized] (name: main)\n",
     );
     assert_eq!(
         build::dispatch_streams_argv(&[b"webpack"], &webpack, b"", 0, false).unwrap(),
@@ -231,7 +263,7 @@ fn next_webpack_and_turbo_outputs_match_the_pinned_oracles() {
     assert_eq!(
         build::dispatch_streams_argv(&[b"turbo", b"build"], &turbo, b"", 1, false).unwrap(),
         StreamFilterOutput::new(
-            b"> myapp:lint\n\nError: src/index.ts(5,1): error TS2304\n\n".to_vec(),
+            b"> myapp:lint\n\nError: src/index.ts(5,1): error TS2304\n\nTasks:    0 successful, 1 total\n\n".to_vec(),
             Vec::new(),
             EvidenceClass::FactComplete,
         ),
@@ -1078,8 +1110,8 @@ fn direct_vite_esbuild_and_cmake_routes_require_finite_argv_and_known_grammar() 
     assert!(
         current
             .stdout
-            .windows(b"assets x2".len())
-            .any(|part| part == b"assets x2")
+            .windows(b"index.js 0.77 kB".len())
+            .any(|part| part == b"index.js 0.77 kB")
     );
     assert!(
         current
@@ -1608,9 +1640,9 @@ fn scripts_that_pass_sum_up_the_chunks_of_a_vite_build() {
     let report = format!("{before}{chunks}{after}{few}");
     let expected = format!(
         "{before}assets x9; largest:\n\
-         - dist/assets/page9.js 9.00 kB\n- dist/assets/page8.js 8.00 kB\n\
-         - dist/assets/page7.js 7.00 kB\n- dist/assets/page6.js 6.00 kB\n\
-         - dist/assets/page5.js 5.00 kB\n{after}{few}"
+         - dist/assets/page9.js 9.00 kB │ gzip: 0.10 kB\n- dist/assets/page8.js 8.00 kB │ gzip: 0.10 kB\n\
+         - dist/assets/page7.js 7.00 kB │ gzip: 0.10 kB\n- dist/assets/page6.js 6.00 kB │ gzip: 0.10 kB\n\
+         - dist/assets/page5.js 5.00 kB │ gzip: 0.10 kB\n{after}{few}"
     );
     let script: &[&[u8]] = &[b"npm", b"run", b"build:prod"];
     let make: &[&[u8]] = &[b"make", b"web"];
