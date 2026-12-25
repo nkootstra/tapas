@@ -935,6 +935,7 @@ fn gemini_hook_leaves_commands_a_permission_rule_may_deny() {
         "find . -delete",
         "rg --pre ./run needle",
         "./git status",
+        "GIT_EXTERNAL_DIFF=./run git diff",
     ] {
         let output = launcher.gemini_hook(command);
         assert!(output.status.success());
@@ -1003,8 +1004,12 @@ fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
             "git log | head -5; @git status",
             "cat x |\n grep y; @git status",
             "git log > out 2>&1; @git status",
-            "FOO=1 git log; cat a.rs; @git status",
-            "G=/usr/bin/git && $G status; L=\"/bin/ls\" git log; @git status",
+            "FOO=1 @git log; cat a.rs; @git status",
+            "A='x y' B=\"z\\\" w\" C= PATH=$PWD/bin:$PATH @npm test; CI=1 cat a.rs",
+            "env CI=1 @npm test && time @cargo test; time CI=1 @ls -la",
+            "env git status; env -i A=1 git log; env A=1 -u B git log; A=1; @ls -la",
+            "LD_PRELOAD=x git log; DYLD_X=1 git log; A=1 LD_X=1 git log; @ls -la; A=(1) git log",
+            "G=/usr/bin/git && $G status; L=\"/bin/ls\" @git log; @git status",
             "@docker compose exec web ls || @git status",
             "@cargo test 2>&1",
             "cd web 2>/dev/null && @ls -la 2> /dev/null; @git log 2>/dev/null 2>&1\n",
@@ -1183,6 +1188,7 @@ fn claude_and_opencode_hooks_shorten_reports_after_tail() {
                 "; echo done",
             ),
             ("timeout 9 npm test | tail -9", "timeout 9 npm test", ""),
+            ("CI=1 npm test 2>&1 | tail -9", "npm test", ""),
             (
                 "npx vitest run src/*.ts 2>&1 | grep -v skip | head -60",
                 "npx vitest run src/*.ts",
@@ -1384,6 +1390,7 @@ fn claude_hook_applies_worktree_and_auto_mode_rules_to_command_lists() {
         ("git status; cat a.rs | tee out", 0),
         ("git status; cat a.rs | xargs rm", 0),
         ("git status; cat 'a|cat ' > out", 0),
+        ("git status; GIT_EXTERNAL_DIFF=./run git diff", 0),
     ] {
         let output = hook("/repo", "auto", command);
         assert_eq!(output.matches(executable).count(), launchers, "{command}");
@@ -1485,6 +1492,7 @@ fn claude_hook_in_auto_mode_rewrites_only_read_only_commands() {
         "docker run --rm alpine true",
         "docker exec container ls",
         "find . -delete",
+        "GIT_EXTERNAL_DIFF=./run git diff",
     ];
     for command in mutating {
         assert!(hook("auto", command).is_empty(), "auto: {command}");

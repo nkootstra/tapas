@@ -194,6 +194,7 @@ fn shortened_result(event: &Value) -> Option<Value> {
         return None;
     }
     let command = without_stderr_redirects(&call[last.clone()]);
+    let command = &command[prefix_width(command)..];
     let input = [output, "\n"].concat().into_bytes();
     let mut shortened = if stage_after_line_limit(command).as_deref() == Some(b"--group-hits") {
         let grouped = crate::filters::listing::group_hits(&input);
@@ -357,6 +358,15 @@ fn wrap_commands(
     let mut copied = 0;
     for span in commands {
         let command = without_stderr_redirects(&call[span.clone()]);
+        // A variable can make a command that only reads run another program, so
+        // agents that approve reads get those as written.
+        let prefix = if target.rewrites_local_reads_only() {
+            0
+        } else {
+            prefix_width(command)
+        };
+        let start = span.start + prefix;
+        let command = &command[prefix..];
         if let Some(stage) = stage_after_line_limit(command)
             && (stage == b"--group-hits" || !target.rewrites_local_reads_only() && !auto)
         {
@@ -376,9 +386,9 @@ fn wrap_commands(
         {
             continue;
         }
-        updated.extend_from_slice(&call[copied..span.start]);
+        updated.extend_from_slice(&call[copied..start]);
         updated.extend_from_slice(&launcher);
-        copied = span.start;
+        copied = start;
     }
     if updated.is_empty() {
         return Ok(None);
@@ -548,6 +558,56 @@ fn is_plain_reader(command: &[u8]) -> bool {
 fn is_inert_builtin(command: &[u8]) -> bool {
     shell_words(command)
         .is_some_and(|words| matches!(words[0].as_slice(), b"cd" | b"echo" | b"pwd" | b"true"))
+}
+
+/// The length of what stands before a command and leaves its output alone, as in
+/// `CI=1 npm test`, `env CI=1 npm test` and `time npm test`.
+fn prefix_width(command: &[u8]) -> usize {
+    // Where the word after the one at `start` begins, if that one is accepted.
+    let skip = |start: usize, accepts: &dyn Fn(&[u8]) -> bool| {
+        let rest = &command[start..];
+        let (word, after) = rest.split_at(word_width(rest));
+        let next = after.iter().position(|byte| !b" \t".contains(byte))?;
+        accepts(word).then_some(start + word.len() + next)
+    };
+    let skip_assignments = |mut width| {
+        while let Some(next) = skip(width, &|word| {
+            is_assignment(word) && !changes_launcher(word)
+        }) {
+            width = next;
+        }
+        width
+    };
+    let width = skip_assignments(skip(0, &|word| word == b"time").unwrap_or(0));
+    // Without a variable, `env` has options or prints the variables.
+    let env = skip(width, &|word| word == b"env").unwrap_or(width);
+    let end = skip_assignments(env);
+    if end > env { end } else { width }
+}
+
+/// How far the first word of a command reaches.
+fn word_width(command: &[u8]) -> usize {
+    let (mut quote, mut escaped) = (None, false);
+    command
+        .iter()
+        .position(|&byte| {
+            if std::mem::take(&mut escaped) {
+                return false;
+            }
+            match byte {
+                b'\\' if quote != Some(b'\'') => escaped = true,
+                b'\'' | b'"' if quote.is_none() => quote = Some(byte),
+                _ if quote == Some(byte) => quote = None,
+                _ => return quote.is_none() && byte.is_ascii_whitespace(),
+            }
+            false
+        })
+        .unwrap_or(command.len())
+}
+
+/// Whether an assignment would change how Tapas itself starts.
+fn changes_launcher(assignment: &[u8]) -> bool {
+    assignment.starts_with(b"DYLD_") || assignment.starts_with(b"LD_")
 }
 
 // Accepts only `NAME=value`, not `NAME=value command`.

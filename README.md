@@ -497,6 +497,10 @@ feeds `head` or `tail`, as in `cargo test 2>&1 | tail -40`, Tapas adds
 `| tapas --filter-output cargo test`. That stage does not run the command. It shortens the lines
 that `tail` picked with the filter for that command, and treats them as a failed run, because a
 pipeline hides how the command ended.
+A supported command may follow `NAME=value`, `env NAME=value` or `time`, as in
+`CI=1 npm test`, and Tapas goes right before the command itself. In Cursor, Droid, Gemini
+and Claude's auto mode such a command stays as written, because a variable can make a
+command that only reads run another program.
 Arguments the shell expands, such as `src/*.rs`, `--include=*.rs`, `~/src` and
 `$DIR/a.rs`, are kept as written and expand as usual. A command is left unwrapped
 when an argument starts with a wildcard, as in `grep -n foo *.rs`, because a file
