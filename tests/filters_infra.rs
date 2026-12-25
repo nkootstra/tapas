@@ -311,6 +311,17 @@ fn gh_failed_log_without_step_names_shows_only_steps_with_an_error() {
         "    Starting 2 tests across 1 binary",
         "        FAIL [   0.008s] (2/2) app five",
         "     Summary [   0.010s] 2 tests run: 1 passed, 1 failed",
+        "go: downloading example.com/x v1.2.3",
+        "=== RUN   TestSix",
+        "printed by a passing test",
+        "--- PASS: TestSix (0.00s)",
+        "=== RUN   TestSeven",
+        "    app_test.go:3: want 1, got 2",
+        "--- FAIL: TestSeven (0.00s)",
+        "FAIL\texample.com/app\t0.012s",
+        "printed between two packages",
+        "?   \texample.com/lib\t[no test files]",
+        "=== RUN   TestCutOff",
         "##[error]Process completed with exit code 1.",
     ];
     assert_eq!(
@@ -324,6 +335,11 @@ fn gh_failed_log_without_step_names_shows_only_steps_with_an_error() {
             "test three ... FAILED",
             "        FAIL [   0.008s] (2/2) app five",
             "     Summary [   0.010s] 2 tests run: 1 passed, 1 failed",
+            "    app_test.go:3: want 1, got 2",
+            "--- FAIL: TestSeven (0.00s)",
+            "FAIL\texample.com/app\t0.012s",
+            "printed between two packages",
+            "=== RUN   TestCutOff",
             "##[error]Process completed with exit code 1.",
         ]
     );

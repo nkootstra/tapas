@@ -55,7 +55,7 @@ pub(crate) fn compact_failed_output(input: &[u8]) -> Vec<u8> {
 }
 
 fn compact_tools(input: &[u8]) -> Vec<u8> {
-    let mut output = Script::detect(&[input]).compact(input);
+    let mut output = go::compact_reports(&Script::detect(&[input]).compact(input));
     if let Some(compacted) = nextest::compact(&output) {
         output = compacted;
     }

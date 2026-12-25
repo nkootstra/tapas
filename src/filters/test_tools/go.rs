@@ -36,6 +36,31 @@ pub(super) fn apply_go_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+/// Shortens each `go test -v` report in the output of a script, from its first
+/// test to the result of the package. Other tools may have printed the rest,
+/// which stays, except for the modules that Go downloaded.
+pub(super) fn compact_reports(input: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(input.len());
+    let mut report = None;
+    let mut end = 0;
+    for line in input.split_inclusive(is_newline) {
+        let start = end;
+        end += line.len();
+        if line.starts_with(b"=== RUN ") {
+            report.get_or_insert(start);
+        } else if report.is_some() && starts_with_any(line, &[b"ok  \t".as_slice(), b"FAIL\t"]) {
+            let start = report.take().unwrap_or(start);
+            scan_go_test(&input[start..end], &mut output, &mut false);
+        } else if report.is_none() && !line.starts_with(b"go: downloading ") && !has_no_tests(line)
+        {
+            output.extend_from_slice(line);
+        }
+    }
+    // The run stopped before the package had a result.
+    output.extend_from_slice(&input[report.unwrap_or(end)..]);
+    output
+}
+
 fn has_go_success(input: &[u8]) -> bool {
     find_subslice(input, b"ok  \t").is_some()
         || find_subslice(input, b"ok\t").is_some()
@@ -66,7 +91,7 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
         let stripped = strip_ansi(raw);
         let text = stripped.trim_ascii_end();
         let line = text.trim_ascii_start();
-        if line.is_empty() {
+        if line.is_empty() || has_no_tests(line) {
             continue;
         }
         match &mut report {
@@ -239,6 +264,11 @@ fn is_package_result(line: &[u8]) -> bool {
     starts_with_any(line, &[b"FAIL\t".as_slice(), b"ok\t", b"ok  "])
         // A package without tests: `example.com/cart\t\tcoverage: 0.0% of statements`
         || find_subslice(line, COVERAGE).is_some()
+}
+
+/// `?   \texample.com/cart\t[no test files]`
+fn has_no_tests(line: &[u8]) -> bool {
+    line.starts_with(b"?   \t") && line.trim_ascii_end().ends_with(b"\t[no test files]")
 }
 
 /// Stack frames from the Go runtime and the testing package. They appear in
