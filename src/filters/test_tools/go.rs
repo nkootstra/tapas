@@ -15,25 +15,39 @@ pub(super) fn matches_go_test(input: &[u8]) -> bool {
 }
 
 pub(super) fn apply_go_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
-    let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    let mut has_benchmark_or_fuzz = false;
-    scan_go_test(stdout, &mut output, &mut has_benchmark_or_fuzz);
-    scan_go_test(stderr, &mut output, &mut has_benchmark_or_fuzz);
-    let has_failure = find_subslice(&output, b"--- FAIL:").is_some()
-        || find_subslice(&output, b"FAIL\t").is_some();
-    if has_benchmark_or_fuzz || has_failure {
-        Some(count_passed_packages(&output))
-    } else if has_go_success(stdout) || has_go_success(stderr) {
-        let mut summary = b"all tests passed\n".to_vec();
-        for line in output.split(is_newline) {
-            if find_subslice(line, COVERAGE).is_some() {
-                append_line(&mut summary, line);
-            }
-        }
-        Some(summary)
-    } else {
-        None
-    }
+    let output = [compact(stdout, false), compact(stderr, false)].concat();
+    (!output.is_empty()).then_some(output)
+}
+
+/// Drops the progress and the results of tests that passed. What those tests
+/// printed goes too, unless the caller asked for some of the tests by name.
+pub(super) fn compact(input: &[u8], keep_text: bool) -> Vec<u8> {
+    let mut output = Vec::with_capacity(input.len());
+    let mut skipped = Skipped::default();
+    scan_go_test(input, &mut output, &mut skipped, keep_text);
+    skipped.write(&mut output);
+    count_passed_packages(&output)
+}
+
+/// `go test -run TestCart ./cart`
+pub(super) fn selects_tests(argv: &[&[u8]]) -> bool {
+    argv.iter().any(|argument| {
+        let flag = argument.strip_prefix(b"-").unwrap_or_default();
+        let name = flag.strip_prefix(b"-").unwrap_or(flag);
+        name == b"run" || name.starts_with(b"run=")
+    })
+}
+
+pub(super) fn has_failure(output: &[u8]) -> bool {
+    contains_any(
+        output,
+        &[
+            b"--- FAIL:".as_slice(),
+            b"FAIL\t",
+            b"panic: ",
+            b"fatal error: ",
+        ],
+    )
 }
 
 /// Shortens each `go test -v` report in the output of a script, from its first
@@ -41,6 +55,7 @@ pub(super) fn apply_go_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
 /// which stays, except for the modules that Go downloaded.
 pub(super) fn compact_reports(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
+    let mut skipped = Skipped::default();
     let mut report = None;
     let mut end = 0;
     for line in input.split_inclusive(is_newline) {
@@ -50,12 +65,16 @@ pub(super) fn compact_reports(input: &[u8]) -> Vec<u8> {
             report.get_or_insert(start);
         } else if report.is_some() && starts_with_any(line, &[b"ok  \t".as_slice(), b"FAIL\t"]) {
             let start = report.take().unwrap_or(start);
-            scan_go_test(&input[start..end], &mut output, &mut false);
+            scan_go_test(&input[start..end], &mut output, &mut skipped, false);
         } else if report.is_none() && !line.starts_with(b"go: downloading ") && !has_no_tests(line)
         {
+            if !line.starts_with(b"ok  \t") {
+                skipped.write(&mut output);
+            }
             output.extend_from_slice(line);
         }
     }
+    skipped.write(&mut output);
     // The run stopped before the package had a result.
     output.extend_from_slice(&input[report.unwrap_or(end)..]);
     count_passed_packages(&output)
@@ -83,13 +102,6 @@ fn count_passed_packages(input: &[u8]) -> Vec<u8> {
     output
 }
 
-fn has_go_success(input: &[u8]) -> bool {
-    find_subslice(input, b"ok  \t").is_some()
-        || find_subslice(input, b"ok\t").is_some()
-        || find_subslice(input, b"\nPASS\n").is_some()
-        || input.starts_with(b"PASS\n")
-}
-
 /// Failure output that Go prints outside the `--- FAIL:` blocks.
 enum Report {
     None,
@@ -101,7 +113,7 @@ enum Report {
     DataRace,
 }
 
-fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut bool) {
+fn scan_go_test(input: &[u8], output: &mut Vec<u8>, skipped: &mut Skipped, keep_text: bool) {
     let mut pending = Pending::default();
     let mut last_fuzz_progress = Vec::new();
     let mut report = Report::None;
@@ -167,19 +179,16 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
         if is_go_benchmark(line) {
             pending.show_all(output);
             append_line(output, line);
-            *has_benchmark_or_fuzz = true;
             continue;
         }
         if line.starts_with(b"fuzz: ") {
             last_fuzz_progress.clear();
             append_line(&mut last_fuzz_progress, line);
-            *has_benchmark_or_fuzz = true;
             continue;
         }
         if line.starts_with(b"--- FUZZ:") || line.starts_with(b"=== FUZZ") {
             pending.show_all(output);
             append_line(output, line);
-            *has_benchmark_or_fuzz = true;
             continue;
         }
         if let Some(name) = line.strip_prefix(b"--- FAIL: ") {
@@ -187,14 +196,24 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
             output.extend_from_slice(&pending.take(b""));
             output.extend_from_slice(&pending.take(test_name(name)));
             append_line(output, text);
+            pending.current.clear();
             after_failure = true;
             continue;
         }
-        if let Some(name) = line
-            .strip_prefix(b"--- PASS: ")
-            .or_else(|| line.strip_prefix(b"--- SKIP: "))
-        {
-            pending.take(test_name(name));
+        if let Some(name) = line.strip_prefix(b"--- SKIP: ") {
+            let name = test_name(name);
+            skipped.add(pending.take(name), name);
+            pending.current.clear();
+            after_failure = false;
+            continue;
+        }
+        if let Some(name) = line.strip_prefix(b"--- PASS: ") {
+            let printed = pending.take(test_name(name));
+            if keep_text && !printed.is_empty() {
+                output.extend_from_slice(&printed);
+                append_line(output, text);
+            }
+            pending.current.clear();
             after_failure = false;
             continue;
         }
@@ -210,10 +229,9 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
         }
         if is_package_result(line) {
             report = Report::None;
-            if line.starts_with(b"FAIL") {
-                pending.show_all(output);
-            }
-            pending = Pending::default();
+            // Left is what belongs to no test that passed, like a warning.
+            pending.show_all(output);
+            pending.current.clear();
             after_failure = false;
             output.extend_from_slice(line);
             if find_subslice(line, COVERAGE).is_none() {
@@ -232,7 +250,41 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
             }
         }
     }
+    pending.show_all(output);
     output.extend_from_slice(&last_fuzz_progress);
+}
+
+/// The skipped tests of each reason, in the order of the first one.
+#[derive(Default)]
+struct Skipped(Vec<(Vec<u8>, Vec<Vec<u8>>)>);
+
+impl Skipped {
+    fn add(&mut self, reason: Vec<u8>, test: &[u8]) {
+        match self.0.iter_mut().find(|(known, _)| *known == reason) {
+            Some((_, tests)) => tests.push(test.to_vec()),
+            None => self.0.push((reason, vec![test.to_vec()])),
+        }
+    }
+
+    /// Writes each reason once, above the names of its tests.
+    fn write(&mut self, output: &mut Vec<u8>) {
+        const NAMED: usize = 3;
+        for (reason, mut tests) in self.0.drain(..) {
+            let count = tests.len();
+            tests.sort_unstable();
+            tests.dedup();
+            output.extend_from_slice(&reason);
+            output.extend_from_slice(b"--- SKIP: ");
+            output.extend_from_slice(&tests[..tests.len().min(NAMED)].join(&b", "[..]));
+            if tests.len() > NAMED {
+                output.extend_from_slice(b", ...");
+            }
+            if count > 1 {
+                output.extend_from_slice(format!(" ({count} tests)").as_bytes());
+            }
+            output.push(b'\n');
+        }
+    }
 }
 
 /// What each running test printed, since it matters only if that test fails.
@@ -324,4 +376,4 @@ fn is_go_diagnostic(line: &[u8]) -> bool {
 fn is_go_benchmark(line: &[u8]) -> bool {
     line.starts_with(b"Benchmark") && line.contains(&b'\t')
 }
-use super::{append_line, find_subslice, strip_ansi};
+use super::{append_line, contains_any, find_subslice, strip_ansi};

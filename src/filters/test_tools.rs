@@ -380,17 +380,27 @@ pub(crate) fn dispatch_streams_decision(
         let compact = if jest { jest::compact } else { compact_js_test };
         return Ok(changed_streams(stdout, stderr, compact));
     }
-    if command == b"go" && arg1 == b"test" && matches_go_test(stdout) {
-        // Build errors are on stderr, which stays as it is.
-        return Ok(match apply_go_test(stdout, b"") {
-            Some(bytes) if exit_code == 0 || bytes != b"all tests passed\n" => {
-                StreamFilterDecision::Applied(StreamFilterOutput::new(
-                    bytes,
-                    stderr.to_vec(),
-                    EvidenceClass::FactComplete,
-                ))
+    if command == b"go" && arg1 == b"test" && stream_matches(stdout, stderr, matches_go_test) {
+        let keep_text = go::selects_tests(argv);
+        let compact = |stream: &[u8]| {
+            // Build errors are on the other stream, which stays as it is.
+            if matches_go_test(stream) {
+                go::compact(stream, keep_text)
+            } else {
+                stream.to_vec()
             }
-            _ => StreamFilterDecision::Unchanged,
+        };
+        let decision = changed_streams(stdout, stderr, compact);
+        return Ok(match &decision {
+            StreamFilterDecision::Applied(output)
+                if exit_code != 0
+                    && ![&output.stdout, &output.stderr]
+                        .iter()
+                        .any(|stream| go::has_failure(stream)) =>
+            {
+                StreamFilterDecision::Unchanged
+            }
+            _ => decision,
         });
     }
     let compact: Option<(Matcher, Apply)> = if jest {
@@ -401,8 +411,6 @@ pub(crate) fn dispatch_streams_decision(
         && stream_matches(stdout, stderr, matches_tsc)
     {
         Some((matches_tsc, apply_tsc))
-    } else if command == b"go" && arg1 == b"test" && matches_go_test(stderr) {
-        Some((matches_go_test, apply_go_test))
     } else {
         None
     };
