@@ -524,6 +524,7 @@ fn python_dash_m_is_a_transparent_runner_only_for_supported_tools() {
         "python3.12 -m ruff check .",
         "python -m mypy src",
         "python -m pip install requests",
+        "python -u -W error -m pytest",
     ] {
         let words = command.split(' ').collect::<Vec<_>>();
         let mut args = vec!["--rewrite"];
@@ -540,13 +541,14 @@ fn python_dash_m_is_a_transparent_runner_only_for_supported_tools() {
         }
     }
 
-    // Unsupported modules, Python options before `-m`, a missing or option-like
+    // Unsupported modules, unknown Python options, a missing or option-like
     // module, and look-alike interpreter names are never wrapped.
     for command in [
         "python -m http.server",
         "python -m venv .venv",
-        "python -u -m pytest",
+        "python --unknown -m pytest",
         "python script.py",
+        "python -u script.py -m pytest",
         "python -m",
         "python -m -x pytest",
         "python3.x -m pytest",
