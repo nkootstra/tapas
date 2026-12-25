@@ -1,4 +1,4 @@
-use super::memchr;
+use super::{is_newline, memchr};
 
 /// A run of equal log lines that follow each other. Finished and followed logs both
 /// use it, so they read the same.
@@ -26,6 +26,8 @@ struct Stamp {
     /// `2026-12-24T10:00:01`, empty for a line without a time.
     seconds: Vec<u8>,
     zone: Vec<u8>,
+    /// `[232]`, the process that Postgres names after the time.
+    process: Vec<u8>,
 }
 
 impl LogRun {
@@ -73,6 +75,7 @@ impl LogRun {
         let first = std::mem::take(&mut self.first);
         if !first.seconds.is_empty() {
             self.write_stamp(&first, output);
+            append_process(&first, output);
             output.push(b' ');
         }
         output.extend_from_slice(&self.text);
@@ -83,6 +86,9 @@ impl LogRun {
             if !last.seconds.is_empty() && last != first {
                 output.extend_from_slice(b" until ");
                 self.write_stamp(&last, output);
+                if last.process != first.process {
+                    append_process(&last, output);
+                }
             }
         }
         output.push(b'\n');
@@ -106,6 +112,48 @@ impl LogRun {
             .ok()
             .map(|day: [u8; 10]| (day, stamp.zone.clone()));
     }
+}
+
+fn append_process(stamp: &Stamp, output: &mut Vec<u8>) {
+    if !stamp.process.is_empty() {
+        output.push(b' ');
+        output.extend_from_slice(&stamp.process);
+    }
+}
+
+/// Counts the lines with a time that repeat the one before them, in text that is
+/// not only a log. All other lines, and the first one of a run, stay as they are.
+pub(crate) fn fold_repeated_log_lines(input: &[u8]) -> Vec<u8> {
+    let lines: Vec<_> = input
+        .split_inclusive(is_newline)
+        .map(|line| (line, split_stamp(line.trim_ascii())))
+        .collect();
+    let mut output = Vec::with_capacity(input.len());
+    for run in lines.chunk_by(|(_, (stamp, text)), (_, (next, next_text))| {
+        !stamp.seconds.is_empty() && !next.seconds.is_empty() && text == next_text
+    }) {
+        let [(line, (first, _)), .., (_, (last, _))] = run else {
+            output.extend_from_slice(run[0].0);
+            continue;
+        };
+        output.extend_from_slice(line.trim_ascii_end());
+        output.extend_from_slice(format!(" ×{}", run.len()).as_bytes());
+        if last != first {
+            output.extend_from_slice(b" until ");
+            let same_day = last.seconds[..10] == first.seconds[..10] && last.zone == first.zone;
+            if same_day {
+                output.extend_from_slice(&last.seconds[11..]);
+            } else {
+                output.extend_from_slice(&last.seconds);
+                output.extend_from_slice(&last.zone);
+            }
+            if last.process != first.process {
+                append_process(last, &mut output);
+            }
+        }
+        output.push(b'\n');
+    }
+    output
 }
 
 /// `api-1  | text`
@@ -150,12 +198,31 @@ fn split_stamp(line: &[u8]) -> (Stamp, &[u8]) {
     let [b' ' | b'\t', text @ ..] = rest else {
         return none;
     };
+    let (zone, process, text) = split_postgres(rest).unwrap_or((zone, b"", text));
     if text.trim_ascii().is_empty() {
         return none;
     }
     let stamp = Stamp {
         seconds: seconds.to_vec(),
         zone: zone.to_vec(),
+        process: process.to_vec(),
     };
     (stamp, text)
+}
+
+/// Splits ` UTC [232] FATAL:  no such role`, which Postgres prints after the time.
+/// Every connection has a process of its own.
+fn split_postgres(rest: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
+    let open = memchr(b'[', rest)?;
+    let zone = rest[..open].strip_suffix(b" ")?;
+    let close = open + memchr(b']', &rest[open..])? + 1;
+    let text = rest[close..].strip_prefix(b" ")?;
+    let level = &text[..memchr(b':', text)?];
+    (zone.len() > 2
+        && zone[1..].iter().all(u8::is_ascii_uppercase)
+        && close - open > 2
+        && rest[open + 1..close - 1].iter().all(u8::is_ascii_digit)
+        && !level.is_empty()
+        && level.iter().all(u8::is_ascii_uppercase))
+    .then_some((zone, &rest[open..close], text))
 }

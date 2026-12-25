@@ -150,6 +150,7 @@ tapas docker compose up
 `docker logs`, `docker compose logs` and `kubectl logs` show the date and time zone on the
 first line of each day, and only the time after that. Equal lines that follow each other become
 one line with a count and the time of the last one: `10:00:05 WARN retrying ×3 until 13:59:59`.
+Postgres names a process in each line. Lines that differ only in that process count as equal.
 
 `gh run view --log` names the job, the step and its start time once above the lines
 of that step. With `--log-failed`, `gh` often labels every step `UNKNOWN STEP` and prints
@@ -157,7 +158,8 @@ the whole job. Tapas then shows only the steps that end with an error, and says 
 it left out. Passed tests and build progress in the failed steps are left out too. `--raw` shows
 them. A path in the runner's checkout, `/home/runner/work/app/app/src/main.rs`, becomes
 `./src/main.rs`. When several jobs fail with the same text, the later ones show its first line
-and `[then the same 33 lines as above]`.
+and `[then the same 33 lines as above]`. A server log inside the job log gets the same counts as
+`docker logs`.
 
 Interactive terminal runs still inherit the terminal. Use `--raw` or
 `TAPAS_LOSSLESS=1` for byte-exact redirected output. An explicit
