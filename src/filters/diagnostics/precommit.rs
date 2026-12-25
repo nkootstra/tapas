@@ -20,6 +20,37 @@ pub(super) fn compact_precommit(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     output
 }
 
+/// pre-commit pads every status line to at least this width.
+const NARROWEST: usize = 79;
+
+/// Counts the hooks that passed in the output of a script.
+pub(in crate::filters) fn compact_hooks(input: &[u8]) -> Option<Vec<u8>> {
+    let mut start = None;
+    let mut quiet_end = 0;
+    let mut quiet = 0;
+    let mut end = 0;
+    for raw in input.split_inclusive(is_newline) {
+        let begin = end;
+        end += raw.len();
+        let clean = strip_ansi(raw);
+        let line = clean.trim_ascii_end();
+        // Other programs print shorter lines such as `Checking cache....Passed`.
+        if let Some(status) = hook_status(line).filter(|_| characters(line) >= NARROWEST) {
+            start.get_or_insert(begin);
+            // What the last hook printed must stay below its failure.
+            if status != b"Failed" {
+                quiet += 1;
+                quiet_end = end;
+            }
+        }
+    }
+    let start = start.filter(|_| quiet > 1)?;
+    let mut output = input[..start].to_vec();
+    output.extend(compact_precommit(&input[start..quiet_end], b""));
+    output.extend_from_slice(&input[quiet_end..]);
+    Some(output)
+}
+
 fn scan_precommit(input: &[u8], output: &mut Vec<u8>, passed: &mut usize) {
     // A hook that passed or was skipped is only worth showing when it printed
     // something, so its line waits here until then.

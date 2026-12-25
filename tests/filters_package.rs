@@ -439,10 +439,7 @@ fn pip_install_summarizes_progress_and_keeps_the_result() {
         "Successfully installed requests-2.31.0 urllib3-2.0.7\n",
     );
     let expected = concat!(
-        "Collecting 1: requests==2.31.0\n",
-        "Downloaded 1 files\n",
         "Satisfied 1: urllib3<3,>=1.21.1 (2.0.7)\n",
-        "Installing 2: requests, urllib3\n",
         "Successfully installed requests-2.31.0 urllib3-2.0.7\n",
     );
     assert_eq!(
@@ -460,6 +457,53 @@ fn pip_install_summarizes_progress_and_keeps_the_result() {
             EvidenceClass::PotentiallyLossy,
         ),
     );
+}
+
+#[test]
+fn scripts_shorten_finished_pip_installs_and_keep_a_failed_one() {
+    let steps = concat!(
+        "Collecting markupsafe\n",
+        "  Downloading markupsafe-3.0.4.tar.gz (153 kB)\n",
+        "  Installing build dependencies: started\n",
+        "  Installing build dependencies: finished with status 'done'\n",
+    );
+    let failed = concat!(
+        "Collecting markupsafe\n",
+        "  Preparing metadata (pyproject.toml): started\n",
+        "  Preparing metadata (pyproject.toml): finished with status 'error'\n",
+        "  error: subprocess-exited-with-error\n",
+    );
+    let input = format!(
+        "pip install markupsafe\n{steps}{}pip install idna\n{}Downloading model.bin\n{failed}",
+        concat!(
+            "Installing collected packages: markupsafe\n",
+            "  Attempting uninstall: markupsafe\n",
+            "    Found existing installation: MarkupSafe 2.1.5\n",
+            "    Uninstalling MarkupSafe-2.1.5:\n",
+            "      Successfully uninstalled MarkupSafe-2.1.5\n",
+            "WARNING: The script demo is installed in '/x/bin' which is not on PATH.\n",
+            "Successfully installed markupsafe-3.0.4\n",
+        ),
+        "Requirement already satisfied: idna in ./v/lib/python3.12/site-packages (3.22)\n",
+    );
+    let output = tapas::filters::build::dispatch_streams_argv(
+        &[b"make", b"install"],
+        input.as_bytes(),
+        b"",
+        2,
+        false,
+    )
+    .unwrap();
+    let expected = format!(
+        "pip install markupsafe\n{}pip install idna\n{}Downloading model.bin\n{failed}",
+        concat!(
+            "Found existing installation: MarkupSafe 2.1.5\n",
+            "WARNING: The script demo is installed in '/x/bin' which is not on PATH.\n",
+            "Successfully installed markupsafe-3.0.4\n",
+        ),
+        "Satisfied 1: idna (3.22)\n",
+    );
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
 }
 
 #[test]

@@ -251,7 +251,7 @@ mod bun_yarn;
 mod exact;
 mod npm;
 mod npm_install;
-mod pip;
+pub(super) mod pip;
 mod pnpm;
 pub(crate) mod publish;
 pub(super) mod tree;

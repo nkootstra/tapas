@@ -192,14 +192,20 @@ pub(super) fn compact_pip(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     }
 
     let mut output = Vec::new();
-    write_pip_samples(&mut output, b"Collecting", &collected);
-    if downloads > 0 {
-        output.extend_from_slice(b"Downloaded ");
-        output.extend_from_slice(downloads.to_string().as_bytes());
-        output.extend_from_slice(b" files\n");
+    // The closing line names every package again, with its version.
+    let installed = important.split(is_newline).any(is_installed_line);
+    if !installed {
+        write_pip_samples(&mut output, b"Collecting", &collected);
+        if downloads > 0 {
+            output.extend_from_slice(b"Downloaded ");
+            output.extend_from_slice(downloads.to_string().as_bytes());
+            output.extend_from_slice(b" files\n");
+        }
     }
     write_pip_samples(&mut output, b"Satisfied", &satisfied);
-    write_pip_samples(&mut output, b"Installing", &installing);
+    if !installed {
+        write_pip_samples(&mut output, b"Installing", &installing);
+    }
     output.extend_from_slice(&important);
     output
 }
@@ -228,10 +234,118 @@ fn scan_pip_install(
             for raw_name in rest.split(|byte| *byte == b',') {
                 installing.add(trim_pip_package_name(raw_name));
             }
-        } else if !is_pip_progress_line(line) {
+        } else if !is_pip_progress_line(line) && !is_step(line) {
             append_line(important, line);
         }
     }
+}
+
+fn is_installed_line(line: &[u8]) -> bool {
+    line.starts_with(b"Successfully installed ")
+}
+
+/// A step that pip reports besides its result. The version that an upgrade
+/// replaces is not one of them.
+fn is_step(line: &[u8]) -> bool {
+    let build = [
+        b"Installing build dependencies".as_slice(),
+        b"Installing backend dependencies",
+        b"Getting requirements to build ",
+        b"Preparing ",
+        b"Building wheel for ",
+        b"Building editable for ",
+    ];
+    starts_with_any(line, &build)
+        && (line.ends_with(b": started") || line.ends_with(b": finished with status 'done'"))
+        || starts_with_any(
+            line,
+            &[
+                b"Using cached ",
+                b"Building wheels for collected packages: ",
+                b"Created wheel for ",
+                b"Stored in directory: ",
+                b"Attempting uninstall: ",
+                b"Uninstalling ",
+                b"Successfully uninstalled ",
+            ],
+        )
+}
+
+/// Shortens the installs in the output of a script. An install without a
+/// result stays as it is, because it failed.
+pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
+    [
+        b"Successfully installed ".as_slice(),
+        b"Requirement already satisfied: ",
+    ]
+    .iter()
+    .find_map(|marker| find_subslice(input, marker))?;
+
+    let mut output = Vec::new();
+    let mut kept = 0;
+    let mut start = 0;
+    let mut end = 0;
+    let mut installed = false;
+    let mut satisfied = false;
+    let mut collecting = false;
+    for raw in input.split_inclusive(is_newline).chain([b"".as_slice()]) {
+        let clean = strip_ansi(raw);
+        let line = clean.trim_ascii();
+        // Before an install, a warning can come from any program.
+        let warning = starts_with_any(line, &[b"WARNING: ", b"DEPRECATION: "]);
+        if is_install_line(line) && !(start == end && warning) {
+            installed |= is_installed_line(line);
+            collecting |= line.starts_with(b"Collecting ");
+            satisfied |= line.starts_with(b"Requirement already satisfied: ");
+        } else {
+            if start < end && (installed || satisfied && !collecting) {
+                output.extend_from_slice(&input[kept..start]);
+                output.extend(compact_pip(&input[start..end], b""));
+                kept = end;
+            }
+            start = end + raw.len();
+            installed = false;
+            satisfied = false;
+            collecting = false;
+        }
+        end += raw.len();
+    }
+    output.extend_from_slice(&input[kept..]);
+    (kept > 0).then_some(output)
+}
+
+/// A line that only pip prints, so the lines of other tools end an install.
+fn is_install_line(line: &[u8]) -> bool {
+    let archive = || {
+        [b".whl".as_slice(), b".whl.metadata", b".tar.gz", b".zip"]
+            .iter()
+            .any(|kind| {
+                line.split(is_space)
+                    .nth_back(2)
+                    .is_some_and(|name| name.ends_with(kind))
+            })
+    };
+    if starts_with_any(line, &[b"Downloading ", b"Using cached "]) {
+        return archive();
+    }
+    is_installed_line(line)
+        || is_step(line)
+        || line
+            .first()
+            .is_some_and(|byte| !byte.is_ascii_alphanumeric())
+            && is_pip_progress_line(line)
+        || starts_with_any(
+            line,
+            &[
+                b"Collecting ",
+                b"Requirement already satisfied: ",
+                b"Installing collected packages: ",
+                b"Successfully built ",
+                b"Found existing installation: ",
+                b"WARNING: ",
+                b"DEPRECATION: ",
+            ],
+        )
 }
 
 /// The requirement and, when pip names it, the installed version.
