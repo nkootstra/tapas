@@ -1,7 +1,7 @@
 use crate::catalog::{is_word, words};
 
 const QUERY_SHORT_FLAG_COMMANDS: &[u8] =
-    b"make ninja cargo go zig npm pnpm yarn bun webpack turbo next dotnet gradle gradlew mvn \
+    b"make ninja just nox tox cargo go zig npm pnpm yarn bun webpack turbo next dotnet gradle gradlew mvn \
     mvnw swift xcodebuild uv uvx vite esbuild cmake ctest playwright poetry npx composer \
     pip pip3 mypy ruff eslint biome pre-commit prettier terraform tofu curl docker \
     docker-compose kubectl gh acli helm pytest jq";
