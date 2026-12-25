@@ -1175,6 +1175,7 @@ fn expanded_output_shaping_policies_remain_byte_exact() {
         ],
         &["rspec", "--format", "json"],
         &["rubocop", "--format=json", "--out", "offenses.json"],
+        &["rubocop", "-fs"],
         &["golangci-lint", "run", "--out-format", "json"],
         &["dotnet", "test", "--logger", "trx"],
         &["gt", "log", "--format=json"],
@@ -1198,6 +1199,10 @@ fn expanded_output_shaping_policies_remain_byte_exact() {
     for values in [
         &["playwright", "test", "--reporter=line"] as &[&str],
         &["vitest", "--reporter=dot"],
+        &["rspec", "-fd"],
+        &["rspec", "--format", "doc"],
+        &["rubocop", "--format=progress"],
+        &["rubocop", "-fc"],
         &["grep", "-nH", "pattern", "a", "b"],
         &["diff", "--", "--side-by-side", "new"],
         &["ctest", "--show-only-extra"],
