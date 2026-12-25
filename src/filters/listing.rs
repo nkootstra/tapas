@@ -2,6 +2,7 @@ use super::{
     EvidenceClass, FilterError, FilterOutput, StreamFilterDecision, StreamFilterInput,
     StreamFilterOutput, command_basename, find_subslice,
 };
+use crate::filters::is_newline;
 
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
     crate::catalog::family_handles!(argv, crate::catalog::LISTING_FILTER_COMMANDS)
@@ -181,6 +182,8 @@ pub(crate) fn dispatch_streams_decision(
         {
             return Ok(decision);
         }
+        // Generic filtering would collapse whitespace in the matching lines.
+        return Ok(StreamFilterDecision::Passthrough);
     }
     Ok(StreamFilterDecision::Unchanged)
 }
@@ -211,45 +214,39 @@ const MIN_SEARCH_LINES: usize = 200;
 // Only shorten consecutive paths verified against sorted file operands.
 // The match itself can contain arbitrary colons and whitespace.
 fn explicit_paths(input: &[u8], paths: &[&[u8]]) -> Option<StreamFilterDecision> {
-    use crate::filters::generic;
-    if !generic::matches(input)
+    if !crate::filters::generic::matches(input)
         || input
             .iter()
             .any(|b| b.is_ascii_control() && !matches!(b, b'\n' | b'\t'))
     {
         return None;
     }
-    let mut previous = None;
-    let hits = input.split_inclusive(|b| *b == b'\n').map(move |line| {
-        let end = line.iter().position(|b| *b == b':')?;
-        let path = &line[..end];
-        if previous == Some(path) {
-            return Some(&line[end..]);
+    let mut bytes = Vec::with_capacity(input.len());
+    let mut previous = b"".as_slice();
+    let mut lines = input.split_inclusive(is_newline).peekable();
+    while let Some(line) = lines.next() {
+        let (path, hit) = line.split_at(line.iter().position(|b| *b == b':')?);
+        if path != previous {
+            if path.is_empty() || paths.binary_search(&path).is_err() {
+                return None;
+            }
+            bytes.extend_from_slice(path);
+            previous = path;
         }
-        if path.is_empty() || paths.binary_search(&path).is_err() {
-            return None;
+        bytes.extend_from_slice(hit);
+        let mut count = 1usize;
+        while lines.next_if_eq(&line).is_some() {
+            count += 1;
         }
-        previous = Some(path);
-        Some(line)
-    });
-    let size = hits
-        .clone()
-        .try_fold(0usize, |size, hit| Some(size + hit?.len()))?;
-    // A run count can be much smaller. Reuse it when it wins and free
-    // the generic buffer before allocating the exact display otherwise.
-    let mut result = generic::apply_matched(input).ok()?;
-    if size <= result.bytes.len() {
-        drop(result);
-        let mut bytes = Vec::with_capacity(size);
-        for hit in hits {
-            bytes.extend_from_slice(hit?);
+        if count > 1 {
+            bytes.truncate(bytes.trim_ascii_end().len());
+            bytes.extend_from_slice(format!(" ×{count}\n").as_bytes());
         }
-        result = FilterOutput::new(bytes, EvidenceClass::FactComplete);
     }
     Some(StreamFilterDecision::Applied(StreamFilterOutput::new(
-        result.bytes,
+        bytes,
         Vec::new(),
-        result.evidence,
+        EvidenceClass::FactComplete,
     )))
 }
 

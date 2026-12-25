@@ -160,34 +160,32 @@ fn trim_end(mut input: &[u8]) -> &[u8] {
     input
 }
 
-/// Appends `input` to `output` with each inner run of spaces and tabs collapsed to one
-/// space; leading indentation is kept as is. Copies the line once, then compacts the
-/// copy in place.
+/// Appends `input` with the padding between its columns collapsed: a run of blanks
+/// becomes one tab if it holds a tab, else one space. Indentation stays, and so does
+/// everything from the first quote on, where the spaces can be part of a value.
 fn push_collapsed_whitespace(output: &mut Vec<u8>, input: &[u8]) {
-    let start = output.len();
-    output.extend_from_slice(input);
-    let line = &mut output[start..];
-    let leading = line
+    let is_blank = |byte: &u8| matches!(byte, b' ' | b'\t');
+    let mut index = input
         .iter()
-        .position(|byte| !matches!(byte, b' ' | b'\t'))
-        .unwrap_or(line.len());
-    let mut write = leading;
-    let mut after_blank = false;
-    for read in leading..line.len() {
-        let byte = line[read];
-        if matches!(byte, b' ' | b'\t') {
-            if !after_blank {
-                line[write] = b' ';
-                write += 1;
-            }
-            after_blank = true;
-        } else {
-            line[write] = byte;
-            write += 1;
-            after_blank = false;
+        .position(|byte| !is_blank(byte))
+        .unwrap_or(input.len());
+    output.extend_from_slice(&input[..index]);
+    while let Some(&byte) = input.get(index) {
+        if matches!(byte, b'"' | b'\'' | b'`') {
+            output.extend_from_slice(&input[index..]);
+            return;
         }
+        if !is_blank(&byte) {
+            output.push(byte);
+            index += 1;
+            continue;
+        }
+        let run = input[index..].iter().take_while(|byte| is_blank(byte));
+        let end = index + run.count();
+        let tab = input[index..end].contains(&b'\t');
+        output.push(if tab { b'\t' } else { b' ' });
+        index = end;
     }
-    output.truncate(start + write);
 }
 
 fn append_output_line(output: &mut Vec<u8>, line: &[u8], count: usize) {
@@ -203,47 +201,17 @@ fn append_output_line(output: &mut Vec<u8>, line: &[u8], count: usize) {
 mod tests {
     use super::*;
 
-    fn collapse_whitespace_per_byte(input: &[u8]) -> Vec<u8> {
-        let leading = input
-            .iter()
-            .position(|byte| !matches!(byte, b' ' | b'\t'))
-            .unwrap_or(input.len());
-        let mut output = input[..leading].to_vec();
-        let mut index = leading;
-        while index < input.len() {
-            if matches!(input[index], b' ' | b'\t') {
-                output.push(b' ');
-                while index < input.len() && matches!(input[index], b' ' | b'\t') {
-                    index += 1;
-                }
-            } else {
-                output.push(input[index]);
-                index += 1;
-            }
-        }
-        output
-    }
-
     #[test]
-    fn collapsed_whitespace_matches_per_byte_collapse() {
-        let mut state = 0x853c_49e6_748f_ea9b_u64;
-        let mut next = move || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
-        for _ in 0..5_000 {
-            let input: Vec<u8> = (0..next() % 16)
-                .map(|_| b" \tab\r"[(next() % 5) as usize])
-                .collect();
-            let mut output = b"prefix".to_vec();
-            push_collapsed_whitespace(&mut output, &input);
-            assert_eq!(
-                output[6..],
-                collapse_whitespace_per_byte(&input),
-                "{input:?}"
-            );
+    fn collapses_column_padding_but_not_text_that_may_depend_on_it() {
+        for (input, expected) in [
+            ("NAME      READY   AGE", "NAME READY AGE"),
+            ("    indented    text", "    indented text"),
+            ("two words\t \tnext", "two words\tnext"),
+            ("x  =  \"a    b\"  # c", "x = \"a    b\"  # c"),
+        ] {
+            let mut output = Vec::new();
+            push_collapsed_whitespace(&mut output, input.as_bytes());
+            assert_eq!(String::from_utf8(output).unwrap(), expected);
         }
     }
 
