@@ -2759,3 +2759,50 @@ fn cargo_test_drops_the_passed_tests_after_the_failures_of_deno() {
          test e.ts ... fail (1ms)\n"
     );
 }
+
+#[test]
+fn make_and_npm_scripts_shorten_the_test_reports_between_their_own_lines() {
+    let passed = "============================= test session starts ==============================\n\
+                  platform linux -- Python 3.12.1, pytest-8.3.2, pluggy-1.5.0\n\
+                  collected 3 items\n\n\
+                  test_a.py::test_one PASSED                                               [ 33%]\n\
+                  test_a.py::test_two SKIPPED (no network)                                 [ 66%]\n\
+                  test_a.py::test_three PASSED                                             [100%]\n\n\
+                  ========================= 2 passed, 1 skipped in 0.02s =========================\n";
+    let failed = "============================= test session starts ==============================\n\
+                  collected 2 items\n\n\
+                  test_b.py::test_one PASSED                                               [ 50%]\n\
+                  test_b.py::test_two FAILED                                               [100%]\n\n\
+                  =================================== FAILURES ===================================\n\
+                  ___________________________________ test_two ___________________________________\n\
+                  >       assert 0\nE       assert 0\ntest_b.py:5: AssertionError\n\
+                  ========================= 1 failed, 1 passed in 0.03s ==========================\n";
+    let input = format!("pytest unit\n{passed}unit done\npytest e2e\n{failed}uploaded 2 PASSED\n");
+    for argv in [
+        &[b"make".as_slice(), b"test"][..],
+        &[b"npm", b"test"],
+        &[b"npm", b"run", b"check"],
+    ] {
+        let dispatch = if argv[0] == b"make" {
+            tapas::filters::build::dispatch_streams_argv
+        } else {
+            test_tools::dispatch_streams_argv
+        };
+        let output = dispatch(argv, input.as_bytes(), b"", 1, false).unwrap();
+        let output = String::from_utf8(output.stdout).unwrap();
+        for gone in ["test_one PASSED", "test_three", "== test session"] {
+            assert!(!output.contains(gone), "{gone}: {output}");
+        }
+        for kept in [
+            "pytest unit\n",
+            "test_two SKIPPED (no network)",
+            "2 passed, 1 skipped in 0.02s",
+            "unit done\npytest e2e\n",
+            "E       assert 0\ntest_b.py:5: AssertionError\n",
+            "1 failed, 1 passed in 0.03s",
+            "uploaded 2 PASSED\n",
+        ] {
+            assert!(output.contains(kept), "{kept}: {output}");
+        }
+    }
+}

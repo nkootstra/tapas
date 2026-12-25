@@ -46,15 +46,19 @@ pub(crate) fn dispatch_streams_decision(
     let arg1 = argv.get(1).copied().unwrap_or_default();
     if matches!(command, b"make" | b"ninja") || command == b"cmake" && arg1 == b"--build" {
         let reports = [stdout, stderr].map(super::diagnostics::compact_compiler_reports);
-        if reports.iter().any(Option::is_some) {
-            let [stdout, stderr] = [(&reports[0], stdout), (&reports[1], stderr)]
-                .map(|(report, output)| report.as_deref().unwrap_or(output));
-            let rest = dispatch_known(argv, stdout, stderr, exit_code)?;
+        let found = reports.iter().any(Option::is_some);
+        let [out, err] = [(&reports[0], stdout), (&reports[1], stderr)]
+            .map(|(report, output)| report.as_deref().unwrap_or(output));
+        // A target can run the tests or checks of any tool.
+        let tools = super::test_tools::compact_script_streams(out, err);
+        if found || tools.is_some() {
+            let [out, err] = tools.unwrap_or_else(|| [out.to_vec(), err.to_vec()]);
+            let rest = dispatch_known(argv, &out, &err, exit_code)?;
             return Ok(match rest {
                 StreamFilterDecision::Applied(_) => rest,
                 _ => StreamFilterDecision::Applied(StreamFilterOutput::new(
-                    stdout.to_vec(),
-                    stderr.to_vec(),
+                    out,
+                    err,
                     compact_evidence(exit_code),
                 )),
             });

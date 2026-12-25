@@ -57,8 +57,20 @@ pub(crate) fn compact_failed_output(input: &[u8]) -> Vec<u8> {
     generic::fold_repeated_lines(&compact_tools(tasks.as_deref().unwrap_or(input)))
 }
 
+/// Shortens both streams of a script or a build tool that can run any tools.
+/// Returns `None` when neither holds a report that can be shorter.
+pub(crate) fn compact_script_streams(stdout: &[u8], stderr: &[u8]) -> Option<[Vec<u8>; 2]> {
+    let script = Script::detect(&[stdout, stderr]);
+    let output = [stdout, stderr].map(|stream| compact_tools_of(script, stream));
+    (output[0] != stdout || output[1] != stderr).then_some(output)
+}
+
 fn compact_tools(input: &[u8]) -> Vec<u8> {
-    let mut output = go::compact_reports(&Script::detect(&[input]).compact(input));
+    compact_tools_of(Script::detect(&[input]), input)
+}
+
+fn compact_tools_of(script: Script, input: &[u8]) -> Vec<u8> {
+    let mut output = go::compact_reports(&script.compact(input));
     for compact in [
         nextest::compact,
         dotnet::compact_in_script,
@@ -82,6 +94,7 @@ fn compact_tools(input: &[u8]) -> Vec<u8> {
     for compact in [
         // Finds the feature combinations that printed nothing but cargo's progress.
         checks::compact_in_script,
+        pytest::compact_passed,
         pytest::compact_failed,
         traceback::compact_repeated,
     ] {
@@ -297,11 +310,20 @@ pub(crate) fn dispatch_streams_decision(
         {
             return StreamFilterDecision::compacted(bytes, stderr, EvidenceClass::FactComplete);
         }
-        if !script_test || exit_code != 0 {
-            let script = Script::detect(&[stdout, stderr]);
-            return Ok(changed_streams(stdout, stderr, |stream| {
-                script.compact(stream)
-            }));
+        // The short report of a passed run needs all of the output.
+        let js_report = script_test
+            && exit_code == 0
+            && (stream_matches(stdout, stderr, matches_jest)
+                || stream_matches(stdout, stderr, matches_js_test));
+        if !js_report {
+            return Ok(match compact_script_streams(stdout, stderr) {
+                Some([stdout, stderr]) => StreamFilterDecision::Applied(StreamFilterOutput::new(
+                    stdout,
+                    stderr,
+                    EvidenceClass::FactComplete,
+                )),
+                None => StreamFilterDecision::Unchanged,
+            });
         }
     }
     let jest = (matches!(command, b"jest" | b"vitest") || script_test)
