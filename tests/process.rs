@@ -888,14 +888,15 @@ fn tsc_and_gh_live_workflows_use_the_default_process_stream_path() {
 
     let gh = FakeCommand::new(
         "gh",
-        b"#!/bin/sh\nprintf 'JOBS\n* build (ID 123)\n  * checkout\n\nJOBS\n\\342\\234\\223 build in 2s (ID 123)\n\n'\n",
+        b"#!/bin/sh\nprintf 'Refreshing run status every 3 seconds. Press Ctrl+C to quit.\n\n* main CI \\302\\267 9\nTriggered via push about 1 minute ago\n\nJOBS\n* build (ID 123)\n  X checkout\n  * test\nRefreshing run status every 3 seconds. Press Ctrl+C to quit.\n\n* main CI \\302\\267 9\nTriggered via push about 1 minute ago\n\nJOBS\n* build (ID 123)\n  X checkout\n  * test\n\nANNOTATIONS\nX missing token\nRefreshing run status every 3 seconds. Press Ctrl+C to quit.\n\nX main CI \\302\\267 9\nTriggered via push about 1 minute ago\n\nJOBS\nX build in 2s (ID 123)\n  X checkout\n\nANNOTATIONS\nX missing token\n'\n",
     );
     let gh_program = gh.path().to_str().expect("UTF-8 fake command path");
     let gh_output = tapas(&[gh_program, "run", "watch"], b"", &[]);
     assert!(gh_output.status.success());
     assert_eq!(
         gh_output.stdout,
-        b"build: running\nbuild: running->passed\n"
+        "* main CI · 9\nTriggered via push about 1 minute ago\nbuild: running\nbuild: X checkout\nANNOTATIONS\nX missing token\nX main CI · 9\nbuild: running->failed\n"
+            .as_bytes()
     );
     assert!(gh_output.stderr.is_empty());
 }
