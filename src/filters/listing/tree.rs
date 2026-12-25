@@ -1,5 +1,8 @@
 use crate::filters::is_newline;
 
+/// How many files of one directory are named before the rest is counted.
+const MAX_NAMES: usize = 50;
+
 #[derive(Clone, Copy)]
 struct TreeEntry<'a> {
     depth: usize,
@@ -75,10 +78,10 @@ fn emit_tree_entry(entries: &[TreeEntry<'_>], index: usize, output: &mut Vec<u8>
     }
     let end = tree_subtree_end(entries, index);
     let child_depth = entry.depth + 1;
-    let file_count = entries[index + 1..end]
+    let files = entries[index + 1..end]
         .iter()
-        .filter(|child| child.depth == child_depth && !child.is_dir)
-        .count();
+        .filter(|child| child.depth == child_depth && !child.is_dir);
+    let file_count = files.clone().count();
     let mut file_group_emitted = false;
     let mut child = index + 1;
     while child < end {
@@ -90,7 +93,9 @@ fn emit_tree_entry(entries: &[TreeEntry<'_>], index: usize, output: &mut Vec<u8>
         if !child_entry.is_dir {
             if file_count >= 4 {
                 if !file_group_emitted {
-                    write_collapsed_files(output, entries, index, end, file_count);
+                    start_output_line(output);
+                    write_indent(output, child_depth);
+                    write_file_names(output, files.clone());
                     file_group_emitted = true;
                 }
             } else {
@@ -100,13 +105,11 @@ fn emit_tree_entry(entries: &[TreeEntry<'_>], index: usize, output: &mut Vec<u8>
             continue;
         }
         let child_end = tree_subtree_end(entries, child);
-        let direct_count = entries[child + 1..child_end]
-            .iter()
-            .filter(|candidate| candidate.depth == child_entry.depth + 1)
-            .count();
-        let all_files = direct_children_all_files(entries, child, child_end);
-        if direct_count >= 4 && (child_entry.depth >= 2 || all_files) {
-            write_collapsed_dir(output, entries, child, child_end, all_files);
+        let names = &entries[child + 1..child_end];
+        if names.len() >= 4 && !names.iter().any(|name| name.is_dir) {
+            write_tree_line(output, child_depth, child_entry.name, true);
+            output.push(b' ');
+            write_file_names(output, names.iter());
         } else {
             emit_tree_entry(entries, child, output);
         }
@@ -124,88 +127,21 @@ fn tree_subtree_end(entries: &[TreeEntry<'_>], index: usize) -> usize {
     end
 }
 
-fn direct_children_all_files(entries: &[TreeEntry<'_>], index: usize, end: usize) -> bool {
-    let child_depth = entries[index].depth + 1;
-    let mut saw = false;
-    for entry in &entries[index + 1..end] {
-        if entry.depth != child_depth {
-            continue;
-        }
-        saw = true;
-        if entry.is_dir {
-            return false;
-        }
-    }
-    saw
-}
-
-fn write_collapsed_files(
+fn write_file_names<'a>(
     output: &mut Vec<u8>,
-    entries: &[TreeEntry<'_>],
-    index: usize,
-    end: usize,
-    count: usize,
+    files: impl Iterator<Item = &'a TreeEntry<'a>> + Clone,
 ) {
-    start_output_line(output);
-    write_indent(output, entries[index].depth + 1);
+    let count = files.clone().count();
     output.push(b'(');
     output.extend_from_slice(count.to_string().as_bytes());
     output.extend_from_slice(b" files: ");
-    let child_depth = entries[index].depth + 1;
-    let mut shown = 0;
-    for entry in &entries[index + 1..end] {
-        if entry.depth != child_depth || entry.is_dir || shown == 3 {
-            continue;
-        }
-        if shown > 0 {
+    for (position, file) in files.take(MAX_NAMES).enumerate() {
+        if position > 0 {
             output.extend_from_slice(b", ");
         }
-        output.extend_from_slice(entry.name);
-        shown += 1;
+        output.extend_from_slice(file.name);
     }
-    write_omission(output, count, 3);
-    output.push(b')');
-}
-
-fn write_collapsed_dir(
-    output: &mut Vec<u8>,
-    entries: &[TreeEntry<'_>],
-    index: usize,
-    end: usize,
-    all_files: bool,
-) {
-    // Everything below the directory, also what its subdirectories hold.
-    let count = end - index - 1;
-    let entry = entries[index];
-    start_output_line(output);
-    write_indent(output, entry.depth);
-    output.extend_from_slice(entry.name);
-    if !entry.name.ends_with(b"/") {
-        output.push(b'/');
-    }
-    output.extend_from_slice(b" (");
-    output.extend_from_slice(count.to_string().as_bytes());
-    output.extend_from_slice(if all_files {
-        b" files: "
-    } else {
-        b" entries: "
-    });
-    let child_depth = entry.depth + 1;
-    let mut shown = 0;
-    for child in &entries[index + 1..end] {
-        if child.depth != child_depth || shown == 3 {
-            continue;
-        }
-        if shown > 0 {
-            output.extend_from_slice(b", ");
-        }
-        output.extend_from_slice(child.name);
-        if child.is_dir && !child.name.ends_with(b"/") {
-            output.push(b'/');
-        }
-        shown += 1;
-    }
-    write_omission(output, count, 3);
+    write_omission(output, count, MAX_NAMES);
     output.push(b')');
 }
 

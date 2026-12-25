@@ -27,15 +27,14 @@ pub(crate) fn try_apply_matched(input: &[u8]) -> Result<Option<FilterOutput>, Fi
         )));
     }
     if matches_ls_long(input) {
-        let bytes = apply_ls_long(input).ok_or(FilterError::InvalidInput)?;
         return Ok(Some(FilterOutput::new(
-            bytes,
+            apply_long_rows(input, 0),
             EvidenceClass::PotentiallyLossy,
         )));
     }
     if matches_find_ls(input) {
         return Ok(Some(FilterOutput::new(
-            apply_find_ls(input),
+            apply_long_rows(input, 2),
             EvidenceClass::PotentiallyLossy,
         )));
     }
@@ -105,12 +104,10 @@ pub(crate) fn dispatch_streams_decision(
         return StreamFilterDecision::compacted(compact, stderr, EvidenceClass::PotentiallyLossy);
     }
     if command == b"ls" {
-        let compact = if matches_ls_long(stdout) {
-            apply_ls_long(stdout)
-        } else {
-            apply_ls_plain(stdout, ls_layout(argv))
-        };
-        let Some(compact) = compact else {
+        if matches_ls_long(stdout) {
+            return Ok(StreamFilterDecision::Passthrough);
+        }
+        let Some(compact) = apply_ls_plain(stdout, ls_layout(argv)) else {
             return Ok(StreamFilterDecision::Unchanged);
         };
         return StreamFilterDecision::compacted(compact, stderr, EvidenceClass::PotentiallyLossy);
@@ -256,9 +253,9 @@ mod tree;
 mod tree_pipe;
 
 use du::{apply_du, matches_du};
-use find::{apply_find_ls, apply_find_plain, find_has_type_file, matches_find_plain};
+use find::{apply_find_plain, find_has_type_file, matches_find_plain};
 use ls::{apply_ls_plain, ls_layout};
-use pipe::{apply_ls_long, matches_find_ls, matches_ls_long, matches_tree};
+use pipe::{apply_long_rows, matches_find_ls, matches_ls_long, matches_tree};
 use rg::{
     apply_rg_files, apply_rg_pattern, matches_rg_files, matches_rg_pattern, rg_is_file_mode,
     starts_with_context,

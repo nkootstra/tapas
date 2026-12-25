@@ -98,7 +98,8 @@ pub(super) fn apply_env(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
                 output.extend_from_slice(b"****");
                 output.extend_from_slice(&value[value.len() - 2..]);
             }
-        } else if value.len() > 100 {
+        } else if key == b"LS_COLORS" && value.len() > 100 {
+            // Only this one is noise: a long `PATH` is often the answer.
             output.extend_from_slice(&value[..50]);
             output.extend_from_slice(b"...");
         } else {

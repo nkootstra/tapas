@@ -445,7 +445,12 @@ fn ls_lists_every_name_of_small_directories_in_a_multi_directory_listing() {
 #[test]
 fn ls_pipe_filter_matches_the_pinned_oracle() {
     let input = fixture("ls_la.txt");
-    let expected = b"filters/\nmain.zig\npipeline.zig\nutil.zig\n";
+    let expected = b"drwxr-xr-x@ nielskootstra staff 192 Apr 19 08:25 .\n\
+        drwxr-xr-x@ ~ 416 Apr 19 08:19 ..\n\
+        drwxr-xr-x@ ~ 704 Apr 19 08:21 filters\n\
+        -rw-r--r--@ ~ 13205 Apr 19 08:25 main.zig\n\
+        -rw-r--r--@ ~ 7517 Apr 18 17:04 pipeline.zig\n\
+        -rw-r--r--@ ~ 5224 Apr 18 18:45 util.zig\n";
 
     assert!(listing::matches(&input));
     assert_eq!(
@@ -458,9 +463,11 @@ fn ls_pipe_filter_matches_the_pinned_oracle() {
 fn find_ls_pipe_filter_matches_the_pinned_oracle() {
     let input = fixture("find_ls.txt");
     let expected = concat!(
-        "./ (3 entries: README.md, src/, tests/)\n",
-        "./src/filter.zig\n",
-        "./src/main.zig\n",
+        "drwxr-xr-x user staff 64 Apr 23 12:34 ./src\n",
+        "-rw-r--r-- ~ 421 Apr 23 12:34 ./src/main.zig\n",
+        "-rw-r--r-- ~ 123 Apr 23 12:34 ./src/filter.zig\n",
+        "-rw-r--r-- ~ 45 Apr 23 12:34 ./README.md\n",
+        "drwxr-xr-x ~ 64 Apr 23 12:34 ./tests\n",
     );
 
     assert!(listing::matches(&input));
@@ -470,23 +477,6 @@ fn find_ls_pipe_filter_matches_the_pinned_oracle() {
             expected.as_bytes().to_vec(),
             EvidenceClass::PotentiallyLossy
         )
-    );
-}
-
-#[test]
-fn find_ls_pipe_filter_preserves_the_final_group_entry() {
-    let input = concat!(
-        "1 0 -rw-r--r-- 1 user staff 1 Apr 23 12:34 ./src/a.zig\n",
-        "2 0 -rw-r--r-- 1 user staff 1 Apr 23 12:34 ./src/b.zig\n",
-        "3 0 -rw-r--r-- 1 user staff 1 Apr 23 12:34 ./src/c.zig\n",
-        "4 0 -rw-r--r-- 1 user staff 1 Apr 23 12:34 ./src/d.zig\n",
-        "5 0 drwxr-xr-x 1 user staff 1 Apr 23 12:34 ./src/e.zig\n",
-    );
-    let expected = b"./src/ (5 entries: a.zig, b.zig, c.zig, d.zig, e.zig/)\n";
-
-    assert_eq!(
-        listing::apply_matched(input.as_bytes()).unwrap(),
-        FilterOutput::new(expected.to_vec(), EvidenceClass::PotentiallyLossy)
     );
 }
 
@@ -623,7 +613,7 @@ fn tree_dispatch_matches_the_pinned_compact_oracle() {
     let input = fixture("tree_src.txt");
     let expected = concat!(
         "src/\n",
-        "  filters/ (19 files: detect.zig, git_add.zig, git_blame.zig; 16 omitted; --raw for all)\n",
+        "  filters/ (19 files: detect.zig, git_add.zig, git_blame.zig, git_branch.zig, git_checkout.zig, git_commit.zig, git_diff.zig, git_fetch.zig, git_log.zig, git_merge.zig, git_pull.zig, git_push.zig, git_rebase.zig, git_show.zig, git_stash.zig, git_status.zig, rg.zig, sigil_rle.zig, validator.zig)\n",
         "  main.zig\n",
         "  pipeline.zig\n",
         "  util.zig\n",
@@ -643,12 +633,11 @@ fn tree_dispatch_matches_the_pinned_compact_oracle() {
 #[test]
 fn tree_dispatch_preserves_multiple_roots() {
     for (first, second, input, expected) in [
-        // The count covers what the subdirectory holds.
         (
             "src",
             "empty",
             "src\n└── api\n    └── v1\n        ├── a\n        ├── b\n        ├── c\n        └── keys\n            ├── d\n            └── e\nempty\n\n4 directories, 5 files\n",
-            "src/\n  api/\n    v1/ (6 entries: a, b, c; 3 omitted; --raw for all)\nempty/\n4 directories, 5 files\n",
+            "src/\n  api/\n    v1/\n      a\n      b\n      c\n      keys/\n        d\n        e\nempty/\n4 directories, 5 files\n",
         ),
         (
             "first",
@@ -863,6 +852,19 @@ fn env_dispatch_masks_secrets_and_only_filters_listing_forms() {
 }
 
 #[test]
+fn env_shortens_only_the_color_table() {
+    let path = format!("PATH={}/usr/bin\n", "/opt/tool/bin:".repeat(20));
+    let stdout = format!("{path}LS_COLORS={}\n", "*.tar=01;31:".repeat(20));
+    let output =
+        listing::dispatch_streams_argv(&[b"env"], stdout.as_bytes(), b"", 0, false).unwrap();
+    let colors = &"*.tar=01;31:".repeat(5)[..50];
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{path}LS_COLORS={colors}...\n")
+    );
+}
+
+#[test]
 fn env_masks_multiline_secret_values() {
     let stdout = concat!(
         "PRIVATE_KEY=-----BEGIN PRIVATE KEY-----\n",
@@ -1069,33 +1071,5 @@ fn find_plain_distinguishes_current_directory_from_root() {
             .unwrap()
             .stdout,
         b"./ (3 entries: a, b, c)\n/ (3 entries: a, b, c)\n",
-    );
-}
-
-#[test]
-fn find_ls_keeps_directory_markers_in_input_order_for_equal_paths() {
-    let mut input = String::new();
-    for index in 0..64 {
-        let path = if index % 2 == 0 { "./src/z" } else { "./src/a" };
-        let mode = if matches!(index, 1 | 5 | 62) {
-            "drwxr-xr-x"
-        } else {
-            "-rw-r--r--"
-        };
-        input.push_str(&format!(
-            "{index} 0 {mode} 1 user staff 1 Apr 23 12:34 {path}\n"
-        ));
-    }
-    assert_eq!(
-        listing::apply_matched(input.as_bytes()).unwrap(),
-        FilterOutput::new(
-            format!(
-                "./src/ (64 entries: a/, a, a/{}{}; 13 omitted; last: z/; --raw for all)\n",
-                ", a".repeat(29),
-                ", z".repeat(18),
-            )
-            .into_bytes(),
-            EvidenceClass::PotentiallyLossy,
-        )
     );
 }
