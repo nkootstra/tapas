@@ -275,7 +275,8 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
             .iter()
             .any(|argument| matches!(*argument, b"--teamcity" | b"php://stdout")),
         b"rspec" => {
-            option_values(arguments, b"--format", b"-f").any(|format| !is_rspec_text(format))
+            has_any(arguments, b"--dry-run")
+                || option_values(arguments, b"--format", b"-f").any(|format| !is_rspec_text(format))
                 || has_option(arguments, b"--out", b"-o")
         }
         b"rubocop" => {
@@ -332,6 +333,19 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
             argument.len() >= 2 && argument[0] == b'-' && !is_word(SUPPORTED, argument)
         }),
         b"ls" => ls_requests_exact(arguments),
+        b"make" => {
+            has_any(
+                arguments,
+                b"--dry-run --just-print --recon --trace V=1 V=2 VERBOSE=1",
+            ) || has_flag(arguments, b"n", b"CEIOWfjlo")
+        }
+        b"ninja" => has_any(arguments, b"--verbose") || has_flag(arguments, b"nv", b"Cdfjkltw"),
+        b"just" => has_any(arguments, b"-n --dry-run"),
+        b"composer" | b"gradle" | b"gradlew" | b"mocha" | b"poetry" => {
+            has_any(arguments, b"--dry-run")
+        }
+        b"pre-commit" => has_any(arguments, b"-v --verbose"),
+        b"swift" => equals_at(argv, 1, b"build") && has_any(arguments, b"-v --verbose -vv"),
         b"git" => arguments.iter().any(|argument| {
             matches!(*argument, b"--format" | b"--pretty")
                 || argument.starts_with(b"--format=")
@@ -499,6 +513,19 @@ fn short_bundle_contains(arguments: &[&[u8]], needles: &[u8]) -> bool {
             && argument[0] == b'-'
             && argument[1] != b'-'
             && argument[1..].iter().any(|byte| needles.contains(byte))
+    })
+}
+
+/// Whether one of the short `flags` is present, alone or in a bundle such as
+/// `-Bn`. The rest of an argument after one of `with_value` is its value.
+fn has_flag(arguments: &[&[u8]], flags: &[u8], with_value: &[u8]) -> bool {
+    arguments.iter().any(|argument| {
+        argument.strip_prefix(b"-").is_some_and(|bundle| {
+            bundle
+                .iter()
+                .take_while(|byte| **byte != b'-' && !with_value.contains(byte))
+                .any(|byte| flags.contains(byte))
+        })
     })
 }
 

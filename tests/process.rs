@@ -1222,6 +1222,16 @@ fn expanded_output_shaping_policies_remain_byte_exact() {
         &["curl", "-vv", "https://example.test"],
         &["curl", "--trace-ascii", "trace.log", "https://example.test"],
         &["curl", "--write-out=%{json}", "https://example.test"],
+        &["make", "-n", "install"],
+        &["make", "-j4", "-Bn"],
+        &["make", "V=1"],
+        &["ninja", "-C", "out", "-v"],
+        &["just", "--dry-run", "deploy"],
+        &["composer", "install", "--dry-run"],
+        &["./gradlew", "build", "--dry-run"],
+        &["rspec", "--dry-run", "-fd"],
+        &["pre-commit", "run", "--verbose"],
+        &["swift", "build", "-v"],
     ] {
         assert!(exact(values), "{values:?}");
     }
@@ -1240,6 +1250,10 @@ fn expanded_output_shaping_policies_remain_byte_exact() {
         &["tail", "--", "--silent"],
         &["cargo", "test", "--", "--message-format=json"],
         &["curl", "https://example.test", "--", "--trace", "trace.log"],
+        &["make", "-j4", "install"],
+        &["make", "-fnightly.mk", "--no-print-directory"],
+        &["ninja", "-Cinvoice"],
+        &["swift", "test", "-v"],
     ] {
         assert!(!exact(values), "{values:?}");
     }

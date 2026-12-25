@@ -88,7 +88,8 @@ aligned tables, and text diffs.
 inherited/stream policies from the same catalog used at runtime.
 
 These routes are deliberately conservative. Machine formats, custom or
-ambiguous output, malformed data, and unsupported option combinations remain
+ambiguous output, dry runs and verbose builds that print commands, malformed
+data, and unsupported option combinations remain
 byte-exact. Interactive and paged commands inherit the terminal. Recognized
 line-oriented watches and logs use bounded incremental filtering when their
 output is redirected; other unbounded commands inherit the terminal.
