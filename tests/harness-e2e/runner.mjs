@@ -113,7 +113,8 @@ try {
 } finally {
   await mock.stop().catch(() => {});
   if (succeeded && !process.env.TAPAS_KEEP_HARNESS_TEMP) {
-    await rm(temporaryRoot, { recursive: true, force: true });
+    // A harness can leave a background download running that still writes here.
+    await rm(temporaryRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 
