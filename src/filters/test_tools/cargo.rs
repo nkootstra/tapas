@@ -52,6 +52,18 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
             } else if !in_report && line == b"failures:" {
                 continue;
             }
+        } else if in_report && line == b"failed tests:" {
+            // Deno closes its reports with the names, and then runs the next file.
+            let names = lines[index..]
+                .iter()
+                .take_while(|line| line.starts_with(b"    ") && line.get(4) != Some(&b' '))
+                .count();
+            if names <= reports {
+                index += names;
+                in_report = false;
+                continue;
+            }
+            in_report = false;
         } else if line.starts_with(b"---- ") && line.ends_with(b" ----") {
             in_report = true;
             reports += 1;

@@ -2435,3 +2435,18 @@ fn pytest_folds_a_long_run_of_log_records_from_one_line() {
         assert_eq!(shown(&log), log);
     }
 }
+
+#[test]
+fn cargo_test_drops_the_passed_tests_after_the_failures_of_deno() {
+    let input = "running 2 tests\ntest a.ts ... ok (3ms)\ntest b.ts ... fail (5ms)\nfailures:\n\
+                 ---- b.ts ----\ntest printed ... ok\nerror: want 1\nfailed tests:\n    b.ts\n     \
+                 Running specs\ntest c.ts ... ok (87ms)\ntest d.ts ... ignored\ntest e.ts ... fail (1ms)\n";
+    let output =
+        test_tools::dispatch_streams_argv(&[b"cargo", b"test"], input.as_bytes(), b"", 1, false)
+            .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "test b.ts ... fail (5ms)\n---- b.ts ----\ntest printed ... ok\nerror: want 1\n\
+         test e.ts ... fail (1ms)\n"
+    );
+}
