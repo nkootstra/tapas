@@ -1431,7 +1431,7 @@ fn compiler_errors_in_a_build_lose_their_source_and_keep_their_notes() {
         "[1/3] Building C object ok.c.o\n",
         "[2/3] Building C object a.c.o\n",
         "FAILED: a.c.o\n",
-        "/usr/bin/cc -Wall -o a.c.o -c ../a.c\n",
+        "clang -Wall -o a.c.o -c ../a.c\n",
         "../a.c: In function 'main':\n",
         "../a.c:8:11: error: too few arguments to function 'add'\n",
         "    8 |   int r = add(1);\n",
@@ -1447,7 +1447,7 @@ fn compiler_errors_in_a_build_lose_their_source_and_keep_their_notes() {
         String::from_utf8(output.stdout).unwrap(),
         concat!(
             "FAILED: a.c.o\n",
-            "/usr/bin/cc -Wall -o a.c.o -c ../a.c\n",
+            "clang -Wall -o a.c.o -c ../a.c\n",
             "../a.c: In function 'main':\n",
             "../a.c:8:11: error: too few arguments to function 'add'\n",
             "    ../a.h:3:5 note: declared here\n",
