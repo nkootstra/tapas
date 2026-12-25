@@ -1,4 +1,4 @@
-use super::super::{find_subslice, starts_with_any};
+use super::super::{drop_steps, find_subslice, starts_with_any};
 
 /// Drops from a script's output the packages that apt and dpkg downloaded,
 /// unpacked and set up. The step that something else was printed after stays,
@@ -11,19 +11,7 @@ pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
     ]
     .iter()
     .find_map(|marker| find_subslice(input, marker))?;
-    let mut output = Vec::with_capacity(input.len());
-    let mut step: Option<&[u8]> = None;
-    for line in input.split_inclusive(|byte| *byte == b'\n') {
-        let text = line.trim_ascii_end();
-        if is_package_step(text) {
-            step = Some(line);
-        } else if !is_progress(text) {
-            output.extend_from_slice(step.take().unwrap_or_default());
-            output.extend_from_slice(line);
-        }
-    }
-    output.extend_from_slice(step.unwrap_or_default());
-    Some(output)
+    Some(drop_steps(input, is_package_step, is_progress))
 }
 
 fn is_package_step(text: &[u8]) -> bool {

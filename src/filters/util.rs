@@ -119,6 +119,29 @@ pub(crate) fn rfind_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         .rposition(|window| window == needle)
 }
 
+/// Drops the lines that `is_step` or `is_progress` accepts. The step that
+/// something else was printed after stays, and so does the last one, so an error
+/// that does not name its step keeps it.
+pub(crate) fn drop_steps(
+    input: &[u8],
+    is_step: fn(&[u8]) -> bool,
+    is_progress: fn(&[u8]) -> bool,
+) -> Vec<u8> {
+    let mut output = Vec::with_capacity(input.len());
+    let mut step: Option<&[u8]> = None;
+    for line in input.split_inclusive(super::is_newline) {
+        let text = line.trim_ascii_end();
+        if is_step(text) {
+            step = Some(line);
+        } else if !is_progress(text) {
+            output.extend_from_slice(step.take().unwrap_or_default());
+            output.extend_from_slice(line);
+        }
+    }
+    output.extend_from_slice(step.unwrap_or_default());
+    output
+}
+
 /// Reports whether `line` starts with any of `prefixes`.
 ///
 /// Releases are built at `opt-level = "z"`, where every `starts_with` is an out-of-line call

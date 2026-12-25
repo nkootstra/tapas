@@ -5,6 +5,7 @@ use super::{
 
 mod ansible;
 mod biome;
+pub(super) mod codeql;
 mod concise;
 mod findings;
 mod golangci_lint;
