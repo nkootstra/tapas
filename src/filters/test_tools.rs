@@ -248,16 +248,17 @@ pub(crate) fn dispatch_streams_decision(
         });
     }
     if command == b"playwright" && arg1 == b"test" {
+        let report = strip_ansi(stdout);
         if lossless
             || crate::invocation_policy::requests_passthrough(argv)
             || !catalog_routes::playwright_route(argv)
             || !streams_are_utf8(stdout, stderr)
-            || !catalog_routes::matches_playwright(stdout)
+            || !catalog_routes::matches_playwright(&report)
         {
             return Ok(StreamFilterDecision::Passthrough);
         }
         return StreamFilterDecision::compacted(
-            catalog_routes::compact_playwright(stdout),
+            catalog_routes::compact_playwright(&report),
             stderr,
             EvidenceClass::FactComplete,
         );

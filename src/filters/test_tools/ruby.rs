@@ -1,9 +1,11 @@
 use super::super::{append_line, find_subslice, is_newline};
+use super::strip_ansi;
 
 /// Shortens the Minitest and RSpec runs in the output of any command. Drops
 /// only what they print about examples that passed or that the report repeats.
 pub(super) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
-    let text = input.strip_suffix(b"\n").unwrap_or(input);
+    let input = strip_ansi(input);
+    let text = input.strip_suffix(b"\n").unwrap_or(&input);
     let lines: Vec<&[u8]> = text.split(is_newline).collect();
     let mut dropped = vec![false; lines.len()];
     let mut run = 0;
