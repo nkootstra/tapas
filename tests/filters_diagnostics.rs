@@ -1343,3 +1343,29 @@ fn task_runners_shorten_each_lint_report_and_keep_one_with_unknown_lines() {
         format!("ruff Failed\n- hook id: ruff\n- exit code: 1\n{short_ruff}passed: 1 hook\n")
     );
 }
+
+#[test]
+fn scripts_count_passed_hooks_and_keep_what_the_last_failure_printed() {
+    let input = "Checking database....Passed\nChecking cache.......Passed\n\
+        pre-commit run --all-files\n\
+        trim trailing whitespace.................................................Passed\n\
+        fix end of files.........................................................Passed\n\
+        check json...........................................(no files to check)Skipped\n\
+        ruff.....................................................................Failed\n\
+        - hook id: ruff\n- exit code: 1\n\nF401 unused import\n\nmake: *** [lint] Error 1\n";
+    let output = tapas::filters::build::dispatch_streams_argv(
+        &[b"make", b"lint"],
+        input.as_bytes(),
+        b"",
+        2,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Checking database....Passed\nChecking cache.......Passed\n\
+         pre-commit run --all-files\npassed: 2 hooks\n\
+         ruff.....................................................................Failed\n\
+         - hook id: ruff\n- exit code: 1\n\nF401 unused import\n\nmake: *** [lint] Error 1\n"
+    );
+}
