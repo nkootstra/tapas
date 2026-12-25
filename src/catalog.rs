@@ -9,6 +9,7 @@ use std::path::Path;
 /// `scripts/audit_catalog.py`).
 pub const AUTO_WRAP_COMMANDS: &[&str] = &[
     "acli",
+    "ansible-playbook",
     "aws",
     "basedpyright",
     "bat",
@@ -101,6 +102,7 @@ pub const AUTO_WRAP_COMMANDS: &[&str] = &[
 ];
 pub const WRAPPER_COMMANDS: &[&str] = &[
     "acli",
+    "ansible-playbook",
     "aws",
     "basedpyright",
     "bash",
@@ -303,6 +305,7 @@ pub const COMPACT_ROUTES: &[&str] = &[
     "markdownlint/markdownlint-cli2:markdownlint",
     "ty:ty",
     "cc/c++/gcc/g++/clang/clang++:compiler",
+    "ansible-playbook:ansible",
     "rake:rake",
     "dotnet:dotnet_build",
     "dotnet:dotnet_test",
@@ -485,6 +488,7 @@ pub(crate) const DIAGNOSTICS_FILTER_COMMANDS: &[&[u8]] = &[
     b"oxlint",
     b"shellcheck",
     b"stylelint",
+    b"ansible-playbook",
     b"c++",
     b"cc",
     b"clang",

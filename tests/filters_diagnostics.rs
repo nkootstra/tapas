@@ -997,6 +997,61 @@ fn compiler_reports_keep_suggestions_and_drop_the_source() {
     );
 }
 
+#[test]
+fn ansible_playbook_puts_equal_results_on_one_line() {
+    let (stdout, evidence) = lint_stdout(
+        &[b"ansible-playbook", b"site.yml"],
+        concat!(
+            "\nPLAY [Web] *********************************************************************\n",
+            "\nTASK [Write config] ************************************************************\n",
+            "changed: [web1] => (item=a)\n",
+            "changed: [web1] => (item=b)\n",
+            "ok: [web2] => (item=a)\n",
+            "\nTASK [Show] ********************************************************************\n",
+            "ok: [web1] => {\n",
+            "    \"msg\": \"hi\"\n",
+            "}\n",
+            "ok: [web2] => {\n",
+            "    \"msg\": \"hi\"\n",
+            "}\n",
+            "\nTASK [Check] *******************************************************************\n",
+            "skipping: [web1]\n",
+            "[ERROR]: Task failed: Module failed: non-zero return code\n",
+            "Origin: /srv/site.yml:10:7\n",
+            "\n",
+            "8       dest: /etc/web\n",
+            "9\n",
+            "10     - name: Check\n",
+            "         ^ column 7\n",
+            "\n",
+            "fatal: [web2]: FAILED! => {\"rc\": 3, \"stderr\": \"in use\", \"stderr_lines\": [\"in use\"], \"stdout\": \"a]\\n\\\"b\", \"stdout_lines\": [\"a]\", \"\\\"b\"]}\n",
+            "\nPLAY RECAP *********************************************************************\n",
+            "web1                       : ok=2    changed=1    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   \n",
+            "web2                       : ok=2    changed=0    unreachable=0    failed=1    skipped=0    rescued=0    ignored=0   \n",
+        ),
+    );
+    assert_eq!(evidence, EvidenceClass::FactComplete);
+    assert_eq!(
+        stdout,
+        concat!(
+            "PLAY [Web]\n",
+            "TASK [Write config]\n",
+            "changed: [web1] => (item=a), (item=b)\n",
+            "ok: [web2] => (item=a)\n",
+            "TASK [Show]\n",
+            "ok: [web1], [web2] => {\"msg\": \"hi\"}\n",
+            "TASK [Check]\n",
+            "skipping: [web1]\n",
+            "[ERROR]: Task failed: Module failed: non-zero return code\n",
+            "Origin: /srv/site.yml:10:7\n",
+            "fatal: [web2]: FAILED! => {\"rc\": 3, \"stderr\": \"in use\", \"stdout\": \"a]\\n\\\"b\"}\n",
+            "PLAY RECAP\n",
+            "web1 : ok=2 changed=1 failed=0 skipped=1\n",
+            "web2 : ok=2 failed=1\n",
+        )
+    );
+}
+
 const BIOME_CHECK: &str = "src/blocks/index.ts:28:1 suppressions/unused ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
   ! Suppression comment has no effect. Remove the suppression or make sure you are suppressing the correct rule.
