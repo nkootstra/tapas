@@ -24,10 +24,15 @@ fn scan_precommit(input: &[u8], output: &mut Vec<u8>, passed: &mut usize) {
     // A hook that passed or was skipped is only worth showing when it printed
     // something, so its line waits here until then.
     let mut quiet_hook: Option<(Vec<u8>, &[u8])> = None;
+    // Every status line is padded to the same width. Another one is output of a
+    // hook, such as `Applying 0001_initial...Passed`.
+    let mut width = None;
     for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = clean.trim_ascii_end();
-        if let Some(status) = hook_status(line) {
+        if let Some(status) = hook_status(line)
+            && *width.get_or_insert(characters(line)) == characters(line)
+        {
             quiet_hook = None;
             match status {
                 b"Failed" => append_depadded_status(output, line, status),
@@ -47,6 +52,10 @@ fn scan_precommit(input: &[u8], output: &mut Vec<u8>, passed: &mut usize) {
         }
         append_line(output, line);
     }
+}
+
+fn characters(line: &[u8]) -> usize {
+    String::from_utf8_lossy(line).chars().count()
 }
 
 fn is_environment_setup(line: &[u8]) -> bool {

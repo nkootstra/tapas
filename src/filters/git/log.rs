@@ -73,6 +73,26 @@ pub(super) fn apply_show(input: &[u8]) -> Option<Vec<u8>> {
     Some(output)
 }
 
+/// The whole commit message with the diffstat below it.
+pub(super) fn apply_show_stat(input: &[u8]) -> Option<Vec<u8>> {
+    // Git indents the message by four spaces, and the diffstat by one.
+    let mut start = 0;
+    let stat = input.split_inclusive(is_newline).find_map(|line| {
+        let here = start;
+        start += line.len();
+        (line.starts_with(b" ") && !line.starts_with(b"    ")).then_some(here)
+    })?;
+    let mut output = apply_log_with_body(&input[..stat]);
+    output.pop();
+    let rows = input[stat..]
+        .split(is_newline)
+        .filter(|row| !row.is_empty());
+    let rows = rows.map(|row| stat_line(row.strip_prefix(b" ").unwrap_or(row)));
+    write_stat_rows(&mut output, &rows.collect::<Vec<_>>(), b"  ");
+    output.push(b'\n');
+    Some(output)
+}
+
 pub(super) fn find_diff_start(input: &[u8]) -> Option<usize> {
     // Find the first patch even when its prefixes are configured. The diff
     // filter decides whether it can safely compact the file headers.

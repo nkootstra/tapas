@@ -1375,11 +1375,25 @@ fn drawn_tables_lose_their_borders_and_keep_every_cell() {
         "high | Command Injection\n",
         "Severity: 1 high | 1 critical\n",
     );
+    // Rules between the records of a table stay when a record has several lines.
+    let first = table.find("├").unwrap();
+    let record = &table[first..table.find("└").unwrap()];
+    let wrapped = table.replacen(
+        record,
+        &(record.to_owned() + &record.replace("│\n", "│\n│          │ 4.0.0             │\n")),
+        1,
+    );
+    let ruled = shorter.replacen(
+        "Package | form-data\n",
+        "---\nPackage | form-data\n---\nPackage | form-data\n | 4.0.0\n",
+        1,
+    );
     // A cell that holds a border character makes the columns uncertain.
     let uncertain = table.replace("form-data ", "form│data ");
     for (command, input, expected) in [
         ("audit", table, shorter),
         ("outdated", table, shorter),
+        ("audit", &wrapped, &ruled),
         ("audit", &uncertain, &uncertain),
     ] {
         let script = format!("#!/bin/sh\ncat <<'END'\n{input}END\nexit 1\n");
@@ -1808,6 +1822,7 @@ fn printed_files_and_stored_values_keep_their_spacing() {
         ("kubectl", &["describe", "pod", "web"]),
         ("helm", &["template", "chart"]),
         ("sqlite3", &["app.db", "select body from posts"]),
+        ("aws", &["s3", "cp", "s3://b/ci.yml", "-"]),
         ("rg", &["uses", "ci.yml"]),
     ] {
         let command = FakeCommand::new(name, script.as_bytes());

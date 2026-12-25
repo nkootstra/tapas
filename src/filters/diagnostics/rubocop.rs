@@ -24,6 +24,9 @@ pub(super) fn classify_rubocop(input: &[u8]) -> Option<RecognizedStream> {
             findings.source_or_note(line);
         } else if line.is_empty() {
             in_diagnostic = false;
+        } else if !is_progress(line) {
+            // A warning, or a cop that crashed.
+            findings.line(line);
         }
     }
 
@@ -46,6 +49,13 @@ fn offense(line: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
         && find_subslice(rest, b"/").is_some()
         && find_subslice(rest, b": ").is_some();
     offense.then_some((path, place, rest))
+}
+
+/// `Inspecting 3 files`, `.CW` and `Offenses:`.
+fn is_progress(line: &[u8]) -> bool {
+    line.starts_with(b"Inspecting ")
+        || line == b"Offenses:"
+        || line.iter().all(|byte| b".RCWEF".contains(byte))
 }
 
 fn is_summary(line: &[u8]) -> bool {

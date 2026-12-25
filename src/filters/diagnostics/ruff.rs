@@ -41,6 +41,8 @@ fn has_full_diagnostic(lines: &[Cow<'_, [u8]>]) -> bool {
 fn compact_full(lines: &[Cow<'_, [u8]>]) -> Option<Vec<u8>> {
     let mut output = Vec::new();
     let mut in_diagnostic = false;
+    // The line number of the finding, and of the last quoted line.
+    let (mut place_row, mut source_row) = (&b""[..], &b""[..]);
     for line in lines {
         if is_rule_header(line.as_ref()) {
             in_diagnostic = true;
@@ -49,8 +51,20 @@ fn compact_full(lines: &[Cow<'_, [u8]>]) -> Option<Vec<u8>> {
             append_line(&mut output, line);
             in_diagnostic = false;
         } else if in_diagnostic {
+            let text = line.trim_ascii_start();
+            let digits = text.iter().take_while(|byte| byte.is_ascii_digit()).count();
+            if digits > 0 && text[digits..].trim_ascii_start().starts_with(b"|") {
+                source_row = &text[..digits];
+            } else if is_arrow_location(line) {
+                place_row = text.rsplit(|byte| *byte == b':').nth(1).unwrap_or_default();
+            }
             if !line.is_empty() && !is_source_frame(line) {
-                append_line(&mut output, line.trim_ascii_start());
+                if text.starts_with(b"|") && source_row != place_row {
+                    output.extend_from_slice(b"line ");
+                    output.extend_from_slice(source_row);
+                    output.push(b' ');
+                }
+                append_line(&mut output, text);
             }
         } else if !line.is_empty() {
             return None;

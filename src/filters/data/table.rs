@@ -504,6 +504,14 @@ fn split_cells(line: &[u8], last_column: usize) -> Vec<Cell<'_>> {
     } else {
         byte_at_column(line, last_column)
     };
+    // A wide value moves the rest of its row to the right, past the header.
+    let last_column = match line.get(last_column.wrapping_sub(1)..) {
+        Some(rest) if !rest.starts_with(b" ") => rest
+            .iter()
+            .position(|byte| *byte == b' ')
+            .map_or(last_column, |end| last_column + end),
+        _ => last_column,
+    };
     let mut cells = Vec::new();
     let mut start = 0;
     while start < line.len() {
@@ -516,10 +524,16 @@ fn split_cells(line: &[u8], last_column: usize) -> Vec<Cell<'_>> {
         let end = if starts_last_column {
             line.len()
         } else {
-            line[start..]
+            let end = line[start..]
                 .windows(2)
                 .position(|window| window == b"  ")
-                .map_or(line.len(), |length| start + length)
+                .map_or(line.len(), |length| start + length);
+            // One space can separate the last two columns: `2:01.01 python3 -c …`.
+            if end > last_column && line[last_column - 1] == b' ' {
+                line.len()
+            } else {
+                end
+            }
         };
         let left = characters(&line[..start]);
         let text = &line[start..end];
@@ -551,6 +565,8 @@ fn byte_at_column(line: &[u8], column: usize) -> usize {
 
 fn last_word_start(line: &[u8]) -> usize {
     let line = line.trim_ascii_end();
+    // The last column of `df` has two words.
+    let line = line.strip_suffix(b" on").unwrap_or(line);
     line.iter()
         .rposition(|byte| *byte == b' ')
         .map_or(usize::MAX, |space| space + 1)

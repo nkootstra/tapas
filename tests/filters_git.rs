@@ -1211,7 +1211,7 @@ fn argv_release_and_audit_commands_keep_their_actionable_rows() {
         git::dispatch_argv(&[b"git", b"tag", b"--list"], &tags, b"", 0, false).unwrap(),
         tapas::filters::FilterOutput::new(
             b"v0.1.0\nv0.1.0-rc.1\nv0.2.0\nv0.3.0\n".to_vec(),
-            EvidenceClass::FactComplete,
+            EvidenceClass::ByteExact,
         )
     );
 
@@ -2133,5 +2133,55 @@ fn global_options_before_the_subcommand_do_not_hide_it() {
     assert_eq!(
         applied(&[b"git", b"--exec-path", b"status"], input, "").0,
         input
+    );
+}
+
+#[test]
+fn git_output_keeps_what_the_file_or_config_stores() {
+    let header = "diff --git a/a b/a\n--- a/a\n+++ b/a\n";
+    let (diff, _) = applied(
+        &[b"git", b"diff"],
+        &format!("{header}@@ -1 +1 @@\n-\x1b[31mred\n+\x1b[32mred\n"),
+        "",
+    );
+    assert_eq!(diff, "d a\n@1|1\n-\x1b[31mred\n+\x1b[32mred\n");
+
+    let copy = "diff --git a/a b/b\nsimilarity index 100%\ncopy from a\ncopy to b\n";
+    assert_eq!(
+        applied(&[b"git", b"diff", b"-C"], copy, "").0,
+        "d a -> b\ncopy\n"
+    );
+
+    let words = "\x1b[1mdiff --git a/a b/a\x1b[m\n\x1b[36m@@ -1 +1 @@\x1b[m\none \x1b[31mtwo\x1b[m\x1b[32mthree\x1b[m\n";
+    let stashes =
+        "stash@{0}: WIP on main: 1234567 a\n\n a | 1 +\n 1 file changed, 1 insertion(+)\n";
+    let source = format!(
+        "commit {}\trefs/heads/main\n\n    subject\n",
+        "a".repeat(40)
+    );
+    let unchanged: [(&[&[u8]], &str); 5] = [
+        (&[b"git", b"diff", b"--color-words"], words),
+        (&[b"git", b"stash", b"list", b"--stat"], stashes),
+        (&[b"git", b"log", b"--source"], &source),
+        (&[b"git", b"config", b"--list"], "a.b=one\n\n   two  \n"),
+        (
+            &[b"git", b"tag", b"-n9"],
+            "v1              one\n      two\n",
+        ),
+    ];
+    for (argv, text) in unchanged {
+        assert_eq!(applied(argv, text, "").0, text);
+    }
+}
+
+#[test]
+fn show_stat_keeps_the_commit_message() {
+    let input = format!(
+        "commit {}\nAuthor: A <a@b.c>\nDate:   Today\n\n    subject\n\n    why\n\n a | 1 +\n 1 file changed, 1 insertion(+)\n",
+        "a".repeat(40)
+    );
+    assert_eq!(
+        applied(&[b"git", b"show", b"--stat"], &input, "").0,
+        "aaaaaaa subject\nby A <a@b.c> Today\n  why\n  a | 1 +\n  1 file changed, 1 insertion(+)\n"
     );
 }

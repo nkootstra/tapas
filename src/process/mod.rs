@@ -612,7 +612,7 @@ fn passthrough_streams(captured: &capture::CapturedOutput) -> FilteredStreams<'_
 }
 
 /// Whether the command shows file text or stored values, where all spacing matters:
-/// `gh pr diff`, `sqlite3`, or a reader started elsewhere, such as `ssh host 'cat file'`.
+/// `gh pr diff`, `sqlite3`, `yq`, or a reader started elsewhere, such as `ssh host 'cat file'`.
 fn prints_exact_text(argv: &[&[u8]]) -> bool {
     let Some((program, args)) = argv.split_first() else {
         return false;
@@ -626,7 +626,8 @@ fn prints_exact_text(argv: &[&[u8]]) -> bool {
         }
         b"helm" => matches!(subcommand, b"template" | b"show" | b"get"),
         b"kubectl" => subcommand == b"describe",
-        b"sqlite3" | b"psql" => true,
+        b"aws" => (subcommand, action) == (b"s3", b"cp"),
+        b"sqlite3" | b"psql" | b"yq" => true,
         _ => false,
     };
     let is_reader = |word: &[u8]| {
