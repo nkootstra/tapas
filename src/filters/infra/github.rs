@@ -452,7 +452,7 @@ fn compact_gh_log(stdout: &[u8], failed_only: bool) -> Option<Vec<u8>> {
         }
         output.extend_from_slice(&relative_to_checkout(&body));
     }
-    Some(output)
+    Some(super::repeats::fold_repeated_runs(&output))
 }
 
 /// Writes `/home/runner/work/tapas/tapas/src/main.rs`, a file in the checkout of a

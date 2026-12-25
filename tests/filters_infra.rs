@@ -958,6 +958,45 @@ fn log_compaction_keeps_date_labels_and_standalone_timestamps() {
 }
 
 #[test]
+fn gh_run_log_shows_what_several_jobs_print_once() {
+    let failure = [
+        "error: method `is_enabled` is never used",
+        "  --> src/tracing.rs:81:12",
+        "note: the lint level is defined here, in the attributes of the crate itself",
+        "  --> src/lib.rs:12:5, which denies the warnings that are on by default",
+        "error: could not compile `app` (lib) due to 1 previous error",
+    ];
+    let log = |job: &str, second: i32, first: &str| {
+        std::iter::once(first)
+            .chain(failure)
+            .map(|line| format!("{job}\tCheck\t2026-12-24T23:14:0{second}.1000000Z {line}\n"))
+            .collect::<String>()
+    };
+    let input = [
+        log("linux", 1, "Compiling"),
+        log("macos", 2, "Compiling"),
+        // Its last lines differ from the ones above.
+        log("windows", 3, "Finished").replace("due to 1", "due to 2"),
+    ]
+    .concat();
+    let argv = [&b"gh"[..], b"run", b"view", b"1", b"--log"];
+    let output = infra::dispatch_streams_argv(&argv, input.as_bytes(), b"", 0, false).unwrap();
+    let failure = failure.join("\n");
+    let windows = failure.replace("due to 1", "due to 2");
+    let (first, _) = windows.split_once('\n').unwrap();
+    let last = windows.lines().last().unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "== linux / Check 2026-12-24T23:14:01Z\nCompiling\n{failure}\n\
+             == macos / Check 2026-12-24T23:14:02Z\nCompiling\n  [then the same 5 lines as above]\n\
+             == windows / Check 2026-12-24T23:14:03Z\nFinished\n{first}\n\
+             \x20 [then the same 3 lines as above]\n{last}\n"
+        )
+    );
+}
+
+#[test]
 fn dependabot_log_keeps_failed_requests_and_processes_and_every_message() {
     let row =
         |text: &str| format!("Dependabot\tUNKNOWN STEP\t2026-12-24T23:41:07.0000000Z {text}\n");

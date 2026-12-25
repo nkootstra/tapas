@@ -138,6 +138,7 @@ mod curl;
 pub(super) mod dependabot;
 mod github;
 mod logs;
+mod repeats;
 mod table;
 
 use atlassian::compact_acli;
