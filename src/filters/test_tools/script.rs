@@ -85,19 +85,34 @@ fn without_npm_context(input: &[u8]) -> Vec<u8> {
 pub(super) fn compact_turbo(input: &[u8]) -> Option<Vec<u8>> {
     find_subslice(input, b"Tasks: ")?;
     let lines: Vec<_> = input.split(is_newline).map(strip_ansi).collect();
-    if !lines.iter().any(|line| line.starts_with(b" Tasks: ")) {
-        return None;
-    }
+    let end = lines
+        .iter()
+        .position(|line| line.starts_with(b" Tasks: "))?;
+    // `tail` cuts off the line that starts a task. Its name still starts every
+    // line, unless turbo was told not to print names.
+    let named = lines[..end].iter().all(|line| {
+        line.is_empty()
+            || is_turbo_banner(line)
+            || line_task(line).is_some()
+            // `web#build:  ERROR  command (/r/web) npm run build exited (1)`
+            || find_subslice(line, b":  ERROR  ").is_some()
+    });
     let mut tasks: Vec<(&[u8], Vec<u8>)> = Vec::new();
     let mut output = Vec::with_capacity(input.len() / 2);
     let mut totals = Vec::new();
-    for raw in &lines {
+    for (index, raw) in lines.iter().enumerate() {
         let line = raw.trim_ascii_end();
-        if let Some(name) = started_task(line) {
-            if !tasks.iter().any(|(task, _)| *task == name) {
-                tasks.push((name, Vec::new()));
-            }
-        } else if let Some((name, body)) = tasks
+        let started = started_task(line);
+        let name = started.or_else(|| line_task(raw).filter(|_| named && index < end));
+        if let Some(name) = name
+            && !tasks.iter().any(|(task, _)| *task == name)
+        {
+            tasks.push((name, Vec::new()));
+        }
+        if started.is_some() {
+            continue;
+        }
+        if let Some((name, body)) = tasks
             .iter_mut()
             .filter(|(name, _)| {
                 raw.strip_prefix(*name)
@@ -142,6 +157,18 @@ pub(super) fn compact_turbo(input: &[u8]) -> Option<Vec<u8>> {
     }
     output.extend_from_slice(&totals);
     Some(output)
+}
+
+/// The task in front of `@acme/web:build: text`.
+fn line_task(line: &[u8]) -> Option<&[u8]> {
+    let name =
+        &line[..find_subslice(line, b": ").or_else(|| line.strip_suffix(b":").map(<[u8]>::len))?];
+    let (package, task) = name.split_at(name.iter().position(|byte| *byte == b':')?);
+    // `src/a.ts:3:5: error` is a place in a file.
+    (!package.is_empty()
+        && task.get(1).is_some_and(u8::is_ascii_alphabetic)
+        && !name.iter().any(u8::is_ascii_whitespace))
+    .then_some(name)
 }
 
 /// `web:test: cache miss, executing 1f759d2147c4251e`
