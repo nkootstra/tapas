@@ -339,7 +339,8 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
                 b"--dry-run --just-print --recon --trace V=1 V=2 VERBOSE=1",
             ) || has_flag(arguments, b"n", b"CEIOWfjlo")
         }
-        b"ninja" => has_any(arguments, b"--verbose") || has_flag(arguments, b"nv", b"Cdfjkltw"),
+        // `ninja -t commands` lists what a build would run.
+        b"ninja" => has_any(arguments, b"--verbose") || has_flag(arguments, b"nvt", b"Cdfjklw"),
         b"just" => has_any(arguments, b"-n --dry-run"),
         b"composer" | b"gradle" | b"gradlew" | b"mocha" | b"poetry" => {
             has_any(arguments, b"--dry-run")

@@ -9,6 +9,7 @@ pub(super) fn compact_build(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut ninja_count = 0usize;
     let mut go_count = 0usize;
     let mut cargo_finished_dev = false;
+    let mut after_ninja_failure = false;
     for input in [stdout, stderr] {
         if input.is_empty() {
             continue;
@@ -18,6 +19,11 @@ pub(super) fn compact_build(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
             let clean = strip_ansi(raw);
             let line = clean.as_ref();
             if is_make_directory_noise(line) {
+                continue;
+            }
+            // Ninja shows the command that failed below `FAILED: target`.
+            if std::mem::replace(&mut after_ninja_failure, line.starts_with(b"FAILED: ")) {
+                append_line(&mut output, line);
                 continue;
             }
             match classify_build_line(line) {

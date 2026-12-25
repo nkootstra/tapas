@@ -1226,6 +1226,7 @@ fn expanded_output_shaping_policies_remain_byte_exact() {
         &["make", "-j4", "-Bn"],
         &["make", "V=1"],
         &["ninja", "-C", "out", "-v"],
+        &["ninja", "-C", "out", "-t", "commands"],
         &["just", "--dry-run", "deploy"],
         &["composer", "install", "--dry-run"],
         &["./gradlew", "build", "--dry-run"],
