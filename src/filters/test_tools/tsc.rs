@@ -1,17 +1,27 @@
-use super::{append_line, find_subslice, strip_ansi};
+use super::{append_line, find_subslice, strip_ansi, svelte_check};
 use crate::filters::is_newline;
 
-struct Diagnostic {
-    file: Vec<u8>,
+pub(super) struct Diagnostic {
+    pub(super) file: Vec<u8>,
     /// `line:column`
-    position: Vec<u8>,
+    pub(super) position: Vec<u8>,
     /// From the error code on, with the indented lines that explain it.
-    message: Vec<u8>,
+    pub(super) message: Vec<u8>,
 }
 
 pub(super) fn has_errors(input: &[u8]) -> bool {
     // `--pretty` colours the word and the code apart.
-    find_subslice(input, b"error TS").is_some() || find_subslice(input, b"\x1b[90m TS").is_some()
+    [
+        b"error TS".as_slice(),
+        b"\x1b[90m TS",
+        // `astro check`
+        b" - error ts(",
+        b" - warning ts(",
+        b"\x1b[90m ts(",
+    ]
+    .iter()
+    .any(|start| find_subslice(input, start).is_some())
+        || svelte_check::has_report(input)
 }
 
 pub(super) fn matches_tsc(input: &[u8]) -> bool {
@@ -37,12 +47,32 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut in_table = false;
+    let mut next = 0;
+    let mut workspace = Vec::new();
     for (index, line) in lines.iter().enumerate() {
+        if index < next {
+            continue;
+        }
         let line = line.trim_ascii_end();
+        if let Some(folder) = svelte_check::workspace(line) {
+            workspace = [folder, b"/"].concat();
+            continue;
+        }
+        if !workspace.is_empty()
+            && let Some((mut diagnostic, length)) = svelte_check::parse_block(&lines[index..])
+        {
+            if diagnostic.file.starts_with(&workspace) {
+                diagnostic.file.drain(..workspace.len());
+            }
+            diagnostics.push(diagnostic);
+            next = index + length;
+            continue;
+        }
+        let line = svelte_check::totals(line).unwrap_or(line);
         if line.is_empty() || is_excerpt(line, lines.get(index + 1).map(AsRef::as_ref)) {
             continue;
         }
-        if let Some(diagnostic) = parse(line) {
+        if let Some(diagnostic) = parse(line).or_else(|| svelte_check::parse_row(line)) {
             diagnostics.push(diagnostic);
             continue;
         }
@@ -75,10 +105,14 @@ fn is_excerpt(line: &[u8], next: Option<&[u8]>) -> bool {
 }
 
 /// Reads `file(line,column): error TS1: text`, or `file:line:column - error
-/// TS1: text` as `--pretty` prints it.
+/// TS1: text` as `--pretty` prints it. `astro check` writes `ts(1)` for the code
+/// and also has warnings.
 fn parse(line: &[u8]) -> Option<Diagnostic> {
-    let marker = find_subslice(line, b"error TS")?;
-    let message = &line[marker + b"error ".len()..];
+    let marker = [b"error TS".as_slice(), b"error ts(", b"warning ts("]
+        .iter()
+        .find_map(|start| find_subslice(line, start))?;
+    let message = &line[marker..];
+    let message = message.strip_prefix(b"error ").unwrap_or(message);
     let place = &line[..marker];
     let (file, position) = if let Some(place) = place.strip_suffix(b"): ") {
         let open = place.iter().rposition(|byte| *byte == b'(')?;

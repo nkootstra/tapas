@@ -2926,6 +2926,77 @@ fn task_runners_shorten_the_test_reports_between_their_own_lines() {
 }
 
 #[test]
+fn svelte_and_astro_checks_name_each_repeated_finding_once() {
+    let for_agents = r#"1798205089051 START "/r"
+1798205089051 WARNING "src/A.svelte" 6:1 "`<img>` element should have an \"alt\"\nhttps://svelte.dev/e/a11y_alt"
+1798205089051 ERROR "src/A.svelte" 3:7 "Type 'A' is not assignable.\n  Types of 'x' differ."
+1798205089052 WARNING "src/B.svelte" 9:2 "`<img>` element should have an \"alt\"\nhttps://svelte.dev/e/a11y_alt"
+1798205089052 COMPLETED 92 FILES 1 ERRORS 2 WARNINGS 2 FILES_WITH_PROBLEMS
+"#;
+    let findings = "src/A.svelte:6:1\n\
+                    src/B.svelte:9:2 warning a11y_alt: `<img>` element should have an \"alt\"\n\
+                    src/A.svelte:3:7 error Type 'A' is not assignable.\n  Types of 'x' differ.\n";
+    let for_people = r#"Loading svelte-check in workspace: /r
+Getting Svelte diagnostics...
+
+/r/src/A.svelte:6:1
+Warn: `<img>` element should have an "alt"
+https://svelte.dev/e/a11y_alt (svelte)
+
+<img src="a.png">
+<p>last (ts)</p>
+
+/r/src/A.svelte:3:7
+Error: Type 'A' is not assignable.
+  Types of 'x' differ. (ts)
+let a: A = b;
+
+/r/src/B.svelte:9:2
+Warn: `<img>` element should have an "alt"
+https://svelte.dev/e/a11y_alt (svelte)
+<img src="b.png">
+
+/r/src/B.svelte:9:4
+Error: No excerpt (ts)
+
+FATAL ERROR: heap out of memory
+ 1: node::Abort()
+
+====================================
+svelte-check found 1 error and 2 warnings in 2 files
+"#;
+    let crash = "src/B.svelte:9:4 error No excerpt\n\
+                 FATAL ERROR: heap out of memory\n 1: node::Abort()\n";
+    let astro = "src/a.astro:5:9 - error ts(2339): No 'foo'.\n\n5 <div>{x.foo}</div>\n          ~~~\n\
+                 src/b.astro:7:1 - error ts(2339): No 'foo'.\n\n7 {x.foo}\n     ~~~\n\
+                 src/b.astro:3:7 - warning ts(6133): 'unused' is never read.\n\n3 const unused = 1;\n        ~~~~~~\n\n\
+                 Result (2 files): \n- 2 errors\n";
+    let astro_findings = "src/a.astro:5:9\nsrc/b.astro:7:1 ts(2339): No 'foo'.\n\
+                          src/b.astro:3:7 warning ts(6133): 'unused' is never read.\n\
+                          Result (2 files):\n- 2 errors\n";
+    for (command, input, expected) in [
+        (
+            "svelte-check",
+            for_agents,
+            format!("{findings}COMPLETED 92 FILES 1 ERRORS 2 WARNINGS 2 FILES_WITH_PROBLEMS\n"),
+        ),
+        (
+            "svelte-check",
+            for_people,
+            format!(
+                "Getting Svelte diagnostics...\n{findings}{crash}====================================\n\
+                 svelte-check found 1 error and 2 warnings in 2 files\n"
+            ),
+        ),
+        ("astro", astro, astro_findings.to_owned()),
+    ] {
+        let argv = [command.as_bytes(), b"check"];
+        let output = test_tools::dispatch_streams_argv(&argv, input.as_bytes(), b"", 1, false);
+        assert_eq!(String::from_utf8(output.unwrap().stdout).unwrap(), expected);
+    }
+}
+
+#[test]
 fn reports_in_colour_get_as_short_as_plain_ones() {
     let vitest = " ~32m\u{2713}~39m a.test.ts~2m > ~22madds~32m 1~2mms~22m~39m\n\n\
                   ~2m Test Files ~22m ~1m~32m1 passed~39m~22m~90m (1)~39m\n\

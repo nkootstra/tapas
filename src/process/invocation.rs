@@ -274,7 +274,7 @@ pub fn classify_stream(argv: &[OsString]) -> StreamDecision {
 
     let watch_capable = is_any(
         command,
-        b"jest vitest tsc vue-tsc webpack nodemon pyright basedpyright",
+        b"jest vitest tsc vue-tsc svelte-check webpack nodemon pyright basedpyright",
     );
     let js_runner = is_any(command, b"npm pnpm yarn bun bunx deno");
     let dev_server = is_any(command, b"vite next nuxt webpack");
@@ -360,6 +360,11 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
     if command == b"deno" && !is_any(subcommand, b"test task --version --help") {
         // Anything else can be a program or the REPL.
         return true;
+    }
+    if command == b"astro" {
+        // The servers and commands that ask questions.
+        return !is_any(subcommand, b"check build sync --version --help")
+            || has_any_arg(argv, b"--watch");
     }
     if command == b"rubocop" {
         return has_enabled_option(argv, b"--lsp --mcp --server");
