@@ -307,6 +307,7 @@ pub(super) mod dotnet;
 mod exact;
 mod frontend;
 pub(super) mod java;
+pub(super) mod maven_script;
 mod native;
 mod package_tool;
 mod prisma;

@@ -62,6 +62,7 @@ fn compact_tools(input: &[u8]) -> Vec<u8> {
         nextest::compact,
         dotnet::compact_in_script,
         java::compact_in_script,
+        maven_script::compact_in_script,
         apple::compact_in_script,
         apt::compact_in_script,
         sphinx::compact_in_script,
@@ -417,7 +418,7 @@ mod script;
 mod tsc;
 mod unittest;
 
-use super::build::{apple, dotnet, java, sphinx};
+use super::build::{apple, dotnet, java, maven_script, sphinx};
 use super::package::apt;
 use cargo::{apply_cargo_test, matches_cargo_test};
 use go::{apply_go_test, matches_go_test};
