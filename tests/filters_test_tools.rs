@@ -266,6 +266,29 @@ fn passed_script_keeps_what_its_linter_and_tests_printed() {
 }
 
 #[test]
+fn a_filter_that_matches_no_test_keeps_the_skipped_files() {
+    for (tool, report, expected) in [
+        (
+            b"jest".as_slice(),
+            "Test Suites: 1 skipped, 0 of 1 total\nTests:       3 skipped, 3 total\n\
+             Snapshots:   0 total\nTime:        0.187 s\n\
+             Ran all test suites with tests matching \"nothing\".\n",
+            "Test Suites: 1 skipped, 0 of 1 total\nTests:       3 skipped, 3 total\n",
+        ),
+        (
+            b"vitest",
+            "\n Test Files  1 skipped (1)\n      Tests  3 skipped (3)\n   \
+             Start at  16:42:43\n   Duration  92ms\n",
+            " Test Files  1 skipped (1)\n      Tests  3 skipped (3)\n",
+        ),
+    ] {
+        let output =
+            test_tools::dispatch_streams_argv(&[tool], report.as_bytes(), b"", 0, false).unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    }
+}
+
+#[test]
 fn passing_node_test_keeps_coverage_and_printed_text() {
     let output = test_tools::dispatch_streams_argv(
         &[b"node", b"--test"],
