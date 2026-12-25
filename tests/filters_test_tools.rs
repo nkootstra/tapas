@@ -1615,8 +1615,19 @@ fn rspec_progress_and_documentation_preserve_failures_and_summaries() {
         "Failed examples:\n\n",
         "rspec ./spec/calculator_spec.rb:11 # Calculator subtracts\n",
     );
-    let report = &progress[progress.find("Failures:").unwrap()..];
-    let expected = format!("WARNING: using the production database\n{report}");
+    let expected = concat!(
+        "WARNING: using the production database\n",
+        "Failures:\n",
+        "  1) Calculator subtracts\n",
+        "     Failure/Error: expect(result).to eq(2)\n",
+        "       expected: 2\n",
+        "            got: 3\n",
+        "     # ./spec/calculator_spec.rb:12\n",
+        "Finished in 0.01 seconds (files took 0.08 seconds to load)\n",
+        "2 examples, 1 failure\n",
+        "Failed examples:\n",
+        "rspec ./spec/calculator_spec.rb:11\n",
+    );
     let output = test_tools::dispatch_streams_argv(
         &[b"rspec", b"--format", b"progress"],
         b"",
@@ -1641,7 +1652,7 @@ fn rspec_progress_and_documentation_preserve_failures_and_summaries() {
         "Finished in 0.02 seconds\n",
         "2 examples, 1 failure\n",
     );
-    let expected = &documentation[documentation.find("Failures:").unwrap()..];
+    let expected = documentation[documentation.find("Failures:").unwrap()..].replace("\n\n", "\n");
     let output = test_tools::dispatch_streams_argv(
         &[b"rspec", b"-f", b"documentation"],
         documentation.as_bytes(),
@@ -1651,6 +1662,85 @@ fn rspec_progress_and_documentation_preserve_failures_and_summaries() {
     )
     .unwrap();
     assert_eq!(output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn rspec_reports_lose_only_what_they_say_twice() {
+    let input = concat!(
+        "F*FF\n\n",
+        "Pending: (Failures listed here are expected and do not affect your suite's status)\n\n",
+        "  1) Cart flaky\n",
+        "     # bug 7\n",
+        "     Failure/Error: expect(1).to equal 2\n\n",
+        "       expected #<Integer:5> => 2\n",
+        "            got #<Integer:3> => 1\n\n",
+        "       Compared using equal?, which compares object identity.\n",
+        "     # ./spec/a_spec.rb:9:in `block (2 levels) in <top (required)>'\n\n",
+        "Failures:\n\n",
+        "  1) Cart text\n",
+        "     Failure/Error: expect(text).to eq(wanted)\n\n",
+        "       expected: \"a\\n\\nb\"\n",
+        "            got: \"a\"\n\n",
+        "       (compared using ==)\n\n",
+        "       Diff:\n",
+        "       @@ -1,3 +1 @@\n",
+        "        a\n",
+        "       -\n\n",
+        "       -b\n",
+        "     # ./lib/cart.rb:4:in `add'\n",
+        "     # ./spec/a_spec.rb:6:in 'block (2 levels) in <top (required)>'\n\n",
+        "  2) Cart fixed FIXED\n",
+        "     Expected pending 'bug 8' to fail. No error was raised.\n",
+        "     # ./spec/a_spec.rb:10\n\n",
+        "  3) Cart shared\n",
+        "     Failure/Error: raise 'x'\n\n",
+        "Finished in 0.01 seconds\n",
+        "4 examples, 3 failures, 1 pending\n\n",
+        "Failed examples:\n\n",
+        "rspec ./spec/a_spec.rb:6 # Cart text\n",
+        "rspec ./spec/a_spec.rb:10 # Cart fixed\n",
+        "rspec './spec/a_spec.rb[1:2:1]' # Cart shared\n",
+        "rspec ./spec/a_spec.rb:12 # Cart unlisted\n",
+    );
+    let output =
+        test_tools::dispatch_streams_argv(&[b"rspec"], input.as_bytes(), b"", 1, false).unwrap();
+    assert_eq!(output.evidence, EvidenceClass::FactComplete);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "Pending: (expected)\n",
+            "  1) Cart flaky\n",
+            "     # bug 7\n",
+            "     Failure/Error: expect(1).to equal 2\n\n",
+            "       expected #<Integer:5> => 2\n",
+            "            got #<Integer:3> => 1\n\n",
+            "       Compared using equal?, which compares object identity.\n",
+            "     # ./spec/a_spec.rb:9\n",
+            "Failures:\n",
+            "  1) Cart text\n",
+            "     Failure/Error: expect(text).to eq(wanted)\n",
+            "       expected: \"a\\n\\nb\"\n",
+            "            got: \"a\"\n\n",
+            "       Diff:\n",
+            "       @@ -1,3 +1 @@\n",
+            "        a\n",
+            "       -\n\n",
+            "       -b\n",
+            "     # ./lib/cart.rb:4:in `add'\n",
+            "     # ./spec/a_spec.rb:6\n",
+            "  2) Cart fixed FIXED\n",
+            "     Expected pending 'bug 8' to fail. No error was raised.\n",
+            "     # ./spec/a_spec.rb:10\n",
+            "  3) Cart shared\n",
+            "     Failure/Error: raise 'x'\n",
+            "Finished in 0.01 seconds\n",
+            "4 examples, 3 failures, 1 pending\n",
+            "Failed examples:\n",
+            "rspec ./spec/a_spec.rb:6:10\n",
+            "rspec './spec/a_spec.rb[1:2:1]' # Cart shared\n",
+            "rspec ./spec/a_spec.rb:12 # Cart unlisted\n",
+        )
+    );
 }
 
 #[test]
