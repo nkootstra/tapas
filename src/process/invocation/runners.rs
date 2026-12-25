@@ -63,6 +63,12 @@ pub(super) fn unwrap_subcommand<'a>(
     tool_slice(argv, index + 1)
 }
 
+/// What stands after the first of these words.
+pub(super) fn after_word<'a>(argv: &'a [OsString], stops: &[u8]) -> Option<&'a [OsString]> {
+    let index = argv.iter().position(|word| is_any(bytes(word), stops))?;
+    tool_slice(argv, index + 1)
+}
+
 fn scan_options(
     argv: &[OsString],
     mut index: usize,
@@ -163,6 +169,10 @@ pub(super) fn has_arg(argv: &[OsString], needle: &[u8]) -> bool {
 pub(super) fn equals_at(argv: &[OsString], index: usize, expected: &[u8]) -> bool {
     argv.get(index)
         .is_some_and(|argument| bytes(argument) == expected)
+}
+
+pub(super) fn bytes_at(argv: &[OsString], index: usize) -> &[u8] {
+    argv.get(index).map(bytes).unwrap_or_default()
 }
 
 pub(super) fn is_any(value: &[u8], options: &[u8]) -> bool {

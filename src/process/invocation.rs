@@ -87,8 +87,36 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
         && let Some(module) = unwrap_subcommand(argv, 1, b"-m", PYTHON_VALUE, PYTHON_BOOLEAN)
     {
         Some(module)
-    } else if is_any(command, b"pdm hatch") && equals_at(argv, 1, b"run") {
+    } else if is_any(command, b"pdm hatch pipenv rye") && equals_at(argv, 1, b"run") {
         unwrap_direct(argv, 2, b"-p --project", b"-s --site-packages", b"")
+    } else if is_any(command, b"conda mamba micromamba") && equals_at(argv, 1, b"run") {
+        unwrap_direct(
+            argv,
+            2,
+            b"-n --name -p --prefix --cwd",
+            b"--no-capture-output --live-stream -s -v",
+            b"",
+        )
+    } else if command == b"corepack"
+        && argv
+            .get(1)
+            .is_some_and(|manager| is_any(bytes(manager), b"npm pnpm yarn"))
+    {
+        Some(&argv[1..])
+    } else if command == b"xvfb-run" {
+        unwrap_direct(
+            argv,
+            1,
+            b"-e --error-file -f --auth-file -n --server-num -s --server-args -w --wait",
+            b"-a --auto-servernum -l --listen-tcp",
+            b"",
+        )
+    } else if command == b"mise" && is_any(bytes_at(argv, 1), b"exec x") {
+        after_word(argv, b"--")
+    } else if command == b"nix" && equals_at(argv, 1, b"develop") {
+        after_word(argv, b"-c --command")
+    } else if let Some(inner) = container_tool(argv) {
+        Some(inner)
     } else if command == b"coverage" && equals_at(argv, 1, b"run") {
         unwrap_subcommand(&argv[1..], 1, b"-m", COVERAGE_VALUE, COVERAGE_BOOLEAN)
     } else if is_any(command, b"c8 nyc") {
@@ -143,6 +171,66 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
         return RunnerStep::NotRunner;
     };
     inner.map_or(RunnerStep::Ambiguous, RunnerStep::Unwrapped)
+}
+
+/// The tool that a command starts inside a container, as in
+/// `docker compose exec api pytest`. Only for programs Tapas knows, because an
+/// image can also treat these words as arguments of its own program, and only
+/// without `-t`, which asks for a terminal.
+fn container_tool(argv: &[OsString]) -> Option<&[OsString]> {
+    let command = basename(&argv[0]);
+    let inner = if command == b"kubectl" {
+        let scan = scan_subcommand(argv, 1, KUBECTL_VALUE_OPTIONS, KUBECTL_BOOLEAN_OPTIONS);
+        let SubcommandScan::Found(index) = scan else {
+            return None;
+        };
+        let inner = after_word(&argv[index..], b"--")?;
+        let options = &argv[index..argv.len() - inner.len()];
+        let wants_terminal = options.iter().map(bytes).any(|option| {
+            option.starts_with(b"--tty")
+                || option.starts_with(b"-") && !option.starts_with(b"--") && option.contains(&b't')
+        });
+        if !equals_at(argv, index, b"exec") || wants_terminal {
+            return None;
+        }
+        inner
+    } else {
+        let start = match command {
+            b"docker" if equals_at(argv, 1, b"compose") => 2,
+            b"docker" | b"docker-compose" => 1,
+            _ => return None,
+        };
+        let scan = scan_subcommand(argv, start, COMPOSE_VALUE_OPTIONS, COMPOSE_BOOLEAN_OPTIONS);
+        let SubcommandScan::Found(index) = scan else {
+            return None;
+        };
+        if !is_any(bytes(&argv[index]), b"exec run") {
+            return None;
+        }
+        let container = unwrap_direct(
+            argv,
+            index + 1,
+            b"-e --env --env-file --env-from-file -u --user -w --workdir --index --name -v \
+                --volume -p --publish --network --platform --mount",
+            b"-i --interactive --init --rm -T --no-tty --no-TTY --no-deps --build --privileged \
+                -q --quiet --quiet-pull --read-only",
+            b"",
+        )?;
+        // A program that reads its input or opens a port can keep running.
+        if equals_at(argv, index, b"run")
+            && argv[index..argv.len() - container.len()]
+                .iter()
+                .any(|option| {
+                    option_consumption(bytes(option), b"-i --interactive -p --publish").is_some()
+                })
+        {
+            return None;
+        }
+        container.get(1..).filter(|inner| !inner.is_empty())?
+    };
+    (crate::catalog::should_auto_wrap(&inner[0])
+        || matches!(unwrap_runner(inner), RunnerStep::Unwrapped(_)))
+    .then_some(inner)
 }
 
 // `php vendor/bin/phpunit` runs PHPUnit and `php artisan test` Laravel's tests. Any other script is a plain program.
@@ -317,7 +405,7 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
     }
     if command == b"docker" {
         if equals_at(argv, 1, b"run") {
-            return true;
+            return container_tool(argv).is_none();
         }
         if equals_at(argv, 1, b"stats")
             || (equals_at(argv, 1, b"container") && equals_at(argv, 2, b"stats"))
@@ -603,6 +691,6 @@ use policy::{exact_output_reason, has_follow_arg, is_follow_logs};
 pub use policy::{is_raw_curl, requests_exact_output};
 use runners::{
     COVERAGE_BOOLEAN, COVERAGE_VALUE, PYTHON_BOOLEAN, PYTHON_VALUE, UV_BOOLEAN, UV_VALUE,
-    UVX_VALUE, basename, bytes, equals_at, has_any_arg, has_arg, is_any, is_any_ascii_case,
-    unwrap_direct, unwrap_subcommand, unwrap_timeout,
+    UVX_VALUE, after_word, basename, bytes, bytes_at, equals_at, has_any_arg, has_arg, is_any,
+    is_any_ascii_case, unwrap_direct, unwrap_subcommand, unwrap_timeout,
 };

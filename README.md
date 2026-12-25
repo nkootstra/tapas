@@ -528,6 +528,9 @@ there. Codex does not rewrite lists.
 Claude and OpenCode can recognize supported commands through as many as four
 declared transparent runner layers (for example `npx`, `pnpm exec`, `bundle exec`, `uv run`,
 `uvx`, `timeout 60`, or `python -m` for supported tools such as `pytest`, `unittest`, `ruff` and `mypy`).
+A tool inside a container counts too, as in `docker compose exec api pytest`,
+`docker run --rm IMAGE npm test` and `kubectl exec POD -- pytest`, unless `-t` asks for a terminal.
+In `docker compose exec api sh -c "..."` Tapas recognizes the reports by their content, as it does for `make`.
 Ambiguous chains and a fifth runner layer are left unchanged.
 Codex keeps its narrower read-only allowlist.
 
