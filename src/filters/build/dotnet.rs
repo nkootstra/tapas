@@ -78,6 +78,9 @@ pub(in crate::filters) fn compact(stdout: &[u8], stderr: &[u8]) -> (Vec<u8>, Vec
 fn parse_warning(line: &[u8]) -> Option<Warning<'_>> {
     const MARK: &[u8] = b"##[warning]";
     let line = line.trim_ascii_end();
+    if let Some(warning) = parse_package_warning(line) {
+        return Some(warning);
+    }
     let end = find_subslice(line, b"): warning ")? + 1;
     let start = line[..end].iter().rposition(|byte| *byte == b'(')?;
     let position = &line[start..end];
@@ -95,6 +98,24 @@ fn parse_warning(line: &[u8]) -> Option<Warning<'_>> {
         position,
         separator: b": ",
         text: &line[end + 2..],
+    })
+}
+
+/// `/r/A.csproj : warning NU1903: Text [/r/B.csproj]`. NuGet repeats it for each
+/// project that refers to the first, which is left out.
+fn parse_package_warning(line: &[u8]) -> Option<Warning<'_>> {
+    let at = find_subslice(line, b" : warning NU")?;
+    let text = &line[at + 3..];
+    let end = text
+        .strip_suffix(b"proj]")
+        .and_then(|text| text.windows(2).rposition(|part| part == b" ["))
+        .unwrap_or(text.len());
+    Some(Warning {
+        mark: b"",
+        path: &line[..at],
+        position: b"",
+        separator: b" : ",
+        text: &text[..end],
     })
 }
 

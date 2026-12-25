@@ -177,6 +177,29 @@ fn parse_kotlin_warning(line: &[u8]) -> Option<Warning<'_>> {
     })
 }
 
+/// `[WARNING] /r/A.java:[1,2] Text`, after `##[warning]` in Azure's and GitHub's
+/// logs.
+pub(super) fn parse_maven_warning(line: &[u8]) -> Option<Warning<'_>> {
+    const MARK: &[u8] = b"[WARNING] ";
+    let line = line.trim_ascii_end();
+    let path = find_subslice(line, MARK)? + MARK.len();
+    if !matches!(&line[..path - MARK.len()], b"" | b"##[warning]") {
+        return None;
+    }
+    let position = path + find_subslice(&line[path..], b":[")?;
+    let end = position + find_subslice(&line[position..], b"] ")? + 1;
+    let is_position = line[position + 2..end - 1]
+        .iter()
+        .all(|byte| byte.is_ascii_digit() || *byte == b',');
+    is_position.then_some(Warning {
+        mark: &line[..path],
+        path: &line[path..position],
+        position: &line[position..end],
+        separator: b" ",
+        text: &line[end + 1..],
+    })
+}
+
 /// Lines of the build itself, which no task printed.
 const AFTER_TASKS: &[&[u8]] = &[
     b"> Task :",
@@ -229,7 +252,7 @@ pub(super) fn compact_maven(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     if output.is_empty() {
         b"maven ok\n".to_vec()
     } else {
-        output
+        group_warnings(&output, parse_maven_warning)
     }
 }
 
