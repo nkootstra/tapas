@@ -271,6 +271,9 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
             arguments.contains(&b"migrate".as_slice())
                 && (has_any(arguments, b"--script") || has_option(arguments, b"--output", b"-o"))
         }
+        b"phpunit" => arguments
+            .iter()
+            .any(|argument| matches!(*argument, b"--teamcity" | b"php://stdout")),
         b"rspec" => {
             option_values(arguments, b"--format", b"-f").any(is_custom_rspec_formatter)
                 || has_option(arguments, b"--out", b"-o")
