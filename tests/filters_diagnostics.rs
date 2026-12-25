@@ -1047,6 +1047,34 @@ fn compiler_reports_keep_suggestions_and_drop_the_source() {
 }
 
 #[test]
+fn ansible_playbook_is_shortened_beside_a_warning() {
+    let stdout = concat!(
+        "\nPLAY [Web] *********************************************************************\n",
+        "\nTASK [Restart] *****************************************************************\n",
+        "fatal: [web1]: FAILED! => {\"msg\": \"no service\"}\n",
+        "fatal: [web2]: FAILED! => {\"msg\": \"no service\"}\n",
+    );
+    let warning = b"[WARNING]: Could not match supplied host pattern, ignoring: db\n";
+    let output = diagnostics::dispatch_streams_argv(
+        &[b"ansible-playbook", b"site.yml"],
+        stdout.as_bytes(),
+        warning,
+        2,
+        false,
+    )
+    .unwrap();
+    assert_eq!(output.stderr, warning);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "PLAY [Web]\n",
+            "TASK [Restart]\n",
+            "fatal: [web1], [web2]: FAILED! => {\"msg\": \"no service\"}\n",
+        )
+    );
+}
+
+#[test]
 fn ansible_playbook_puts_equal_results_on_one_line() {
     let (stdout, evidence) = lint_stdout(
         &[b"ansible-playbook", b"site.yml"],
