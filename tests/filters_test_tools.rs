@@ -706,6 +706,30 @@ fn cargo_test_adds_up_the_results_of_passed_runs() {
 }
 
 #[test]
+fn go_test_counts_passed_packages_that_follow_each_other() {
+    let input = "ok  \texample.com/a\t0.1s\nok  \texample.com/b\t(cached)\n\
+                 ?   \texample.com/c\t[no test files]\nok  \texample.com/d\t0.2s\n\
+                 --- FAIL: TestE (0.00s)\n    e_test.go:3: want 1\nFAIL\nFAIL\texample.com/e\t0.1s\n\
+                 ok  \texample.com/f\t0.1s\nok  \texample.com/g\t0.1s\n\
+                 ok  \texample.com/h\t0.1s\tcoverage: 41.2% of statements\nFAIL\n";
+    let output =
+        test_tools::dispatch_streams_argv(&[b"go", b"test"], input.as_bytes(), b"", 1, false)
+            .unwrap();
+    let output = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        output.starts_with("ok  \t3 packages\n--- FAIL: TestE"),
+        "{output}"
+    );
+    assert!(
+        output.contains(
+            "\nok  \texample.com/f\t0.1s\nok  \texample.com/g\t0.1s\n\
+             ok  \texample.com/h\t0.1s\tcoverage"
+        ),
+        "{output}"
+    );
+}
+
+#[test]
 fn cargo_test_stream_dispatch_compacts_nonzero_actionable_output() {
     let input = fixture("cargo_test_failing.txt");
     let expected = test_tools::apply_matched(&input).unwrap();

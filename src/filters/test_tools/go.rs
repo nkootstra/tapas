@@ -22,7 +22,7 @@ pub(super) fn apply_go_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     let has_failure = find_subslice(&output, b"--- FAIL:").is_some()
         || find_subslice(&output, b"FAIL\t").is_some();
     if has_benchmark_or_fuzz || has_failure {
-        Some(output)
+        Some(count_passed_packages(&output))
     } else if has_go_success(stdout) || has_go_success(stderr) {
         let mut summary = b"all tests passed\n".to_vec();
         for line in output.split(is_newline) {
@@ -58,6 +58,28 @@ pub(super) fn compact_reports(input: &[u8]) -> Vec<u8> {
     }
     // The run stopped before the package had a result.
     output.extend_from_slice(&input[report.unwrap_or(end)..]);
+    count_passed_packages(&output)
+}
+
+/// Replaces rows of passed packages that follow each other with their number.
+/// A row with more than a time, like the coverage, stays.
+fn count_passed_packages(input: &[u8]) -> Vec<u8> {
+    let is_passed = |line: &&[u8]| {
+        line.starts_with(b"ok  \t") && line.iter().filter(|byte| **byte == b'\t').count() == 2
+    };
+    let mut output = Vec::with_capacity(input.len());
+    let lines: Vec<&[u8]> = input.split_inclusive(is_newline).collect();
+    let mut rest = lines.as_slice();
+    while let Some((line, after)) = rest.split_first() {
+        let passed = rest.iter().take_while(|line| is_passed(line)).count();
+        if passed > 2 {
+            output.extend_from_slice(format!("ok  \t{passed} packages\n").as_bytes());
+            rest = &rest[passed..];
+        } else {
+            output.extend_from_slice(line);
+            rest = after;
+        }
+    }
     output
 }
 
