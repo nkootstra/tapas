@@ -956,3 +956,50 @@ fn log_compaction_keeps_date_labels_and_standalone_timestamps() {
     ).unwrap();
     assert_eq!(output.stdout, "2026-08-01-schema migrated\n2026-08-02-schema migrated\n2026-08-02 10:00:00\n2026-08-02T10:00:00Z-error failed\n2026-08-02T10:00:00+02:00 ready ×4 until 2026-08-02T08:00:01Z\n".as_bytes());
 }
+
+#[test]
+fn dependabot_log_keeps_failed_requests_and_processes_and_every_message() {
+    let row =
+        |text: &str| format!("Dependabot\tUNKNOWN STEP\t2026-12-24T23:41:07.0000000Z {text}\n");
+    let log: String = [
+        "updater | 2026/12/24 23:41:30 INFO <job_18> Job definition: {\"job\":{\"command\":\"version\",\"existing-pull-requests\":[{\"dependencies\":[1]}],\"experiments\":{\"a\":true},\"source\":\"x\"}}",
+        "  proxy | 2026/12/24 23:41:31 [002] GET https://index.example/rake",
+        "2026/12/24 23:41:31 [002] 200 https://index.example/rake",
+        "  proxy | 2026/12/24 23:41:31 [003] GET https://index.example/private",
+        "  proxy | 2026/12/24 23:41:31 [003] 403 https://index.example/private",
+        "updater | 2026/12/24 23:41:32 INFO <job_18> Started process PID: 9 with command: {} git clone {}",
+        "updater | 2026/12/24 23:41:32 INFO <job_18> Process PID: 9 completed with status: pid 9 exit 0",
+        "updater | 2026/12/24 23:41:32 INFO <job_18> Started process PID: 10 with command: {} ruby run.rb {}",
+        "2026/12/24 23:41:33 INFO <job_18> Process PID: 10 completed with status: pid 10 exit 1",
+        "updater | 2026/12/24 23:41:33 INFO <job_18> Started process PID: 11 with command: {} bundle lock {}",
+        "updater | 2026/12/24 23:41:33 INFO <job_18> Total execution time: 0.74 seconds",
+        "updater | 2026/12/24 23:41:33 ERROR <job_18> Error while updating rbs",
+        "+-----+--------+",
+        "| rbs |    no  |",
+        "+-----+--------+",
+    ]
+    .into_iter()
+    .map(row)
+    .collect();
+    let output = infra::dispatch_streams_argv(
+        &[b"gh".as_slice(), b"run", b"view", b"1", b"--log-failed"],
+        log.as_bytes(),
+        b"",
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "\
+== Dependabot / UNKNOWN STEP 2026-12-24T23:41:07Z
+Job definition: {\"job\":{\"command\":\"version\",\"existing-pull-requests\":…,\"experiments\":…,\"source\":\"x\"}}
+[003] 403 https://index.example/private
+Started process PID: 10 with command: {} ruby run.rb {}
+Process PID: 10 completed with status: pid 10 exit 1
+Started process PID: 11 with command: {} bundle lock {}
+ERROR Error while updating rbs
+| rbs | no |
+"
+    );
+}

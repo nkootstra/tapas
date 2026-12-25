@@ -135,6 +135,7 @@ pub fn apply_curl_pipe(input: &[u8]) -> Result<FilterOutput, FilterError> {
 
 mod atlassian;
 mod curl;
+pub(super) mod dependabot;
 mod github;
 mod logs;
 mod table;
