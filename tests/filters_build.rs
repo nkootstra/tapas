@@ -1276,11 +1276,11 @@ fn compiler_errors_in_a_build_lose_their_source_and_keep_their_notes() {
     );
 
     // Lines of other tools in the same recipe stay exactly as they are.
-    let report = "a.c:8:11: warning: unused variable 'r' [-Wunused-variable]\n    8 |   int r;\n      |       ^\n\n  | a | b |  \n";
+    let report = "a.c:8:11: warning: unused variable 'r' [-Wunused-variable]\n    8 |   int r;\n      |       ^\n1 | smoke | failed\n2 + 2 = 5 expected 4\n\n  | a | b |  \n";
     let output =
         build::dispatch_streams_argv(&[b"make"], b"", report.as_bytes(), 0, false).unwrap();
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
-        "a.c:8:11: warning: unused variable 'r' [-Wunused-variable]\n\n  | a | b |  \n"
+        "a.c:8:11: warning: unused variable 'r' [-Wunused-variable]\n1 | smoke | failed\n2 + 2 = 5 expected 4\n\n  | a | b |  \n"
     );
 }

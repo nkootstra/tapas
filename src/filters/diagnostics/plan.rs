@@ -150,7 +150,8 @@ pub(super) fn compact_plan(input: &[u8]) -> Vec<u8> {
         append_attribute(&mut output, text);
         heredoc = find_subslice(text, b"<<-")
             .or_else(|| find_subslice(text, b"<<~"))
-            .map(|start| &text[start + 3..])
+            // `<<-EOT # forces replacement`
+            .and_then(|start| text[start + 3..].split(|byte| *byte == b' ').next())
             .filter(|name| !name.is_empty() && name.iter().all(u8::is_ascii_uppercase));
     }
     unknown.finish(&mut output);
