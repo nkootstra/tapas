@@ -54,15 +54,3 @@ fn should_keep_package_tool(line: &[u8]) -> bool {
         || line.starts_with(b"\xe2\x9c\x93")
         || line.starts_with(b"\xe2\x9c\x95")
 }
-
-pub(super) fn matches_gradle(input: &[u8]) -> bool {
-    [
-        b"BUILD FAILED".as_slice(),
-        b"BUILD SUCCESSFUL",
-        b"FAILURE: Build failed",
-        b"> Task ",
-        b" tests completed",
-    ]
-    .iter()
-    .any(|needle| find_subslice(input, needle).is_some())
-}

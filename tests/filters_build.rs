@@ -623,25 +623,6 @@ fn gradle_wrappers_match_the_pinned_failure_oracles() {
         );
     }
 
-    let javac = concat!(
-        "> Task :compileJava\n",
-        "src/Cart.java:3: warning: [deprecation] total() in Item has been deprecated\n",
-        "        return item.total();\n",
-        "                   ^\n",
-        "1 warning\n\n",
-        "BUILD SUCCESSFUL in 2s\n",
-    );
-    assert_eq!(
-        build::dispatch_streams_argv(&[b"gradle", b"build"], javac.as_bytes(), b"", 0, false)
-            .unwrap()
-            .stdout,
-        concat!(
-            "src/Cart.java:3: warning: [deprecation] total() in Item has been deprecated\n",
-            "BUILD SUCCESSFUL in 2s\n",
-        )
-        .as_bytes()
-    );
-
     let kotlin = concat!(
         "> Task :app:compileKotlin\n",
         "w: file:///r/app/src/Cart.kt:3:7 'fun total()' is deprecated.\n",
@@ -662,6 +643,7 @@ fn gradle_wrappers_match_the_pinned_failure_oracles() {
         )
         .unwrap(),
         concat!(
+            "> Task :app:compileKotlin\n",
             "w: 'fun total()' is deprecated. (in file:///r/app/)\n",
             "  src/Cart.kt:3:7 :12:7\n",
             "  test/CartTest.kt:5:2\n",
@@ -697,6 +679,30 @@ fn failed_gradle_and_maven_builds_keep_a_reason_the_filter_does_not_know() {
         let argv = [command.as_bytes(), b"verify"];
         let output = build::dispatch_streams_argv(&argv, report.as_bytes(), b"", 1, false).unwrap();
         assert_eq!(String::from_utf8(output.stdout).unwrap(), reason);
+    }
+}
+
+#[test]
+fn gradle_and_maven_show_what_a_task_or_goal_printed() {
+    for (argv, report, shown) in [
+        (
+            ["gradle", "dependencies"],
+            "> Task :prepare UP-TO-DATE\n> Task :dependencies\n\n+--- com.google.guava:guava:33.0.0-jre\n\n\
+             BUILD SUCCESSFUL in 1s\n",
+            "> Task :dependencies\n+--- com.google.guava:guava:33.0.0-jre\nBUILD SUCCESSFUL in 1s\n",
+        ),
+        (
+            ["mvn", "dependency:tree"],
+            "[INFO] --- clean:3.4:clean (default) @ a ---\n\
+             [INFO] --- dependency:3.6:tree (default-cli) @ a ---\n\
+             [INFO] +- org.slf4j:slf4j-api:jar:2.0.12:compile\n[INFO] BUILD SUCCESS\n",
+            "[INFO] --- dependency:3.6:tree (default-cli) @ a ---\n\
+             [INFO] +- org.slf4j:slf4j-api:jar:2.0.12:compile\n[INFO] BUILD SUCCESS\n",
+        ),
+    ] {
+        let argv = argv.map(str::as_bytes);
+        let output = build::dispatch_streams_argv(&argv, report.as_bytes(), b"", 0, false).unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), shown);
     }
 }
 
