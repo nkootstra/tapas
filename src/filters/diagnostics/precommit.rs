@@ -1,5 +1,5 @@
 use super::super::{append_line, strip_ansi_csi as strip_ansi};
-use crate::filters::is_newline;
+use crate::filters::{is_newline, starts_with_any};
 
 pub(super) fn matches_precommit(input: &[u8]) -> bool {
     input
@@ -21,21 +21,44 @@ pub(super) fn compact_precommit(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
 }
 
 fn scan_precommit(input: &[u8], output: &mut Vec<u8>, passed: &mut usize) {
-    let mut in_failure = false;
+    // A hook that passed or was skipped is only worth showing when it printed
+    // something, so its line waits here until then.
+    let mut quiet_hook: Option<(Vec<u8>, &[u8])> = None;
     for raw in input.split(is_newline) {
         let clean = strip_ansi(raw);
         let line = clean.trim_ascii_end();
         if let Some(status) = hook_status(line) {
-            in_failure = status == b"Failed";
-            if status == b"Passed" {
-                *passed += 1;
-            } else if status != b"Skipped" {
-                append_depadded_status(output, line, status);
+            quiet_hook = None;
+            match status {
+                b"Failed" => append_depadded_status(output, line, status),
+                _ => quiet_hook = Some((line.to_vec(), status)),
             }
-        } else if in_failure {
-            append_line(output, line);
+            *passed += usize::from(status == b"Passed");
+            continue;
         }
+        if line.is_empty() || is_environment_setup(line) {
+            continue;
+        }
+        if quiet_hook.is_some() && starts_with_any(line, &[b"- hook id: ", b"- duration: "]) {
+            continue;
+        }
+        if let Some((hook, status)) = quiet_hook.take() {
+            append_depadded_status(output, &hook, status);
+        }
+        append_line(output, line);
     }
+}
+
+fn is_environment_setup(line: &[u8]) -> bool {
+    starts_with_any(
+        line,
+        &[
+            b"[INFO] Initializing environment for ".as_slice(),
+            b"[INFO] Installing environment for ",
+            b"[INFO] Once installed this environment will be reused.",
+            b"[INFO] This may take a few minutes...",
+        ],
+    )
 }
 
 fn hook_status(line: &[u8]) -> Option<&'static [u8]> {
@@ -48,6 +71,9 @@ fn line_ends_with_dot_status(line: &[u8], status: &[u8]) -> bool {
     let Some(prefix) = line.strip_suffix(status) else {
         return false;
     };
+    let prefix = prefix
+        .strip_suffix(b"(no files to check)")
+        .unwrap_or(prefix);
     prefix
         .iter()
         .rev()

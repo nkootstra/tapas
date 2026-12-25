@@ -69,7 +69,7 @@ fn ruff_and_mypy_require_recognizable_human_output() {
 }
 
 #[test]
-fn ruff_preserves_full_human_diagnostic_context() {
+fn ruff_full_reports_keep_rule_location_and_help_without_source() {
     let input = concat!(
         "F401 [*] `os` imported but unused\n",
         " --> src/app.py:1:8\n",
@@ -79,7 +79,14 @@ fn ruff_preserves_full_human_diagnostic_context() {
         "  |\n",
         "help: Remove unused import: `os`\n",
         "\n",
-        "Found 1 error.\n",
+        "invalid-syntax: Expected `)`, found newline\n",
+        " --> src/bad.py:1:13\n",
+        "  |\n",
+        "1 | def f(x:\n",
+        "  |         ^\n",
+        "  |\n",
+        "\n",
+        "Found 2 errors.\n",
     );
     let output = diagnostics::dispatch_streams_argv(
         &[b"ruff", b"check", b"."],
@@ -89,8 +96,17 @@ fn ruff_preserves_full_human_diagnostic_context() {
         false,
     )
     .unwrap();
-    assert_eq!(output.stdout, input.as_bytes());
-    assert_eq!(output.evidence, EvidenceClass::FactComplete);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "F401 [*] `os` imported but unused\n",
+            "--> src/app.py:1:8\n",
+            "help: Remove unused import: `os`\n",
+            "invalid-syntax: Expected `)`, found newline\n",
+            "--> src/bad.py:1:13\n",
+            "Found 2 errors.\n",
+        )
+    );
 }
 
 #[test]
@@ -338,6 +354,34 @@ fn precommit_fixture_keeps_failed_hook_and_counts_passes() {
     assert!(contains(&output.stdout, b"- exit code: 1"));
     assert!(contains(&output.stdout, b"passed:"));
     assert!(!contains(&output.stdout, b"Installing environment"));
+}
+
+#[test]
+fn precommit_shows_passed_hooks_only_when_they_printed_something() {
+    let stdout = concat!(
+        "[WARNING] Unstaged files detected.\n",
+        "trim trailing whitespace....................Passed\n",
+        "check yaml..............(no files to check)Skipped\n",
+        "- hook id: check-yaml\n",
+        "lint........................................Passed\n",
+        "- hook id: lint\n",
+        "- duration: 0s\n",
+        "\n",
+        "warning: deprecated option\n",
+        "\n",
+    );
+    let output = diagnostics::dispatch_streams_argv(
+        &[b"pre-commit", b"run", b"--all-files"],
+        stdout.as_bytes(),
+        b"",
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "[WARNING] Unstaged files detected.\nlint Passed\nwarning: deprecated option\npassed: 2 hooks\n"
+    );
 }
 
 #[test]

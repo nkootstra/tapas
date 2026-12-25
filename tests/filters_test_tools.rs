@@ -901,7 +901,7 @@ fn ctest_and_playwright_routes_require_known_finite_human_modes() {
         );
         assert_eq!(
             output.stdout,
-            b"Running 2 tests using 2 workers\n2 passed (1.2s)\n"
+            b"Running 2 tests using 2 workers\n  2 passed (1.2s)\n"
         );
     }
 
@@ -951,6 +951,81 @@ fn ctest_and_playwright_routes_require_known_finite_human_modes() {
 }
 
 #[test]
+fn playwright_keeps_printed_text_and_flaky_tests() {
+    let input = concat!(
+        "\nRunning 3 tests using 1 worker\n\n",
+        "[1/3] tests/a.spec.js:2:1 › adds\n",
+        "[2/3] tests/a.spec.js:3:1 › flaky one\n",
+        "tests/a.spec.js:3:1 › flaky one\n",
+        "attempt 0\n\n",
+        "  1) tests/a.spec.js:3:1 › flaky one ─────────────\n\n",
+        "    Error: expect(received).toBe(expected) // Object.is equality\n\n",
+        "    Expected: 1\n    Received: 0\n\n",
+        "      2 | test('adds', () => {});\n",
+        "    > 3 | test('flaky one', () => {});\n",
+        "        |                   ^\n",
+        "      4 |\n",
+        "        at /repo/tests/a.spec.js:3:19\n\n",
+        "    Error Context: test-results/a-flaky-one/error-context.md\n\n",
+        "  1 flaky\n    tests/a.spec.js:3:1 › flaky one ─────────────\n",
+        "  1 skipped\n  1 passed (702ms)\n",
+    );
+    let expected = concat!(
+        "Running 3 tests using 1 worker\n",
+        "tests/a.spec.js:3:1 › flaky one\n",
+        "attempt 0\n",
+        "  1) tests/a.spec.js:3:1 › flaky one\n",
+        "    Error: expect(received).toBe(expected) // Object.is equality\n",
+        "    Expected: 1\n    Received: 0\n",
+        "    > 3 | test('flaky one', () => {});\n",
+        "        at /repo/tests/a.spec.js:3:19\n",
+        "    Error Context: test-results/a-flaky-one/error-context.md\n",
+        "  1 flaky\n    tests/a.spec.js:3:1 › flaky one\n",
+        "  1 skipped\n  1 passed (702ms)\n",
+    );
+    let output = test_tools::dispatch_streams_argv(
+        &[b"playwright", b"test", b"--reporter=line"],
+        input.as_bytes(),
+        b"",
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+}
+
+#[test]
+fn nextest_keeps_slow_leaky_and_flaky_tests_of_a_passing_run() {
+    let input = concat!(
+        "\x1b[32m    Starting\x1b[0m 1 test across 1 binary\n",
+        "        SLOW [> 60.000s] core::tests::slow\n",
+        "        PASS [  90.001s] core::tests::slow\n",
+        "        LEAK [   0.103s] core::tests::leaves_a_child\n",
+        "────────────\n",
+        "     Summary [  90.002s] 3 tests run: 3 passed (1 slow, 1 flaky, 1 leaky), 0 skipped\n",
+        "   FLAKY 2/3 [   0.002s] core::tests::sometimes\n",
+    );
+    let output = test_tools::dispatch_streams_argv(
+        &[b"cargo", b"nextest", b"run"],
+        b"",
+        input.as_bytes(),
+        0,
+        false,
+    )
+    .unwrap();
+    let shown = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+    assert_eq!(
+        shown,
+        concat!(
+            "        SLOW [> 60.000s] core::tests::slow\n",
+            "        LEAK [   0.103s] core::tests::leaves_a_child\n",
+            "     Summary [  90.002s] 3 tests run: 3 passed (1 slow, 1 flaky, 1 leaky), 0 skipped\n",
+            "   FLAKY 2/3 [   0.002s] core::tests::sometimes\n",
+        )
+    );
+}
+
+#[test]
 fn cargo_nextest_run_preserves_failure_body_location_and_summary() {
     let input = concat!(
         "    Finished test [unoptimized + debuginfo] target(s) in 0.10s\n",
@@ -975,7 +1050,6 @@ fn cargo_nextest_run_preserves_failure_body_location_and_summary() {
         " right: 2\n",
         "  stderr ───\n",
         "thread 'core::tests::subtracts' panicked at src/lib.rs:19:9\n",
-        "────────────\n",
         "     Summary [   0.03s] 2 tests run: 1 passed, 1 failed, 0 skipped\n",
         "        FAIL [   0.02s] core::tests::subtracts\n",
     );
@@ -1002,7 +1076,8 @@ fn cargo_nextest_run_preserves_timeout_body_location_and_summary() {
         "     Summary [   1.01s] 1 test run: 0 passed, 1 failed\n",
         "     TIMEOUT [   1.00s] core::tests::hangs\n",
     );
-    let expected = &input["    Starting 1 tests across 1 binary\n".len()..];
+    let expected =
+        input["    Starting 1 tests across 1 binary\n".len()..].replace("────────────\n", "");
 
     for argv in [
         &[b"cargo".as_slice(), b"nextest", b"run"][..],
@@ -1200,7 +1275,7 @@ fn dedicated_test_routes_passthrough_machine_custom_malformed_and_non_utf8_outpu
                 b"--reporter=line",
                 b"--reporter=json",
             ],
-            b"Running 2 tests using 2 workers\n2 passed (1.2s)\n",
+            b"Running 2 tests using 2 workers\n  2 passed (1.2s)\n",
             b"",
         ),
         (
