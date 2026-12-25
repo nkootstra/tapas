@@ -97,6 +97,13 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
             b"-C --directory -P --project",
             b"--no-interaction --no-ansi -q --quiet",
         )
+    } else if command == b"bundle" && equals_at(argv, 1, b"exec") {
+        unwrap_direct(argv, 2, b"--gemfile", b"--keep-file-descriptors", b"")
+    } else if command == b"php"
+        && let Some(script) = unwrap_direct(argv, 1, PHP_VALUE, PHP_BOOLEAN, b"")
+        && is_any(basename(&script[0]), b"composer phpunit")
+    {
+        Some(script)
     } else if command == b"pnpm" && pnpm_exec_candidate(argv) {
         unwrap_subcommand(argv, 1, b"exec", PNPM_VALUE, PNPM_BOOLEAN)
     } else if command == b"npx" {
@@ -123,6 +130,10 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
     };
     inner.map_or(RunnerStep::Ambiguous, RunnerStep::Unwrapped)
 }
+
+// `php vendor/bin/phpunit` runs PHPUnit. Any other script is a plain program.
+const PHP_VALUE: &[u8] = b"-c -d";
+const PHP_BOOLEAN: &[u8] = b"-n -q";
 
 // `python -m <module> ...` runs `<module>` as the tool. `python script.py` and
 // unknown options before `-m` are plain programs.

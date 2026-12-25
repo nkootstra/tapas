@@ -243,6 +243,7 @@ pub const PIPE_DETECTORS: &[&str] = &[
     "GenericCompactPipe",
 ];
 pub const TRANSPARENT_RUNNERS: &[&str] = &[
+    "bundle exec",
     "bunx",
     "npx",
     "pnpm exec",
