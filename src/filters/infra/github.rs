@@ -428,13 +428,30 @@ fn compact_gh_log(stdout: &[u8]) -> Option<Vec<u8>> {
             }
             output.push(b'\n');
         }
-        let text = strip_ansi(text);
+        let text = strip_visible_colors(&strip_ansi(text));
         let text = text.trim_ascii_end();
         if !text.is_empty() && text != b"##[endgroup]" {
             append_line(&mut output, text.strip_prefix(b"##[group]").unwrap_or(text));
         }
     }
     Some(output)
+}
+
+/// `gh` prints the escape byte of a color as `^[`, so `^[[36;1m` shows as text.
+fn strip_visible_colors(mut text: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(text.len());
+    while let Some(start) = find_subslice(text, b"^[[") {
+        let code = &text[start + 3..];
+        let digits = code
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit() || **byte == b';')
+            .count();
+        let color = code.get(digits) == Some(&b'm');
+        output.extend_from_slice(&text[..if color { start } else { start + 3 }]);
+        text = if color { &code[digits + 1..] } else { code };
+    }
+    output.extend_from_slice(text);
+    output
 }
 
 fn is_log_time(text: &[u8]) -> bool {

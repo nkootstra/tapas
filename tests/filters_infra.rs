@@ -224,6 +224,7 @@ fn gh_run_log_names_each_step_once() {
         "test\tSet up job\t2026-12-24T23:14:15.6849267Z   Ubuntu\n",
         "test\tSet up job\t2026-12-24T23:14:15.6852265Z ##[endgroup]\n",
         "test\tRun tests\t2026-12-24T23:14:20.1000000Z \u{1b}[36;1mcargo test\u{1b}[0m\n",
+        "test\tRun tests\t2026-12-24T23:14:21.1000000Z ^[[36;1mgrep '^[[a-z]' x^[[0m\n",
         "test\tRun tests\t2026-12-24T23:14:25.1000000Z\n",
         "test\tRun tests\t2026-12-24T23:14:25.2000000Z ##[error]Process completed with exit code 101.\n",
     );
@@ -238,6 +239,7 @@ fn gh_run_log_names_each_step_once() {
             "  Ubuntu\n",
             "== test / Run tests 2026-12-24T23:14:20Z\n",
             "cargo test\n",
+            "grep '^[[a-z]' x\n",
             "##[error]Process completed with exit code 101.\n",
         )
     );
