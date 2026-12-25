@@ -9,12 +9,20 @@ pub(super) fn classify_biome(input: &[u8]) -> Option<RecognizedStream> {
     let input = strip_ansi(input);
     let mut diagnostics = false;
     let mut summary = false;
+    let mut cut = false;
     let output = compact(std::str::from_utf8(&input).ok()?, |line| {
+        // `tail` can start in the middle of a diagnostic, never after a summary.
+        if line == Line::Indented && !diagnostics && !summary {
+            cut = true;
+            return true;
+        }
         diagnostics |= line == Line::Diagnostic;
         summary |= line == Line::Summary;
-        line != Line::Other
+        matches!(line, Line::Diagnostic | Line::Summary)
     })?;
-    if diagnostics {
+    if cut && !diagnostics {
+        None
+    } else if diagnostics {
         Some(RecognizedStream::Diagnostics(output))
     } else {
         summary.then_some(RecognizedStream::Clean(output))
@@ -36,6 +44,7 @@ pub(in crate::filters) fn compact_biome_diagnostics(input: &[u8]) -> Option<Vec<
 enum Line {
     Diagnostic,
     Summary,
+    Indented,
     Other,
 }
 
@@ -71,6 +80,8 @@ fn compact(text: &str, mut accept: impl FnMut(Line) -> bool) -> Option<Vec<u8>> 
         } else {
             let kind = if is_summary(line) {
                 Line::Summary
+            } else if raw.starts_with(char::is_whitespace) {
+                Line::Indented
             } else {
                 Line::Other
             };

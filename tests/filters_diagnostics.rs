@@ -1230,6 +1230,25 @@ fn biome_clean_runs_split_across_streams_stay_as_they_are() {
 }
 
 #[test]
+fn biome_report_cut_by_tail_keeps_the_first_lines_and_shortens_the_rest() {
+    let cut = "    2 │ - let·a\n      2 │ + const·a\n  \n\n";
+    let rest = "src/b.ts format ━━━━━━━━━━\n\n  × Formatter would have printed the following content:\n  \n    1 │ - x\n  \n\nFound 2 errors.\n";
+    let filter = |report: &str| {
+        let argv = [&b"biome"[..], b"check", b"."];
+        let output =
+            diagnostics::dispatch_streams_argv(&argv, report.as_bytes(), b"", 1, false).unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(
+        filter(&format!("{cut}{rest}")),
+        "    2 │ - let·a\n      2 │ + const·a\nsrc/b.ts format × Formatter would have printed the following content:\nFound 2 errors.\n"
+    );
+    // Without a whole diagnostic nothing shows that this is Biome's report.
+    let unknown = format!("{cut}Found 2 errors.\n");
+    assert_eq!(filter(&unknown), unknown);
+}
+
+#[test]
 fn biome_unknown_shapes_and_other_reporters_pass_through() {
     let unknown = "src/a.ts lint ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n  × boom\n\nsomething biome never printed before\n";
     let output = diagnostics::dispatch_streams_argv(
