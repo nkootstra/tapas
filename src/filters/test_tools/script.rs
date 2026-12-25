@@ -3,6 +3,7 @@ use crate::filters::diagnostics::{
     compact_biome_diagnostics, compact_lint_rows, has_biome_report, has_lint_totals,
 };
 use crate::filters::{is_newline, starts_with_any};
+use std::collections::HashMap;
 
 /// The tools whose output a package script printed. The script may do more, so
 /// every line that is not known noise stays, also when it passed.
@@ -137,7 +138,7 @@ pub(super) fn compact_turbo(input: &[u8]) -> Option<Vec<u8>> {
         }
     }
     for (name, body) in &tasks {
-        let body = Script::detect(&[body]).compact(body);
+        let body = super::compact_tools(body);
         let shown: Vec<_> = body
             .split(is_newline)
             .filter(|line| !line.is_empty() && !is_script_name(line))
@@ -157,6 +158,105 @@ pub(super) fn compact_turbo(input: &[u8]) -> Option<Vec<u8>> {
     }
     output.extend_from_slice(&totals);
     Some(output)
+}
+
+/// `pnpm -r` starts every line with its package and script, and mixes scripts
+/// that run at the same time. Prints the lines of each script together below
+/// its command. Any other line ends the group, so nothing moves past it.
+/// Returns `None` for output without such scripts.
+pub(super) fn compact_pnpm(input: &[u8]) -> Option<Vec<u8>> {
+    let text = strip_ansi(input);
+    let mut scripts: HashMap<&[u8], bool> = text
+        .split(is_newline)
+        .filter_map(|line| Some((pnpm_line(line, b'$')?.0, false)))
+        .collect();
+    if scripts.is_empty() {
+        return None;
+    }
+    for line in text.split(is_newline) {
+        if let Some((name, _)) = pnpm_line(line, b':')
+            && let Some(printed) = scripts.get_mut(name)
+        {
+            *printed = true;
+        }
+    }
+    // Without a line of its own, `user host$ make` is a prompt.
+    scripts.retain(|_, printed| *printed);
+    if scripts.is_empty() {
+        return None;
+    }
+
+    let mut output = Vec::with_capacity(text.len());
+    let mut group = Vec::<PnpmScript>::new();
+    let mut places = HashMap::<&[u8], usize>::new();
+    for line in text.split(is_newline) {
+        let started = pnpm_line(line, b'$').filter(|(name, _)| scripts.contains_key(name));
+        let printed = pnpm_line(line, b':').filter(|(name, _)| scripts.contains_key(name));
+        let Some((name, body)) = started.or(printed) else {
+            places.clear();
+            for script in group.drain(..) {
+                script.append_to(&mut output);
+            }
+            append_line(&mut output, line);
+            continue;
+        };
+        if started.is_some() {
+            // A second run of the same script gets its own place.
+            places.remove(name);
+        }
+        let place = *places.entry(name).or_insert_with(|| {
+            group.push(PnpmScript {
+                name,
+                title: &line[..name.len() + 1],
+                body: Vec::new(),
+            });
+            group.len() - 1
+        });
+        if started.is_some() {
+            group[place].title = line;
+        } else {
+            append_line(&mut group[place].body, body);
+        }
+    }
+    for script in group {
+        script.append_to(&mut output);
+    }
+    if !text.ends_with(b"\n") || output.ends_with(b"\n\n") {
+        output.pop();
+    }
+    Some(output)
+}
+
+struct PnpmScript<'a> {
+    name: &'a [u8],
+    title: &'a [u8],
+    body: Vec<u8>,
+}
+
+impl PnpmScript<'_> {
+    fn append_to(&self, output: &mut Vec<u8>) {
+        if self.body == b"Done\n" {
+            output.extend_from_slice(self.name);
+            output.extend_from_slice(b": Done\n");
+            return;
+        }
+        append_line(output, self.title);
+        for line in super::compact_tools(&self.body).split(is_newline) {
+            if !line.trim_ascii().is_empty() {
+                append_line(output, line);
+            }
+        }
+    }
+}
+
+/// Splits `packages/web build: text` or `packages/web build$ command`, by the
+/// mark after the script, into the package with its script and the text.
+fn pnpm_line(line: &[u8], mark: u8) -> Option<(&[u8], &[u8])> {
+    let package = line.iter().position(|b| *b == b' ')?;
+    let script = line[package + 1..].iter().position(|b| *b == b' ');
+    let end = script.map_or(line.len(), |len| package + 1 + len);
+    let name = line[..end].strip_suffix(&[mark])?;
+    (package > 0 && name.len() > package + 1).then(|| (name, line.get(end + 1..).unwrap_or(b"")))
 }
 
 /// The task in front of `@acme/web:build: text`.
