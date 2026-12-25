@@ -300,7 +300,7 @@ pub(crate) fn has_package_prelude(input: &[u8]) -> bool {
 const PACKAGE_PRELUDE_PREFIXES: &[&[u8]] =
     &[b"Installed ", b"Resolved ", b"Prepared ", b"Downloaded "];
 
-mod apple;
+pub(super) mod apple;
 mod catalog_routes;
 mod docker;
 pub(super) mod dotnet;

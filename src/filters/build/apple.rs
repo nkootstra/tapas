@@ -17,6 +17,22 @@ pub(super) fn is_apple_build(argv: &[&[u8]], stdout: &[u8], stderr: &[u8]) -> bo
     }
 }
 
+/// Shortens what Swift tools printed in a script.
+pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
+    input
+        .split(is_newline)
+        .any(|line| {
+            let text = line.trim_ascii();
+            is_xcbeautify_noise(text)
+                || is_swift_progress(text)
+                    && contains_any(text, &[b"] Compiling ", b"] Emitting module "])
+                || text.starts_with(b"Test Case '")
+                || find_subslice(text, b".swift:").is_some()
+                    && find_subslice(text, b": error: ").is_some()
+        })
+        .then(|| compact_apple_build(input))
+}
+
 /// Drops the steps a build ran, tests that passed and the source around a
 /// diagnostic. Every other line stays, so what a script or test printed does too.
 pub(super) fn compact_apple_build(input: &[u8]) -> Vec<u8> {
@@ -150,6 +166,9 @@ fn is_apple_noise(line: &[u8], text: &[u8]) -> bool {
         return text.ends_with(b"' started.")
             || contains_any(text, &[b"' passed (", b"' passed on '", b"' skipped ("]);
     }
+    if is_xcbeautify_noise(text) {
+        return true;
+    }
     if text.starts_with("◇ ".as_bytes()) {
         return text.ends_with(b" started.");
     }
@@ -176,12 +195,17 @@ fn is_apple_noise(line: &[u8], text: &[u8]) -> bool {
                 b"Building for debugging...",
                 b"Building for production...",
                 b"Command line invocation:",
+                b"Computed https://",
+                b"Computing version for ",
                 b"ComputePackagePrebuildTargetDependencyGraph",
                 b"ComputeTargetDependencyGraph",
                 b"CreateBuildDescription",
                 b"CreateBuildOperation",
                 b"CreateBuildRequest",
+                b"Creating working copy for ",
                 b"ExecuteExternalTool /",
+                b"Fetched https://",
+                b"Fetching https://",
                 b"GatherProvisioningInputs",
                 b"Prepare packages",
                 b"Resolve Package Graph",
@@ -198,14 +222,40 @@ fn is_apple_noise(line: &[u8], text: &[u8]) -> bool {
         )
 }
 
-/// `[3/4] Compiling Lib Lib.swift`
+/// `[App] Compiling Cart.swift`, `✔ adds() (0.1 seconds)` and `Suite Cart started`
+fn is_xcbeautify_noise(text: &[u8]) -> bool {
+    const STEPS: &[&[u8]] = &[
+        b"Compiling ",
+        b"Copy ",
+        b"Copying ",
+        b"Extract App Intents ",
+        b"Generating ",
+        b"Linking ",
+        b"Processing ",
+        b"RegisterExecutionPolicyException ",
+        b"Signing ",
+        b"Touching ",
+        b"Write Auxiliary File ",
+    ];
+    if text.starts_with(b"[") {
+        return find_subslice(text, b"] ")
+            .is_some_and(|end| starts_with_any(&text[end + 2..], STEPS));
+    }
+    if text.starts_with("✔ ".as_bytes()) {
+        return text.ends_with(b" seconds)");
+    }
+    text.starts_with(b"Suite ")
+        && (text.ends_with(b" started") || find_subslice(text, b" passed after ").is_some())
+}
+
+/// `[3/4] Compiling Lib Lib.swift` or, from Swift 6.4, `[3 / 4] Lib`
 fn is_swift_progress(text: &[u8]) -> bool {
     let Some(rest) = text.strip_prefix(b"[") else {
         return false;
     };
     let count = rest
         .iter()
-        .take_while(|byte| byte.is_ascii_digit() || **byte == b'/')
+        .take_while(|byte| byte.is_ascii_digit() || b"/ ".contains(byte))
         .count();
-    count >= 3 && rest[count..].starts_with(b"] ")
+    count >= 3 && rest[..count].contains(&b'/') && rest[count..].starts_with(b"]")
 }
