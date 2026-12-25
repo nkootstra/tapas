@@ -55,8 +55,10 @@ pub(super) fn apply_jest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     if output.is_empty() {
         return None;
     }
+    // Without a passed test, the files are what shows that nothing ran.
     if output.split(is_newline).all(is_total)
         && let Some(count) = output.split(is_newline).find(|line| is_count(line))
+        && nonzero_count_before(count, b"passed")
     {
         let mut summary = Vec::new();
         append_line(&mut summary, count.trim_ascii());
