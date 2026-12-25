@@ -1028,6 +1028,7 @@ fn ansible_playbook_puts_equal_results_on_one_line() {
             "\nPLAY RECAP *********************************************************************\n",
             "web1                       : ok=2    changed=1    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   \n",
             "web2                       : ok=2    changed=0    unreachable=0    failed=1    skipped=0    rescued=0    ignored=0   \n",
+            "set retries=0 on db ------- 3.01s\n",
         ),
     );
     assert_eq!(evidence, EvidenceClass::FactComplete);
@@ -1048,7 +1049,76 @@ fn ansible_playbook_puts_equal_results_on_one_line() {
             "PLAY RECAP\n",
             "web1 : ok=2 changed=1 failed=0 skipped=1\n",
             "web2 : ok=2 failed=1\n",
+            "set retries=0 on db ------- 3.01s\n",
         )
+    );
+}
+
+#[test]
+fn quoted_code_in_reports_keeps_the_lines_that_only_the_report_has() {
+    // Terraform: file content, also behind a comment on its first line.
+    let (stdout, _) = lint_stdout(
+        &[b"terraform", b"plan"],
+        concat!(
+            "  # aws_instance.web must be replaced\n",
+            "-/+ resource \"aws_instance\" \"web\" {\n",
+            "      ~ user_data = <<-EOT # forces replacement\n",
+            "            write_files:\n",
+            "\n",
+            "              - port   = 80\n",
+            "        EOT\n",
+            "    }\n",
+            "\n",
+            "Plan: 1 to add, 0 to change, 1 to destroy.\n",
+        ),
+    );
+    assert!(
+        stdout.contains("            write_files:\n\n              - port   = 80\n        EOT\n"),
+        "{stdout}"
+    );
+
+    // Ty: the line of a label elsewhere, a suggested edit, an error without a place.
+    let (stdout, _) = lint_stdout(
+        &[b"ty", b"check"],
+        concat!(
+            "error[invalid-return-type]: Return type does not match\n",
+            " --> a.py:3:12\n",
+            "  |\n",
+            "2 | def f(a: int) -> str:\n",
+            "  |                  --- Expected `str` because of return type\n",
+            "3 |     return a\n",
+            "  |            ^ expected `str`, found `int`\n",
+            "help: Remove the unused comment\n",
+            "  - x = 1  # ty: ignore\n",
+            "1 + x = 1\n",
+            "\n",
+            "error[io]: Failed to read `b.py`\n",
+            "\n",
+            "Found 2 diagnostics\n",
+        ),
+    );
+    assert_eq!(
+        stdout,
+        concat!(
+            "a.py:3:12: error[invalid-return-type]: Return type does not match\n",
+            "    line 2: Expected `str` because of return type\n",
+            "    expected `str`, found `int`\n",
+            "    help: Remove the unused comment\n",
+            "    - x = 1  # ty: ignore\n",
+            "    + x = 1\n",
+            "error[io]: Failed to read `b.py`\n",
+            "Found 2 diagnostics\n",
+        )
+    );
+
+    // Mypy prints a tab as eight spaces, which hides the real column.
+    let (stdout, _) = lint_stdout(
+        &[b"mypy", b"--pretty", b"tab.py"],
+        "tab.py:2: error: Unsupported operand types  [operator]\n            return 1 + \"a\"\n                       ^~~\nFound 1 error in 1 file (checked 1 source file)\n",
+    );
+    assert_eq!(
+        stdout,
+        "tab.py:2: error: Unsupported operand types  [operator]\n    at \"a\"\nFound 1 error in 1 file (checked 1 source file)\n"
     );
 }
 

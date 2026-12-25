@@ -8,6 +8,7 @@ pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
     if !input[..end].ends_with(&summary) {
         return None;
     }
+    let progress = progress_only(&input[..end], &input[end + 5..]);
     let mut output = Vec::with_capacity(input.len() / 2);
     let mut in_failures = false;
     let mut blank = 0usize;
@@ -37,7 +38,7 @@ pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
                 blank = 0;
                 continue;
             }
-            if text.len() > 1 && text.iter().all(|byte| b".sFExu".contains(byte)) {
+            if progress && is_progress(text) {
                 blank = 0;
                 continue;
             }
@@ -58,9 +59,31 @@ pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
             output.resize(output.len() + blank, b'\n');
         }
         blank = 0;
-        append_line(&mut output, text);
+        // Spaces at the end can be the difference that a failure shows.
+        append_line(&mut output, line.strip_suffix(b"\n").unwrap_or(line));
     }
     Some(output)
+}
+
+fn is_progress(line: &[u8]) -> bool {
+    !line.is_empty() && line.iter().all(|byte| b".sFExu".contains(byte))
+}
+
+/// Reports whether the lines of dots hold one mark for each test that ran.
+/// Otherwise a test printed something that looks the same.
+fn progress_only(report: &[u8], count: &[u8]) -> bool {
+    let marks: usize = report
+        .split(is_newline)
+        .map(<[u8]>::trim_ascii_end)
+        .take_while(|line| !is_ruler(line))
+        .filter(|line| is_progress(line))
+        .map(<[u8]>::len)
+        .sum();
+    let digits = count
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
+    find_subslice(report, b" ... ok").is_none() && count[..digits] == *marks.to_string().as_bytes()
 }
 
 fn is_ruler(line: &[u8]) -> bool {

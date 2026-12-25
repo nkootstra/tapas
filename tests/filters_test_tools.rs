@@ -1191,6 +1191,7 @@ adds numbers ... ok
 test_warn (t.A) ... t.py:10: DeprecationWarning: old api
 ok
 upload ... ok
+...
 test_err (t.A) ... ERROR
 
 {double}
@@ -1200,6 +1201,8 @@ Traceback (most recent call last):
   File \"t.py\", line 9, in test_err
     raise ValueError(\"bad thing\")
 ValueError: bad thing
+- a 
++ a
 
 {single}
 Ran 4 tests in 0.001s
@@ -1217,11 +1220,14 @@ FAILED (errors=1)
 test_warn (t.A) ... t.py:10: DeprecationWarning: old api
 ok
 upload ... ok
+...
 test_err (t.A) ... ERROR
 ERROR: test_err (t.A)
   File \"t.py\", line 9, in test_err
     raise ValueError(\"bad thing\")
 ValueError: bad thing
+- a 
++ a
 Ran 4 tests in 0.001s
 FAILED (errors=1)
 "

@@ -15,6 +15,11 @@ pub(super) fn classify_ansible(input: &[u8]) -> Option<RecognizedStream> {
     let mut lines = input.split(is_newline).peekable();
     while let Some(line) = lines.next() {
         if line.is_empty() {
+            if lines.peek().is_some_and(|next| next.starts_with(b" ")) {
+                // Part of a value that is shown over several lines.
+                results.finish(&mut output);
+                output.push(b'\n');
+            }
             continue;
         }
         if starts_with_any(
@@ -33,7 +38,8 @@ pub(super) fn classify_ansible(input: &[u8]) -> Option<RecognizedStream> {
             append_line(&mut output, line[..line.len() - stars].trim_ascii_end());
             continue;
         }
-        if in_recap {
+        // Callback plugins can print timings below the recap.
+        if in_recap && find_subslice(line, b" : ok=").is_some() {
             append_recap(&mut output, line);
             continue;
         }

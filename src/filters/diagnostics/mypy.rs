@@ -20,9 +20,17 @@ pub(super) fn classify_mypy(input: &[u8]) -> Option<RecognizedStream> {
         }
         if let Some(code) = source.take() {
             if let Some(column) = marked_column(&code, line) {
-                if let Some((place, _)) = findings.last()
-                    && !place.contains(&b':')
-                {
+                let Some((place, _)) = findings.last() else {
+                    continue;
+                };
+                if place.contains(&b':') {
+                    continue;
+                }
+                // Mypy prints a tab as eight spaces, so the column is not
+                // certain behind eight of them. Shows the marked text instead.
+                if code.starts_with(&[b' '; 12]) {
+                    findings.note(&[b"    at ", &marked_text(&code, line)[..]].concat());
+                } else {
                     place.push(b':');
                     place.extend_from_slice(column.to_string().as_bytes());
                 }
@@ -75,6 +83,17 @@ fn marked_column(source: &[u8], line: &[u8]) -> Option<usize> {
     let indent = line.iter().position(|byte| *byte != b' ')?;
     let marked = line[indent] == b'^' && line[indent + 1..].iter().all(|byte| *byte == b'~');
     (marked && indent >= 4 && !source.trim_ascii_start().starts_with(b"...")).then(|| indent - 3)
+}
+
+/// The part of the source line above `^~~~`.
+fn marked_text(source: &[u8], line: &[u8]) -> Vec<u8> {
+    let length = line.trim_ascii().len();
+    String::from_utf8_lossy(source)
+        .chars()
+        .skip(line.len() - length)
+        .take(length)
+        .collect::<String>()
+        .into_bytes()
 }
 
 fn diagnostic(line: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {

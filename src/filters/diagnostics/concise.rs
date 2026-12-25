@@ -48,6 +48,14 @@ pub(super) fn classify_pyright(input: &[u8]) -> Option<RecognizedStream> {
         if let Some((place, text)) = finding(line, header) {
             findings.add(header, &place, &text);
             in_finding = true;
+        } else if !header.is_empty()
+            && line
+                .strip_prefix(header)
+                .is_some_and(|rest| rest.starts_with(b" - "))
+        {
+            // An error about the whole file has no place.
+            findings.line(line.trim_ascii_start());
+            in_finding = false;
         } else if lines
             .peek()
             .is_some_and(|next| finding(next, line).is_some())
@@ -134,6 +142,7 @@ fn column(source: &[u8], width: usize) -> usize {
 pub(super) fn classify_yamllint(input: &[u8]) -> Option<RecognizedStream> {
     let mut findings = Findings::default();
     let mut path = Vec::new();
+    let mut has_rows = false;
     for raw in input.split(is_newline) {
         let clean = strip_ansi_csi(raw);
         let line = clean.trim_ascii_end();
@@ -141,9 +150,14 @@ pub(super) fn classify_yamllint(input: &[u8]) -> Option<RecognizedStream> {
             if split_location(line, true).is_some() && !findings.found {
                 return classify_concise(input);
             }
+            if !has_rows && !path.is_empty() {
+                findings.line(&path);
+            }
             path = line.to_vec();
+            has_rows = false;
             continue;
         };
+        has_rows = true;
         let place = row.iter().position(|byte| *byte == b' ')?;
         let text = row[place..].trim_ascii_start();
         let level = text.iter().position(|byte| *byte == b' ')?;
@@ -173,11 +187,16 @@ pub(super) fn classify_markdownlint(input: &[u8]) -> Option<RecognizedStream> {
         let clean = strip_ansi_csi(raw);
         let line = clean.trim_ascii_end();
         let finding = line.iter().enumerate().find_map(|(index, byte)| {
+            if *byte != b':' || index == 0 {
+                return None;
+            }
             let rest = &line[index + 1..];
+            // Two numbers and a colon. The limit keeps odd long lines fast.
             let end = rest
                 .iter()
+                .take(24)
                 .position(|byte| !byte.is_ascii_digit() && *byte != b':')?;
-            (*byte == b':' && index > 0 && rest[0].is_ascii_digit() && rest[end] == b' ')
+            (rest[0].is_ascii_digit() && rest[end] == b' ')
                 .then(|| (&line[..index], &rest[..end], &rest[end + 1..]))
         });
         if let Some((path, place, text)) = finding {
@@ -196,36 +215,74 @@ pub(super) fn classify_markdownlint(input: &[u8]) -> Option<RecognizedStream> {
 pub(super) fn classify_ty(input: &[u8]) -> Option<RecognizedStream> {
     let mut findings = Findings::default();
     let mut header = Vec::new();
+    // The line number of the last place, and of the last quoted line.
+    let (mut place_row, mut source_row) = (Vec::new(), Vec::new());
     for raw in input.split(is_newline) {
         let clean = strip_ansi_csi(raw);
         let line = clean.trim_ascii_end();
         let text = line.trim_ascii_start();
-        if let Some(place) = text.strip_prefix(b"--> ") {
+        if let Some(target) = text.strip_prefix(b"--> ") {
+            let place = [target, b":"].concat();
+            let located = split_location(&place, true);
+            place_row = located.map_or_else(Vec::new, |(_, place, _)| row(place).to_vec());
             if header.is_empty() {
-                findings.append_to_note(place);
+                findings.append_to_note(target);
             } else {
-                let place = [place, b":"].concat();
-                let (path, place, _) = split_location(&place, true)?;
+                let (path, place, _) = located?;
                 findings.add(path, place, &header);
                 header.clear();
             }
-        } else if starts_with_any(line, &[b"error[".as_slice(), b"warning[", b"info["]) {
+            continue;
+        }
+        let is_header = starts_with_any(line, &[b"error[".as_slice(), b"warning[", b"info["]);
+        if !header.is_empty() && !line.is_empty() {
+            // This one has no place.
+            findings.line(&header);
+            header.clear();
+        }
+        if is_header {
             header = line.to_vec();
-        } else if let Some(label) = frame_label(line) {
-            if !label.is_empty() {
-                findings.note(&[b"    ", label].concat());
+        } else if let Some(frame) = Frame::parse(line) {
+            if !frame.row.is_empty() {
+                source_row = frame.row.to_vec();
+            } else if frame.label.is_empty() {
+                // Only markers.
+            } else if source_row == place_row {
+                findings.note(&[b"    ", frame.label].concat());
+            } else {
+                findings.note(&[b"    line ", &source_row[..], b": ", frame.label].concat());
             }
-        } else if header.is_empty() && starts_with_any(line, &[b"info: ".as_slice(), b"help: "]) {
+        } else if let Some(edit) = suggested_edit(line) {
+            findings.note(&[b"    ", edit].concat());
+        } else if starts_with_any(line, &[b"info: ".as_slice(), b"help: "]) {
             findings.note(&[b"    ", line].concat());
         } else if split_location(line, true).is_some() && !findings.found {
             return classify_concise(input);
+        } else if text == b"..." {
+            // Source left out between two quoted lines.
         } else if !line.is_empty() {
             findings.line(line);
         }
     }
+    if !header.is_empty() {
+        findings.line(&header);
+    }
     findings
         .found
         .then(|| RecognizedStream::Diagnostics(findings.finish()))
+}
+
+/// The line number in `12:7`.
+fn row(place: &[u8]) -> &[u8] {
+    place.split(|byte| *byte == b':').next().unwrap_or(place)
+}
+
+/// `- old` or `+ new` from a line such as `12 + new`.
+fn suggested_edit(line: &[u8]) -> Option<&[u8]> {
+    let line = line.trim_ascii_start();
+    let digits = line.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let edit = line[digits..].trim_ascii_start();
+    starts_with_any(edit, &[b"- ".as_slice(), b"+ "]).then_some(edit)
 }
 
 /// Clang and gcc print `path:line:column: error: text` with the source below
@@ -234,6 +291,8 @@ pub(super) fn classify_compiler(input: &[u8]) -> Option<RecognizedStream> {
     let mut findings = Findings::default();
     // The file of the error or warning that notes and labels belong to.
     let mut current = None;
+    // Where the `|` of the quoted source stands. Test output can look the same.
+    let mut gutter = None;
     for raw in input.strip_suffix(b"\n").unwrap_or(input).split(is_newline) {
         let clean = strip_ansi_csi(raw);
         let line = clean.trim_ascii_end();
@@ -248,6 +307,7 @@ pub(super) fn classify_compiler(input: &[u8]) -> Option<RecognizedStream> {
                 ],
             )
         {
+            gutter = None;
             match &current {
                 Some(current) if text.starts_with(b" note: ") => {
                     let path = if current == path { &b""[..] } else { path };
@@ -260,10 +320,11 @@ pub(super) fn classify_compiler(input: &[u8]) -> Option<RecognizedStream> {
                 }
             }
         } else if current.is_some()
-            && let Some(label) = frame_label(line)
+            && let Some(frame) = Frame::parse(line)
+            && *gutter.get_or_insert(frame.gutter) == frame.gutter
         {
-            if !label.is_empty() {
-                findings.note(&[b"    | ", label].concat());
+            if !frame.label.is_empty() {
+                findings.note(&[b"    | ", frame.label].concat());
             }
         } else {
             findings.line(&clean);
@@ -275,22 +336,39 @@ pub(super) fn classify_compiler(input: &[u8]) -> Option<RecognizedStream> {
         .then(|| RecognizedStream::Diagnostics(findings.finish()))
 }
 
-/// The words in a line of quoted source, such as `  |  ^^^ Expected int`. The
-/// source itself (`12 | code`) has none.
-fn frame_label(line: &[u8]) -> Option<&[u8]> {
-    let line = line.trim_ascii_start();
-    let digits = line.iter().take_while(|byte| byte.is_ascii_digit()).count();
-    let rest = line[digits..].trim_ascii_start();
-    if digits > 0 && starts_with_any(rest, &[b"- ".as_slice(), b"+ "]) || rest == b"..." {
-        return Some(b"");
+/// A line of quoted source: `12 | code`, or `   |  ^^^ Expected int` below it.
+struct Frame<'a> {
+    /// The line number. Lines with markers have none.
+    row: &'a [u8],
+    /// The column of the `|`.
+    gutter: usize,
+    /// The words behind the markers.
+    label: &'a [u8],
+}
+
+impl<'a> Frame<'a> {
+    fn parse(line: &'a [u8]) -> Option<Self> {
+        let gutter = line
+            .iter()
+            .position(|byte| !byte.is_ascii_digit() && *byte != b' ')
+            .filter(|gutter| line[*gutter] == b'|')?;
+        let row = line[..gutter].trim_ascii();
+        if !row.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        let mut label = &b""[..];
+        if row.is_empty() {
+            label = line[gutter + 1..].trim_ascii_start();
+            // A suggested `->` is no marker.
+            while !label.is_empty() {
+                let end = label.iter().position(|byte| *byte == b' ');
+                let word = &label[..end.unwrap_or(label.len())];
+                if !word.iter().all(|byte| b"|/_^~-".contains(byte)) {
+                    break;
+                }
+                label = label[word.len()..].trim_ascii_start();
+            }
+        }
+        Some(Self { row, gutter, label })
     }
-    let rest = rest.strip_prefix(b"|")?;
-    if digits > 0 {
-        return Some(b"");
-    }
-    let markers = rest
-        .iter()
-        .take_while(|byte| b" |/_^~-".contains(byte))
-        .count();
-    Some(&rest[markers..])
 }
