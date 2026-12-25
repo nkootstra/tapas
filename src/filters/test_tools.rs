@@ -94,6 +94,7 @@ fn compact_tools_of(script: Script, input: &[u8]) -> Vec<u8> {
     for compact in [
         // Finds the feature combinations that printed nothing but cargo's progress.
         checks::compact_in_script,
+        diagnostics::compact_lint_reports,
         pytest::compact_passed,
         pytest::compact_failed,
         traceback::compact_repeated,
@@ -468,7 +469,7 @@ mod tsc;
 mod unittest;
 
 use super::build::{apple, dotnet, java, maven_script, sphinx};
-use super::diagnostics::{checks, codeql};
+use super::diagnostics::{self, checks, codeql};
 use super::infra::dependabot;
 use super::package::apt;
 use cargo::{apply_cargo_test, matches_cargo_test};

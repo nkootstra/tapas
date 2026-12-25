@@ -1296,3 +1296,50 @@ fn biome_reports_are_shortened_in_color_and_inside_scripts() {
         format!("$ biome ci && build\n{short}{other}")
     );
 }
+
+#[test]
+fn task_runners_shorten_each_lint_report_and_keep_one_with_unknown_lines() {
+    let ruff = "F401 [*] `os` imported but unused\n --> a.py:1:8\n  |\n1 | import os\n  |        ^^\n  |\n\
+                help: Remove unused import\n  |\n  - import os\n  |\n\nFound 1 error.\n";
+    let mypy = "a.py:5: error: Bad type  [operator]\na.py:9: error: Bad name  [name-defined]\n\
+                Found 2 errors in 1 file (checked 3 source files)\n";
+    let pyright = "/r/a.py\n  /r/a.py:5:9 - error: Bad type (reportCall)\n\
+                   1 error, 0 warnings, 0 informations \n";
+    let golangci = "a.go:4:2: unused variable (govet)\n\tx := 1\n\t^\n1 issues:\n* govet: 1\n";
+    let mixed = "b.py:5: error: Bad type  [operator]\nplugin crashed\n\
+                 Found 1 error in 1 file (checked 1 source file)\n";
+    let short_ruff = "F401 [*] `os` imported but unused\n--> a.py:1:8\n\
+                      help: Remove unused import\nFound 1 error.\n";
+    let report = format!("ruff check\n{ruff}mypy .\n{mypy}{pyright}{golangci}{mixed}make: done\n");
+    let output = tapas::filters::build::dispatch_streams_argv(
+        &[b"make", b"lint"],
+        report.as_bytes(),
+        b"",
+        2,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "ruff check\n{short_ruff}mypy .\n\
+             a.py\n  5 error: Bad type  [operator]\n  9 error: Bad name  [name-defined]\n\
+             Found 2 errors in 1 file (checked 3 source files)\n\
+             /r/a.py:5:9: error: Bad type (reportCall)\n1 error, 0 warnings, 0 informations \n\
+             a.go:4:2: unused variable (govet)\n1 issues:\n* govet: 1\n{mixed}make: done\n"
+        )
+    );
+
+    let hooks = format!(
+        "ruff.....................................................................Failed\n\
+         - hook id: ruff\n- exit code: 1\n\n{ruff}\n\
+         mypy.....................................................................Passed\n"
+    );
+    let output =
+        diagnostics::dispatch_streams_argv(&[b"pre-commit"], hooks.as_bytes(), b"", 1, false)
+            .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("ruff Failed\n- hook id: ruff\n- exit code: 1\n{short_ruff}passed: 1 hook\n")
+    );
+}

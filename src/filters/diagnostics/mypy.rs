@@ -100,7 +100,7 @@ fn marked_text(source: &[u8], line: &[u8]) -> Vec<u8> {
     text.into_bytes()
 }
 
-fn diagnostic(line: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
+pub(super) fn diagnostic(line: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
     let (path, place, body) = split_location(line, false)?;
     let body = body.trim_ascii_start();
     starts_with_any(body, &[b"error:".as_slice(), b"note:", b"warning:"])

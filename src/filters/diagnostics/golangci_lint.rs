@@ -44,7 +44,7 @@ pub(super) fn classify_golangci_lint(input: &[u8]) -> Option<RecognizedStream> {
         .then(|| RecognizedStream::Diagnostics(findings.finish()))
 }
 
-fn diagnostic(line: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
+pub(super) fn diagnostic(line: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
     let (path, place, body) = split_location(line, false)?;
     let body = body.trim_ascii_start();
     let named = body
@@ -80,7 +80,7 @@ fn is_info(line: &[u8]) -> bool {
     )
 }
 
-fn is_summary(line: &[u8]) -> bool {
+pub(super) fn is_summary(line: &[u8]) -> bool {
     line.strip_suffix(b" issues:")
         .is_some_and(|count| !count.is_empty() && count.iter().all(u8::is_ascii_digit))
 }
