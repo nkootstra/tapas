@@ -58,6 +58,7 @@
     "markdownlint": "tests/filters_diagnostics.rs::yamllint_and_markdownlint_name_each_file_once",
     "ty": "tests/filters_diagnostics.rs::ty_reports_keep_the_labels_and_drop_the_source",
     "compiler": "tests/filters_diagnostics.rs::compiler_reports_keep_suggestions_and_drop_the_source",
+    "ansible": "tests/filters_diagnostics.rs::ansible_playbook_puts_equal_results_on_one_line",
     "rubocop": "tests/filters_diagnostics.rs::rubocop_keeps_offenses_and_summary",
     "rake": "tests/filters_build.rs::rake_only_compacts_recognizable_metadata_routes",
     "dotnet_build": "tests/filters_build.rs::dotnet_build_test_format_and_restore_match_the_pinned_oracles",

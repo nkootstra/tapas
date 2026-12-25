@@ -3,6 +3,7 @@ use super::{
     command_basename,
 };
 
+mod ansible;
 mod biome;
 mod concise;
 mod findings;
@@ -15,6 +16,7 @@ mod prettier;
 mod rubocop;
 mod ruff;
 
+use ansible::classify_ansible;
 use biome::classify_biome;
 pub(in crate::filters) use biome::{compact_biome_diagnostics, has_biome_report};
 use concise::{
@@ -127,6 +129,7 @@ pub(crate) fn dispatch_streams_decision(
         b"rubocop" => Some((false, classify_rubocop)),
         b"flake8" | b"pylint" | b"oxlint" => Some((false, classify_concise)),
         b"pyright" | b"basedpyright" => Some((false, classify_pyright)),
+        b"ansible-playbook" => Some((false, classify_ansible)),
         b"yamllint" => Some((false, classify_yamllint)),
         b"markdownlint" | b"markdownlint-cli2" => Some((false, classify_markdownlint)),
         b"ty" => Some((false, classify_ty)),

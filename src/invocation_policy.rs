@@ -502,7 +502,7 @@ fn is_diagnostics(command: &[u8]) -> bool {
     is_word(
         b"mypy ruff eslint biome pre-commit prettier terraform tofu flake8 pylint pyright \
             basedpyright oxlint shellcheck stylelint yamllint markdownlint markdownlint-cli2 ty \
-            cc c++ gcc g++ clang clang++",
+            cc c++ gcc g++ clang clang++ ansible-playbook",
         command,
     )
 }
