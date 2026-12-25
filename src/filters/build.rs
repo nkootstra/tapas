@@ -47,7 +47,7 @@ pub(crate) fn dispatch_streams_decision(
     if is_task_runner(command)
         || matches!(
             command,
-            b"bundle" | b"deno" | b"lerna" | b"nx" | b"sphinx-build"
+            b"bundle" | b"deno" | b"lerna" | b"nx" | b"pdm" | b"poetry" | b"sphinx-build"
         )
         || command == b"cmake" && arg1 == b"--build"
     {
@@ -281,7 +281,7 @@ fn dispatch_known(
             &compact_maven,
         ));
     }
-    if matches!(command, b"poetry" | b"pnpm" | b"npx" | b"bunx")
+    if matches!(command, b"pnpm" | b"npx" | b"bunx")
         && (has_package_prelude(stdout) || has_package_prelude(stderr))
     {
         return Ok(StreamFilterDecision::compact_single_stream(

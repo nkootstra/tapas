@@ -102,7 +102,7 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
         )
     } else if command == b"uvx" {
         unwrap_direct(argv, 1, UVX_VALUE, UV_BOOLEAN, b"")
-    } else if command == b"poetry" {
+    } else if command == b"poetry" && has_any_arg(argv, b"run") {
         unwrap_subcommand(
             argv,
             1,
@@ -258,6 +258,16 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
             subcommand,
             b"exec install update add check --version --help",
         );
+    }
+    if command == b"poetry" && is_any(subcommand, b"init new shell publish self")
+        || command == b"pdm"
+            && !is_any(
+                subcommand,
+                b"install sync add update remove lock run list outdated --version --help",
+            )
+    {
+        // Commands that ask questions, and the project's own `pdm NAME`.
+        return true;
     }
     if command == b"deno" && !is_any(subcommand, b"test task --version --help") {
         // Anything else can be a program or the REPL.

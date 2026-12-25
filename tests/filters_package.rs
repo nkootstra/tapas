@@ -870,6 +870,15 @@ fn scripts_leave_out_installed_packages_unless_something_follows_them() {
         \x20 - Installing psr/log (3.0.2): Extracting archive\n\
         \x20 - Installing acme/hooks (1.0.0): Extracting archive\n\
         Generating autoload files\n\
+        poetry install\n\
+        Package operations: 3 installs, 1 update, 0 removals\n\
+        \x20 \x1b[34;1m-\x1b[39;22m \x1b[39mInstalling \x1b[36mcertifi\x1b[39m (\x1b[32m2026.11.20\x1b[39m)\n\
+        \x20 - Updating idna (3.21 -> 3.22)\n\
+        \x20 - Installing h11 (0.16.0)\n\
+        \x20 - Installing rich (15.0.0)\n\
+        pdm install\n\
+        \x20 \u{2714} Install h11 0.16.0 successful\n\
+        \x20 \u{2716} Install lxml 6.0.0 failed\n\
         bundle install\n\
         Fetching gem metadata from https://rubygems.org/..\n\
         Using rake 13.2.1\n\
@@ -898,6 +907,14 @@ fn scripts_leave_out_installed_packages_unless_something_follows_them() {
         Package operations: 2 installs, 0 updates, 0 removals\n\
         \x20 - Installing acme/hooks (1.0.0): Extracting archive\n\
         Generating autoload files\n\
+        poetry install\n\
+        Package operations: 3 installs, 1 update, 0 removals\n\
+        \x20 - Installing certifi (2026.11.20)\n\
+        \x20 - Updating idna (3.21 -> 3.22)\n\
+        \x20 - Installing rich (15.0.0)\n\
+        pdm install\n\
+        \x20 \u{2714} Install h11 0.16.0 successful\n\
+        \x20 \u{2716} Install lxml 6.0.0 failed\n\
         bundle install\n\
         Fetching gem metadata from https://rubygems.org/..\n\
         Installing pg 1.5.9 with native extensions\n\

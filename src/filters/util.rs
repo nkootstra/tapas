@@ -130,7 +130,8 @@ pub(crate) fn drop_steps(
     let mut output = Vec::with_capacity(input.len());
     let mut step: Option<&[u8]> = None;
     for line in input.split_inclusive(super::is_newline) {
-        let text = line.trim_ascii_end();
+        let clean = strip_ansi(line);
+        let text = clean.trim_ascii_end();
         if is_step(text) {
             step = Some(line);
         } else if !is_progress(text) {
