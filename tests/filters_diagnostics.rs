@@ -452,6 +452,21 @@ fn prettier_colored_check_and_write_modes_match_compact_contract() {
     assert!(contains(&check.stderr, b"Code style issues found"));
     assert!(!check.stderr.contains(&0x1b));
 
+    let broken = "Checking formatting...\nInvalid configuration for file \"/r/.prettierrc\":\n\
+                  [warn] a.ts\n[warn] Code style issues found in the above file.\n";
+    let output = diagnostics::dispatch_streams_argv(
+        &[b"prettier", b"--check", b"."],
+        b"",
+        broken.as_bytes(),
+        1,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        broken.replace("Checking formatting...\n", "")
+    );
+
     let write = fixture("prettier_write.txt");
     let output =
         diagnostics::dispatch_streams_argv(&[b"prettier", b"--write", b"."], &write, b"", 0, false)
