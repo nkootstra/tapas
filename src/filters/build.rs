@@ -306,7 +306,7 @@ mod docker;
 pub(super) mod dotnet;
 mod exact;
 mod frontend;
-mod java;
+pub(super) mod java;
 mod native;
 mod package_tool;
 mod prisma;
