@@ -121,6 +121,7 @@ fn compact_tools_of(script: Script, input: &[u8]) -> Vec<u8> {
         pytest::compact_passed,
         pytest::compact_failed,
         traceback::compact_repeated,
+        backtrace::compact,
     ] {
         if let Some(compacted) = compact(&output) {
             output = compacted;
@@ -497,6 +498,7 @@ fn compact_owned_streams(
     StreamFilterDecision::Applied(output)
 }
 
+mod backtrace;
 pub(super) mod cargo;
 mod catalog_routes;
 mod deno;
