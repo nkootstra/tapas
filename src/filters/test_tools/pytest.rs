@@ -137,6 +137,7 @@ fn compact_report(stdout: &[u8], original: &[u8], has_stderr: bool) -> Option<Ve
         return compact_quiet(stdout, passes?, clean);
     }
     let layout = complete_file_progress(lines.clone(), passes);
+    let finished = finished_in_workers(stdout);
     let mut output = Vec::with_capacity(stdout.len());
     let mut collected = false;
     let mut in_details = false;
@@ -151,6 +152,13 @@ fn compact_report(stdout: &[u8], original: &[u8], has_stderr: bool) -> Option<Ve
             if in_details {
                 trailing = true;
             } else {
+                // The parts of a test that passed, and the line with which a
+                // worker starts one.
+                if matches!(test_row(line), Some((b"SUBPASSED", _)))
+                    || finished.binary_search(&line.trim_ascii_end()).is_ok()
+                {
+                    continue;
+                }
                 // Session-finish hooks can print examples of passing rows.
                 in_details = line.ends_with(b"[100%]");
                 let passing = if let Some(layout) = layout {
@@ -207,10 +215,28 @@ fn has_pytest_success(input: &[u8]) -> bool {
     let stripped = strip_ansi(last);
     let line = trim_bytes(stripped.trim_ascii(), |b| matches!(b, b'=' | b' '));
     let digits = line.iter().take_while(|b| b.is_ascii_digit()).count();
-    let Some(duration) = line[digits..]
-        .strip_prefix(b" passed in ")
-        .and_then(|tail| tail.strip_suffix(b"s"))
-    else {
+    let Some(tail) = line[digits..].strip_prefix(b" passed") else {
+        return false;
+    };
+    let tail = match tail.strip_prefix(b", ") {
+        Some(subtests) => {
+            let digits = subtests.iter().take_while(|b| b.is_ascii_digit()).count();
+            let name = &subtests[digits..];
+            name.strip_prefix(b" subtests passed")
+                .or_else(|| name.strip_prefix(b" subtest passed"))
+                .unwrap_or_default()
+        }
+        None => tail,
+    };
+    let Some(duration) = tail.strip_prefix(b" in ") else {
+        return false;
+    };
+    // `75.31s (0:01:15)`
+    let duration = duration
+        .strip_suffix(b")")
+        .and_then(|long| Some(&long[..find_subslice(long, b" (")?]))
+        .unwrap_or(duration);
+    let Some(duration) = duration.strip_suffix(b"s") else {
         return false;
     };
     line[..digits].iter().any(|b| *b != b'0')
@@ -219,7 +245,12 @@ fn has_pytest_success(input: &[u8]) -> bool {
 }
 
 fn collection_line(line: &[u8]) -> bool {
-    line.starts_with(b"collecting ... collected ") || line.starts_with(b"collected ")
+    line.starts_with(b"collecting ... collected ")
+        || line.starts_with(b"collected ")
+        // `8 workers [120 items]`
+        || line.first().is_some_and(u8::is_ascii_digit)
+            && contains_any(line, &[b" worker [", b" workers ["])
+            && (line.ends_with(b" items]") || line.ends_with(b" item]"))
 }
 
 #[derive(Clone, Copy)]
@@ -287,11 +318,53 @@ fn progress_body(line: &[u8]) -> Option<&[u8]> {
 // Verbose progress rows can follow a failure without a separating blank
 // line. Only discard a complete passing row within the test run.
 fn passing_progress(line: &[u8]) -> bool {
-    let Some(node) = progress_body(line).and_then(|body| body.strip_suffix(b" PASSED")) else {
-        return false;
+    matches!(test_row(line), Some((b"PASSED" | b"SUBPASSED", _)))
+}
+
+/// The result and test of a verbose row: `a.py::test_one PASSED [ 50%]`, or
+/// `[gw0] [ 50%] PASSED a.py::test_one` from a worker of pytest-xdist. The
+/// classic progress style has no percentages.
+fn test_row(line: &[u8]) -> Option<(&[u8], &[u8])> {
+    const RESULTS: [&[u8]; 4] = [b"PASSED", b"SUBPASSED", b"FAILED", b"ERROR"];
+    let is_test = |test: &[u8]| {
+        find_subslice(test, b".py::")
+            .is_some_and(|end| end > 0 && !test[..end].iter().any(u8::is_ascii_whitespace))
     };
-    find_subslice(node, b".py::")
-        .is_some_and(|end| end > 0 && !node[..end].iter().any(u8::is_ascii_whitespace))
+    if let Some(worker) = line.strip_prefix(b"[gw") {
+        let row = &worker[worker.iter().position(|b| *b == b']')? + 1..];
+        let row = row.trim_ascii();
+        let row = match row.iter().position(|b| *b == b']') {
+            Some(end) if progress_body(&row[..=end]) == Some(b"") => row[end + 1..].trim_ascii(),
+            _ => row,
+        };
+        let result = row.iter().position(|b| !b.is_ascii_uppercase())?;
+        let (result, test) = (&row[..result], row[result..].trim_ascii());
+        // What a part of a test is about stands before the test.
+        let known = result == b"SUBPASSED" && find_subslice(test, b".py::").is_some()
+            || RESULTS.contains(&result) && is_test(test);
+        return known.then_some((result, test));
+    }
+    let body = progress_body(line).unwrap_or(line);
+    if let Some(end) = find_subslice(body, b" SUBPASSED") {
+        let about = &body[end + b" SUBPASSED".len()..];
+        return (is_test(&body[..end]) && matches!(about, [] | [b'[' | b' ' | b'(', ..]))
+            .then_some((b"SUBPASSED", &body[..end]));
+    }
+    let space = body.iter().rposition(|b| *b == b' ')?;
+    let (test, result) = (&body[..space], &body[space + 1..]);
+    (RESULTS.contains(&result) && is_test(test)).then_some((result, test))
+}
+
+/// The tests that a worker of pytest-xdist finished, sorted. It prints the name
+/// of a test when it starts one, so a name without a result can be a hang.
+fn finished_in_workers(input: &[u8]) -> Vec<&[u8]> {
+    let mut finished: Vec<_> = input
+        .split(is_newline)
+        .filter(|line| line.starts_with(b"[gw"))
+        .filter_map(|line| Some(test_row(line)?.1))
+        .collect();
+    finished.sort_unstable();
+    finished
 }
 
 // Quiet reports have no session header. Only discard plain progress before
@@ -346,6 +419,7 @@ fn compact_failures(input: &[u8]) -> Vec<u8> {
     }
     reported.sort_unstable();
     reasons.sort_unstable();
+    let finished = finished_in_workers(&text);
 
     let mut output = Vec::with_capacity(text.len());
     let mut running = true;
@@ -393,7 +467,11 @@ fn compact_failures(input: &[u8]) -> Vec<u8> {
             append_line(&mut output, line);
             continue;
         }
-        if running && (line.starts_with(b"cachedir: ") || is_repeated_progress(line, &reported)) {
+        if running
+            && (line.starts_with(b"cachedir: ")
+                || is_repeated_progress(line, &reported)
+                || finished.binary_search(&line).is_ok())
+        {
             continue;
         }
         if line == b"E"
@@ -599,17 +677,12 @@ fn is_shown(reason: &[u8], reasons: &[&[u8]]) -> bool {
 
 /// Progress of passing tests, and of failing tests that the summary lists.
 fn is_repeated_progress(line: &[u8], reported: &[&[u8]]) -> bool {
-    if passing_progress(line) {
-        return true;
+    match test_row(line) {
+        Some((b"FAILED" | b"ERROR", test)) => return reported.binary_search(&test).is_ok(),
+        Some(_) => return true,
+        None => {}
     }
-    // The classic progress style has no percentages.
     let body = progress_body(line).unwrap_or(line);
-    if let Some(test) = body
-        .strip_suffix(b" FAILED")
-        .or_else(|| body.strip_suffix(b" ERROR"))
-    {
-        return reported.binary_search(&test).is_ok();
-    }
     let marks = match body.iter().position(|b| b.is_ascii_whitespace()) {
         Some(space) if body[..space].ends_with(b".py") => &body[space + 1..],
         Some(_) => return false,
