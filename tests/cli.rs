@@ -330,8 +330,8 @@ fn filters_report_the_canonical_commands_and_runners() {
 
 #[test]
 fn expanded_catalog_reports_and_rewrites_the_supported_commands() {
-    assert_eq!(tapas::catalog::AUTO_WRAP_COMMANDS.len(), 99);
-    assert_eq!(tapas::catalog::WRAPPER_COMMANDS.len(), 109);
+    assert_eq!(tapas::catalog::AUTO_WRAP_COMMANDS.len(), 102);
+    assert_eq!(tapas::catalog::WRAPPER_COMMANDS.len(), 112);
     let filters = tapas(&["--filters"]);
     let filters = String::from_utf8(filters.stdout).expect("UTF-8 filters");
     for command in [
