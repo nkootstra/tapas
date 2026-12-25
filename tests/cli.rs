@@ -275,6 +275,7 @@ fn filters_report_the_canonical_commands_and_runners() {
         "pnpm exec",
         "poetry run",
         "python -m",
+        "timeout",
         "uv run",
         "uvx",
     ] {
@@ -993,6 +994,7 @@ fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
         for marked in [
             "cd web && @cargo test",
             "cd 'my dir' &&  @git status",
+            "@timeout 60 cargo test; timeout 5 unknown-tool; timeout $T git log",
             "cd $HOME/x && @npx vitest run",
             "@git status && @git diff; @ls -la || @cargo test",
             "@git status;\n\n  @git diff\n",
@@ -1180,6 +1182,7 @@ fn claude_and_opencode_hooks_shorten_reports_after_tail() {
                 "npm test -- 'a | b'",
                 "; echo done",
             ),
+            ("timeout 9 npm test | tail -9", "timeout 9 npm test", ""),
             (
                 "npx vitest run src/*.ts 2>&1 | grep -v skip | head -60",
                 "npx vitest run src/*.ts",

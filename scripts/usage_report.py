@@ -691,6 +691,18 @@ def _runner_step(
             values={"--package", "--cwd"},
             booleans={"--bun", "--no-install", "--silent", "--help", "--version"},
         )
+    elif command in {"timeout", "gtimeout"} and "timeout" in declared:
+        runner = "timeout"
+        index = _scan_runner_options(
+            arguments,
+            0,
+            values={"-k", "--kill-after", "-s", "--signal"},
+            booleans={
+                "-f", "--foreground", "-p", "--preserve-status", "-v", "--verbose",
+            },
+        )
+        # The duration stands before the command.
+        index = None if index is None else index + 1
     if runner is None:
         return None
     if index is None or index >= len(arguments) or arguments[index].startswith("-"):

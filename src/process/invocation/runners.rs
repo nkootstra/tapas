@@ -21,6 +21,30 @@ pub(super) fn unwrap_direct<'a>(
     tool_slice(argv, index)
 }
 
+/// `timeout -k 5 1.5m cargo test` runs `cargo test`.
+pub(super) fn unwrap_timeout(argv: &[OsString]) -> Option<&[OsString]> {
+    let index = scan_options(
+        argv,
+        1,
+        b"-k --kill-after -s --signal",
+        b"-f --foreground -p --preserve-status -v --verbose",
+        b"",
+        None,
+    )?;
+    let duration = bytes(argv.get(index)?);
+    let number = duration
+        .strip_suffix(b"s")
+        .or_else(|| duration.strip_suffix(b"m"))
+        .or_else(|| duration.strip_suffix(b"h"))
+        .or_else(|| duration.strip_suffix(b"d"))
+        .unwrap_or(duration);
+    let is_number = !number.is_empty()
+        && number
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || *byte == b'.');
+    is_number.then(|| tool_slice(argv, index + 1)).flatten()
+}
+
 pub(super) fn unwrap_subcommand<'a>(
     argv: &'a [OsString],
     start: usize,
