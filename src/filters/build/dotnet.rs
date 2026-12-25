@@ -1,5 +1,5 @@
 use crate::filters::{is_newline, starts_with_any};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn compact_dotnet(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let (mut output, stderr) = compact(stdout, stderr);
@@ -23,6 +23,7 @@ pub(in crate::filters) fn compact(stdout: &[u8], stderr: &[u8]) -> (Vec<u8>, Vec
         b"Build FAILED.",
         b"Passed!",
         b"Failed!",
+        PLATFORM_SUMMARY,
     ]
     .iter()
     .any(|result| find_subslice(stdout, result).is_some());
@@ -64,7 +65,19 @@ pub(in crate::filters) fn compact(stdout: &[u8], stderr: &[u8]) -> (Vec<u8>, Vec
         }
         output
     };
-    (compact(stdout), compact(stderr))
+    let platform = compact_platform(stdout);
+    (
+        compact(platform.as_deref().unwrap_or(stdout)),
+        compact(stderr),
+    )
+}
+
+/// Shortens what `dotnet` printed in a script.
+pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
+    [PLATFORM_SUMMARY, b"Test run for ", b"proj]"]
+        .iter()
+        .any(|mark| find_subslice(input, mark).is_some())
+        .then(|| compact(input, b"").0)
 }
 
 /// Leaves out the documentation link, which the code names, and the project when
@@ -108,6 +121,65 @@ fn short_message(line: &[u8]) -> Vec<u8> {
     output
 }
 
+/// Microsoft's testing platform prints three lines for each skipped test: its
+/// name, the reason and the assembly. Counts tests with the same reason before
+/// the summary, which has the total. `None` for output without its summary.
+fn compact_platform(input: &[u8]) -> Option<Vec<u8>> {
+    find_subslice(input, PLATFORM_SUMMARY)?;
+    let mut assemblies = HashSet::new();
+    for line in input.split(is_newline) {
+        assemblies.extend(line.strip_prefix(b"Running tests from "));
+    }
+    let mut output = Vec::with_capacity(input.len());
+    let mut skipped = Vec::<(&[u8], usize, &[u8])>::new();
+    let mut places = HashMap::new();
+    let mut lines = input.split(is_newline).peekable();
+    while let Some(line) = lines.next() {
+        if let Some(name) = line.strip_prefix(b"skipped ") {
+            let mut detail = lines.clone();
+            let reason = detail.next().unwrap_or_default();
+            if detail.next().is_some_and(|line| line.starts_with(FROM)) {
+                lines = detail;
+                let at = *places.entry(reason).or_insert_with(|| {
+                    skipped.push((reason, 0, name));
+                    skipped.len() - 1
+                });
+                skipped[at].1 += 1;
+                continue;
+            }
+        }
+        if line.starts_with(PLATFORM_SUMMARY) {
+            places.clear();
+            for (reason, count, name) in skipped.drain(..) {
+                let name = if count == 1 {
+                    name.to_vec()
+                } else {
+                    format!("{count} tests").into_bytes()
+                };
+                append_line(
+                    &mut output,
+                    &[b"skipped ", &name[..], b": ", trim_ascii(reason)].concat(),
+                );
+            }
+        }
+        // With one assembly, its name is already above the tests.
+        if assemblies.len() == 1
+            && line
+                .strip_prefix(FROM)
+                .is_some_and(|name| assemblies.contains(name))
+        {
+            continue;
+        }
+        if lines.peek().is_some() || !line.is_empty() {
+            append_line(&mut output, line);
+        }
+    }
+    Some(output)
+}
+
+const PLATFORM_SUMMARY: &[u8] = b"Test run summary: ";
+const FROM: &[u8] = b"  from ";
+
 fn is_dotnet_noise(line: &[u8]) -> bool {
     line.starts_with(b"Passed ") && line.ends_with(b"]")
         || line.ends_with(b"projects are up-to-date for restore.")
@@ -136,7 +208,9 @@ fn is_dotnet_noise(line: &[u8]) -> bool {
                 b"Copyright (c) Microsoft",
                 b"Starting test execution, please wait",
                 b"at System.RuntimeMethodHandle.InvokeMethod(",
+                b"at System.Reflection.IntrinsicInvokeHelper.",
                 b"at System.Reflection.MethodBaseInvoker.",
+                b"at System.Reflection.RuntimeMethodInfo.Invoke(",
                 b"at InvokeStub_",
             ],
         )

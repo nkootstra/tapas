@@ -1409,6 +1409,38 @@ fn dotnet_test_compacts_recognized_diagnostics_and_summary_on_either_stream() {
 }
 
 #[test]
+fn dotnet_testing_platform_counts_skipped_tests_by_reason() {
+    let input = concat!(
+        "Running tests from /r/bin/App.Tests.dll (net10.0|x64)\n",
+        "skipped App.CartTests.Save\n  Issue #12\n  from /r/bin/App.Tests.dll (net10.0|x64)\n",
+        "failed App.CartTests.Load (1ms)\n",
+        "  from /r/bin/App.Tests.dll (net10.0|x64)\n",
+        "  Expected 1 but was 2\n",
+        "    at App.CartTests.Load() in /r/CartTests.cs:line 5\n",
+        "    at System.Reflection.RuntimeMethodInfo.Invoke(Object obj)\n",
+        "skipped App.CartTests.Print\n  Needs a printer\n  from /r/bin/App.Tests.dll (net10.0|x64)\n",
+        "skipped App.CartTests.Drop\n  Issue #12\n  from /r/bin/App.Tests.dll (net10.0|x64)\n",
+        "skipped by the app itself\n",
+        "Test run summary: Failed!\n  total: 4\n  failed: 1\n  skipped: 3\n",
+    );
+    let argv = [&b"dotnet"[..], b"test"];
+    let output = test_tools::dispatch_streams_argv(&argv, input.as_bytes(), b"", 2, false).unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "Running tests from /r/bin/App.Tests.dll (net10.0|x64)\n",
+            "failed App.CartTests.Load (1ms)\n",
+            "  Expected 1 but was 2\n",
+            "    at App.CartTests.Load() in /r/CartTests.cs:line 5\n",
+            "skipped by the app itself\n",
+            "skipped 2 tests: Issue #12\n",
+            "skipped App.CartTests.Print: Needs a printer\n",
+            "Test run summary: Failed!\n  total: 4\n  failed: 1\n  skipped: 3\n",
+        )
+    );
+}
+
+#[test]
 fn dedicated_test_routes_passthrough_machine_custom_malformed_and_non_utf8_output() {
     type PassthroughCase<'a> = (&'a [&'a [u8]], &'a [u8], &'a [u8]);
     let cases: &[PassthroughCase<'_>] = &[
