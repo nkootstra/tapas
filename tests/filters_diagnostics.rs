@@ -833,6 +833,7 @@ fn pyright_reports_do_not_repeat_the_path() {
             "  /repo/a.py:7:12 - error: Type \"A\" is not assignable to return type \"B\"\n",
             "  \u{a0}\u{a0}\"A\" is not assignable to \"B\" (reportReturnType)\n",
             "  /repo/a.py:9:1 - warning: Expression value is unused (reportUnusedExpression)\n",
+            "  /repo/a.py - error: Cycle detected in import chain\n",
             "/repo/b.py\n",
             "  /repo/b.py:2:8 - error: Import \"x\" could not be resolved (reportMissingImports)\n",
             "2 errors, 1 warning, 0 informations\n",
@@ -845,6 +846,7 @@ fn pyright_reports_do_not_repeat_the_path() {
             "  7:12 error: Type \"A\" is not assignable to return type \"B\"\n",
             "  \u{a0}\u{a0}\"A\" is not assignable to \"B\" (reportReturnType)\n",
             "  9:1 warning: Expression value is unused (reportUnusedExpression)\n",
+            "/repo/a.py - error: Cycle detected in import chain\n",
             "/repo/b.py:2:8: error: Import \"x\" could not be resolved (reportMissingImports)\n",
             "2 errors, 1 warning, 0 informations\n",
         )
@@ -1007,6 +1009,8 @@ fn ansible_playbook_puts_equal_results_on_one_line() {
             "changed: [web1] => (item=a)\n",
             "changed: [web1] => (item=b)\n",
             "ok: [web2] => (item=a)\n",
+            "\nTASK [Motd] ********************************************************************\n",
+            "ok: [web1] =>\n    msg: |-\n        first\n\n\n        last\n",
             "\nTASK [Show] ********************************************************************\n",
             "ok: [web1] => {\n",
             "    \"msg\": \"hi\"\n",
@@ -1039,6 +1043,8 @@ fn ansible_playbook_puts_equal_results_on_one_line() {
             "TASK [Write config]\n",
             "changed: [web1] => (item=a), (item=b)\n",
             "ok: [web2] => (item=a)\n",
+            "TASK [Motd]\n",
+            "ok: [web1] =>\n    msg: |-\n        first\n\n\n        last\n",
             "TASK [Show]\n",
             "ok: [web1], [web2] => {\"msg\": \"hi\"}\n",
             "TASK [Check]\n",
@@ -1091,6 +1097,7 @@ fn quoted_code_in_reports_keeps_the_lines_that_only_the_report_has() {
             "help: Remove the unused comment\n",
             "  - x = 1  # ty: ignore\n",
             "1 + x = 1\n",
+            "2 +\n",
             "\n",
             "error[io]: Failed to read `b.py`\n",
             "\n",
@@ -1106,6 +1113,7 @@ fn quoted_code_in_reports_keeps_the_lines_that_only_the_report_has() {
             "    help: Remove the unused comment\n",
             "    - x = 1  # ty: ignore\n",
             "    + x = 1\n",
+            "    +\n",
             "error[io]: Failed to read `b.py`\n",
             "Found 2 diagnostics\n",
         )
@@ -1114,11 +1122,11 @@ fn quoted_code_in_reports_keeps_the_lines_that_only_the_report_has() {
     // Mypy prints a tab as eight spaces, which hides the real column.
     let (stdout, _) = lint_stdout(
         &[b"mypy", b"--pretty", b"tab.py"],
-        "tab.py:2: error: Unsupported operand types  [operator]\n            return 1 + \"a\"\n                       ^~~\nFound 1 error in 1 file (checked 1 source file)\n",
+        "tab.py:2: error: Unsupported operand types  [operator]\n            return 1 + \"a\"\n                       ^~~\ntab.py:3: error: Bad  [arg-type]\n            f(a, b, a)\n              ^\nFound 1 error in 1 file (checked 1 source file)\n",
     );
     assert_eq!(
         stdout,
-        "tab.py:2: error: Unsupported operand types  [operator]\n    at \"a\"\nFound 1 error in 1 file (checked 1 source file)\n"
+        "tab.py\n  2 error: Unsupported operand types  [operator]\n    at \"a\"\n  3 error: Bad  [arg-type]\n    at a, b, a)\nFound 1 error in 1 file (checked 1 source file)\n"
     );
 }
 

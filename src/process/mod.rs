@@ -555,10 +555,14 @@ fn filter_captured_output_with_filters<'a>(
         }
     }
 
-    // Other programs, such as `sed`, may print a file with a drawn table.
+    // `sed` or `gh pr diff` may print a file with a drawn table.
+    let exact = prints_exact_text(&argv_bytes);
     let table = argv
         .first()
-        .filter(|program| crate::catalog::should_auto_wrap(program))
+        .filter(|program| {
+            crate::catalog::should_auto_wrap(program)
+                && (!exact || command_is(argv, b"sqlite3") || command_is(argv, b"psql"))
+        })
         .and_then(|_| crate::filters::boxed::compact_tables(&captured.stdout));
     let result = if let Some(bytes) = table {
         crate::pipeline::DispatchResult {
@@ -568,7 +572,7 @@ fn filter_captured_output_with_filters<'a>(
         }
     } else if should_content_redispatch(argv) {
         crate::pipeline::filter(&captured.stdout)
-    } else if prints_exact_text(&argv_bytes) {
+    } else if exact {
         return passthrough_streams(captured);
     } else if crate::filters::generic::matches(&captured.stdout) {
         match crate::filters::generic::apply_matched(&captured.stdout) {

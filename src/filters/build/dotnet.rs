@@ -19,18 +19,25 @@ pub(in crate::filters) fn compact(stdout: &[u8], stderr: &[u8]) -> (Vec<u8>, Vec
     let mut messages = HashSet::new();
     let mut compact = |input: &[u8]| {
         let mut output = Vec::with_capacity(input.len());
+        let mut in_failed_test = false;
         for raw in input.split(is_newline) {
             let clean = strip_ansi(raw);
             let line = trim_ascii_end(&clean);
             let text = trim_ascii(line);
+            if text == b"Error Message:" {
+                in_failed_test = true;
+            } else if starts_with_any(line, &[b"Failed!".as_slice(), b"Test Run Failed"]) {
+                in_failed_test = false;
+            }
             // `[xUnit.net 00:00:00.06]  Name [FAIL]` announces a failure listed below.
             let announced = text.starts_with(b"[xUnit.net ")
                 && text
                     .strip_suffix(b" [FAIL]")
                     .and_then(|line| line.splitn(2, |byte| *byte == b']').nth(1))
                     .is_some_and(|name| failed.contains(name.trim_ascii()));
-            let message = contains_ignore_ascii_case(text, b": error ")
-                || contains_ignore_ascii_case(text, b": warning ");
+            let message = !in_failed_test
+                && (contains_ignore_ascii_case(text, b": error ")
+                    || contains_ignore_ascii_case(text, b": warning "));
             if !text.is_empty()
                 && !is_dotnet_noise(text)
                 && !announced

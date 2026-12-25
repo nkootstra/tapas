@@ -67,6 +67,15 @@ fn has_jest_success(input: &[u8]) -> bool {
         })
 }
 
+/// Where a line stands in the difference between an expected and received value.
+/// Blank lines matter between its lines, not below its heading.
+#[derive(PartialEq)]
+enum Diff {
+    None,
+    Heading,
+    Lines,
+}
+
 /// Drops what passing tests and the runner itself repeat and keeps every other
 /// line, so a failed test keeps its whole message, its diff and anything it
 /// printed.
@@ -75,15 +84,35 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
     let lines: Vec<_> = input.split(is_newline).map(strip_ansi).collect();
     let mut reported: Vec<&[u8]> = Vec::new();
     let mut in_report = false;
+    let mut diff = Diff::None;
+    let mut blank_lines = 0;
     let mut index = 0;
     while let Some(line) = lines.get(index) {
         let line = line.trim_ascii_end();
         let text = line.trim_ascii_start();
         index += 1;
-        if text.is_empty() || is_progress(line, text) || is_dependency_frame(text) {
+        if text.is_empty() {
+            blank_lines += 1;
+            continue;
+        }
+        let blank_lines = std::mem::take(&mut blank_lines);
+        if text.starts_with(b"+ Received") {
+            diff = Diff::Heading;
+        } else if starts_with_any(text, &[b"at ".as_slice(), "\u{276f} ".as_bytes()])
+            || is_source_line(text)
+            || is_progress(line, text)
+        {
+            diff = Diff::None;
+        } else if diff == Diff::Heading {
+            diff = Diff::Lines;
+        } else if diff == Diff::Lines {
+            output.resize(output.len() + blank_lines, b'\n');
+        }
+        if is_progress(line, text) || is_dependency_frame(text) {
             continue;
         }
         if text.starts_with("\u{25cf} ".as_bytes()) {
+            diff = Diff::None;
             in_report = true;
             reported.push(text);
             append_line(&mut output, text);
@@ -160,7 +189,7 @@ const MAX_FRAME_LINES: usize = 32;
 /// Reads the source excerpt that starts at `lines[0]`. Returns its length and
 /// the line its caret points at; the rest can be read from the file, whose
 /// position the report also names.
-fn code_frame<'a>(lines: &'a [Cow<'_, [u8]>]) -> Option<(usize, &'a [u8])> {
+pub(super) fn code_frame<'a>(lines: &'a [Cow<'_, [u8]>]) -> Option<(usize, &'a [u8])> {
     let mut pointed = None;
     let mut length = 0;
     for line in lines
@@ -185,7 +214,7 @@ fn code_frame<'a>(lines: &'a [Cow<'_, [u8]>]) -> Option<(usize, &'a [u8])> {
 }
 
 /// `12 | code`, or `> 12 | code` for the line jest marks.
-fn is_source_line(line: &[u8]) -> bool {
+pub(super) fn is_source_line(line: &[u8]) -> bool {
     let line = line.strip_prefix(b">").unwrap_or(line).trim_ascii_start();
     let digits = line.iter().take_while(|byte| byte.is_ascii_digit()).count();
     digits > 0 && line[digits..].trim_ascii_start().starts_with(b"|")

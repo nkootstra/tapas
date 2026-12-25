@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, starts_with_any};
 
 #[derive(Default)]
 struct GradleState {
@@ -62,6 +62,7 @@ fn should_keep_gradle(line: &[u8]) -> bool {
         || line.starts_with(b"e: ")
         || line.starts_with(b"w: ")
         || line.starts_with(b"Note: ")
+        || is_javac_message(line)
         || is_gradle_failure_header(line)
         || is_gradle_exception_line(line)
         || find_subslice(line, b" tests completed").is_some()
@@ -70,6 +71,20 @@ fn should_keep_gradle(line: &[u8]) -> bool {
         || line.starts_with(b"BUILD SUCCESSFUL")
         || line.starts_with(b"See the report at:")
         || line.starts_with(b"file://")
+}
+
+/// `src/Cart.java:3: warning: [deprecation] text` and the names below an error.
+fn is_javac_message(line: &[u8]) -> bool {
+    contains_any(line, &[b": warning: ".as_slice(), b": error: "])
+        || starts_with_any(
+            line,
+            &[
+                b"warning: ".as_slice(),
+                b"error: ",
+                b"symbol: ",
+                b"location: ",
+            ],
+        )
 }
 
 fn is_gradle_cause_context(line: &[u8]) -> bool {

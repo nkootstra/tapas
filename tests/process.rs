@@ -1815,6 +1815,16 @@ fn printed_files_and_stored_values_keep_their_spacing() {
         let output = tapas(&args, b"", &[("RIPGREP_CONFIG_PATH", "")]);
         assert_eq!(output.stdout, file.as_bytes(), "{args:?}");
     }
+
+    let rows = "│ 1  │ 2 │\n".repeat(200);
+    let table = format!("┌────┬───┐\n│ a  │ b │\n├────┼───┤\n{rows}└────┴───┘\n");
+    let script = format!("#!/bin/sh\ncat <<'END'\n{table}END\n");
+    let gh = FakeCommand::new("gh", script.as_bytes());
+    let gh = gh.path().to_str().unwrap();
+    assert_eq!(
+        tapas(&[gh, "pr", "diff", "12"], b"", &[]).stdout,
+        table.as_bytes()
+    );
 }
 
 #[test]

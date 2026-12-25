@@ -12,15 +12,18 @@ pub(super) fn classify_ansible(input: &[u8]) -> Option<RecognizedStream> {
     let mut output = Vec::with_capacity(input.len() / 2);
     let mut results = Results::default();
     let mut in_recap = false;
+    let mut blank_lines = 0;
     let mut lines = input.split(is_newline).peekable();
     while let Some(line) = lines.next() {
         if line.is_empty() {
-            if lines.peek().is_some_and(|next| next.starts_with(b" ")) {
-                // Part of a value that is shown over several lines.
-                results.finish(&mut output);
-                output.push(b'\n');
-            }
+            blank_lines += 1;
             continue;
+        }
+        let blank_lines = std::mem::take(&mut blank_lines);
+        if blank_lines > 0 && line.starts_with(b" ") {
+            // Part of a value that is shown over several lines.
+            results.finish(&mut output);
+            output.resize(output.len() + blank_lines, b'\n');
         }
         if starts_with_any(
             line,

@@ -72,6 +72,7 @@ fn jest_keeps_whole_failure_reports_and_shows_each_once() {
                 "\n",
                 "      Object {{\n",
                 "    -   \"qty\": 3,\n",
+                "\n",
                 "    +   \"qty\": 2,\n",
                 "      }}\n",
                 "\n",
@@ -110,6 +111,7 @@ fn jest_keeps_whole_failure_reports_and_shows_each_once() {
             "+ Received  + 1\n",
             "  Object {{\n",
             "-   \"qty\": 3,\n",
+            "\n",
             "+   \"qty\": 2,\n",
             "  }}\n",
             "> 10 |     expect(cart()).toEqual({{ qty: 3 }});\n",
@@ -217,6 +219,39 @@ fn passing_vitest_runs_keep_skips_coverage_and_errors() {
         let output = test_tools::apply_matched(input.as_bytes()).unwrap();
         assert_eq!(String::from_utf8(output.bytes).unwrap(), expected);
     }
+}
+
+#[test]
+fn passing_node_test_keeps_coverage() {
+    let output = test_tools::dispatch_streams_argv(
+        &[b"node", b"--test"],
+        concat!(
+            "TAP version 13\n# debug total\nok 1 - adds\n1..1\n",
+            "# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n",
+            "# start of coverage report\n",
+            "# -----------------------------\n",
+            "# file    | line % | uncovered\n",
+            "# -----------------------------\n",
+            "# cart.js |  41.20 | 3-9\n",
+            "# -----------------------------\n",
+            "# end of coverage report\n",
+        )
+        .as_bytes(),
+        b"",
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "# tests 1\n# pass 1\n# fail 0\n",
+            "# start of coverage report\n",
+            "# file    | line % | uncovered\n",
+            "# cart.js |  41.20 | 3-9\n",
+            "# end of coverage report\n",
+        )
+    );
 }
 
 #[test]
@@ -499,6 +534,7 @@ fn turbo_output_is_grouped_by_task() {
         "   \u{2022} Packages in scope: @acme/api, web\n",
         "   \u{2022} Running lint, typecheck in 2 packages\n\n",
         "web:lint: cache miss, executing 1c7eac1a45985fd0\n",
+        "web:lint:css: cache miss, executing 2c7eac1a45985fd0\n",
         "@acme/api:typecheck: cache miss, executing 1f759d2147c4251e\n",
         "@acme/api:lint: cache hit, replaying logs 142f8dfed7eac32a\n",
         "web:lint: \n",
@@ -508,6 +544,7 @@ fn turbo_output_is_grouped_by_task() {
         "@acme/api:typecheck: $ tsc\n",
         "@acme/api:typecheck: src/a.ts(7,13): error TS2304: Cannot find name 'x'.\n",
         "web:lint: /r/web/a.js\n",
+        "web:lint:css: a.css: Unknown word\n",
         "@acme/api:typecheck: src/a.ts(8,13): error TS2304: Cannot find name 'x'.\n",
         "web:lint:   1:1  warning  no-console\n\n",
         " Tasks:    2 successful, 3 total\n",
@@ -517,6 +554,7 @@ fn turbo_output_is_grouped_by_task() {
     let expected = concat!(
         "   \u{2022} Running lint, typecheck in 2 packages\n",
         "web:lint:\n> eslint .\n/r/web/a.js\n  1:1  warning  no-console\n",
+        "web:lint:css:\na.css: Unknown word\n",
         "@acme/api:typecheck:\n$ tsc\n",
         "src/a.ts:7:13, 8:13 TS2304: Cannot find name 'x'.\n",
         " Tasks:    2 successful, 3 total\n",
@@ -959,7 +997,7 @@ fn playwright_keeps_printed_text_and_flaky_tests() {
         "attempt 0\n\n",
         "  1) tests/a.spec.js:3:1 › flaky one ─────────────\n\n",
         "    Error: expect(received).toBe(expected) // Object.is equality\n\n",
-        "    Expected: 1\n    Received: 0\n\n",
+        "    Expected: 1\n    Received: 0\n    | id | total |\n    1 | 999 |\n\n",
         "      2 | test('adds', () => {});\n",
         "    > 3 | test('flaky one', () => {});\n",
         "        |                   ^\n",
@@ -975,7 +1013,7 @@ fn playwright_keeps_printed_text_and_flaky_tests() {
         "attempt 0\n",
         "  1) tests/a.spec.js:3:1 › flaky one\n",
         "    Error: expect(received).toBe(expected) // Object.is equality\n",
-        "    Expected: 1\n    Received: 0\n",
+        "    Expected: 1\n    Received: 0\n    | id | total |\n    1 | 999 |\n",
         "    > 3 | test('flaky one', () => {});\n",
         "        at /repo/tests/a.spec.js:3:19\n",
         "    Error Context: test-results/a-flaky-one/error-context.md\n",
@@ -1035,9 +1073,9 @@ fn cargo_nextest_run_preserves_failure_body_location_and_summary() {
         "        PASS [   0.01s] core::tests::adds\n",
         "        FAIL [   0.02s] core::tests::subtracts\n",
         "  stdout ───\n",
-        "assertion failed: left == right\n",
-        "  left: 3\n",
-        " right: 2\n",
+        "\nassertion failed: left == right\n",
+        "  left: 3\n\n",
+        "Compiling template failed: line 4\n\n",
         "  stderr ───\n",
         "thread 'core::tests::subtracts' panicked at src/lib.rs:19:9\n",
         "────────────\n",
@@ -1047,9 +1085,9 @@ fn cargo_nextest_run_preserves_failure_body_location_and_summary() {
     let expected = concat!(
         "        FAIL [   0.02s] core::tests::subtracts\n",
         "  stdout ───\n",
-        "assertion failed: left == right\n",
-        "  left: 3\n",
-        " right: 2\n",
+        "\nassertion failed: left == right\n",
+        "  left: 3\n\n",
+        "Compiling template failed: line 4\n",
         "  stderr ───\n",
         "thread 'core::tests::subtracts' panicked at src/lib.rs:19:9\n",
         "     Summary [   0.03s] 2 tests run: 1 passed, 1 failed, 0 skipped\n",
@@ -1130,6 +1168,8 @@ fn nextest_preserves_terminal_failure_status_bodies() {
 #[test]
 fn rspec_progress_and_documentation_preserve_failures_and_summaries() {
     let progress = concat!(
+        "\nRandomized with seed 7\n",
+        "WARNING: using the production database\n",
         ".F\n\n",
         "Failures:\n\n",
         "  1) Calculator subtracts\n",
@@ -1142,7 +1182,8 @@ fn rspec_progress_and_documentation_preserve_failures_and_summaries() {
         "Failed examples:\n\n",
         "rspec ./spec/calculator_spec.rb:11 # Calculator subtracts\n",
     );
-    let expected = &progress[4..];
+    let report = &progress[progress.find("Failures:").unwrap()..];
+    let expected = format!("WARNING: using the production database\n{report}");
     let output = test_tools::dispatch_streams_argv(
         &[b"rspec", b"--format", b"progress"],
         b"",
@@ -1286,6 +1327,8 @@ fn dotnet_test_compacts_recognized_diagnostics_and_summary_on_either_stream() {
         "  Failed App.Tests.WidgetTests.breaks [4 ms]\n",
         "  Error Message:\n",
         "   Expected true but was false\n",
+        "   app: error : retry\n",
+        "   app: error : retry\n",
         "  Stack Trace:\n",
         "     at App.Tests.WidgetTests.breaks() in /src/WidgetTests.cs:line 18\n",
     );
@@ -1475,6 +1518,7 @@ fn go_test_keeps_what_a_failing_test_printed() {
         "--- FAIL: TestTotals (0.00s)\n",
         "    --- FAIL: TestTotals/two (0.00s)\n",
         "FAIL\n",
+        "coverage: 40.0% of statements\n",
         "FAIL\texample.com/shop/cart\t0.7s\n",
         "ok printed\n",
         "PASS\n",
@@ -1486,14 +1530,74 @@ fn go_test_keeps_what_a_failing_test_printed() {
         compacted,
         concat!(
             "debug total 30\n",
+            "--- FAIL: TestTotals (0.00s)\n",
             "    cart_test.go:9: mismatch:\n",
             "          want:\n",
             "            qty: 3\n",
             "          hint: after a blank line\n",
-            "--- FAIL: TestTotals (0.00s)\n",
             "    --- FAIL: TestTotals/two (0.00s)\n",
-            "FAIL\texample.com/shop/cart\t0.7s\n",
+            "FAIL\texample.com/shop/cart\t0.7s\tcoverage: 40.0% of statements\n",
             "ok  \texample.com/shop/ok\t0.3s\n",
+        )
+    );
+}
+
+#[test]
+fn go_test_keeps_the_output_of_parallel_tests_apart() {
+    let compacted = compact_go_test(concat!(
+        "=== RUN   TestA\n",
+        "=== PAUSE TestA\n",
+        "=== RUN   TestB\n",
+        "=== PAUSE TestB\n",
+        "=== CONT  TestA\n",
+        "a printed\n",
+        "=== CONT  TestB\n",
+        "b printed\n",
+        "--- PASS: TestB (0.00s)\n",
+        "=== NAME  TestA\n",
+        "    a_test.go:9: wrong\n",
+        "--- FAIL: TestA (0.10s)\n",
+        "FAIL\n",
+        "FAIL\texample.com/shop\t0.7s\n",
+    ));
+    assert_eq!(
+        compacted,
+        concat!(
+            "a printed\n",
+            "    a_test.go:9: wrong\n",
+            "--- FAIL: TestA (0.10s)\n",
+            "FAIL\texample.com/shop\t0.7s\n",
+        )
+    );
+}
+
+#[test]
+fn go_test_keeps_messages_below_their_failed_test() {
+    let input = concat!(
+        "two printed\n",
+        "--- FAIL: TestC (0.00s)\n",
+        "    --- FAIL: TestC/two (0.00s)\n",
+        "        a_test.go:5: two bad\n",
+        "--- FAIL: TestA (0.05s)\n",
+        "    a_test.go:3: a wrong\n",
+        "FAIL\texample.com/shop\t0.7s\n",
+    );
+    assert_eq!(compact_go_test(input), input);
+}
+
+#[test]
+fn passing_go_test_keeps_coverage() {
+    let input = concat!(
+        "ok  \texample.com/shop\t0.7s\n",
+        "ok  \texample.com/shop/cart\t0.2s\tcoverage: 41.2% of statements\n",
+        "\texample.com/shop/cmd\t\tcoverage: 0.0% of statements\n",
+    );
+    assert_eq!(
+        compact_go_test(input),
+        concat!(
+            "all tests passed\n",
+            "ok  \texample.com/shop/cart\t0.2s\tcoverage: 41.2% of statements\n",
+            "example.com/shop/cmd\t\tcoverage: 0.0% of statements\n",
         )
     );
 }

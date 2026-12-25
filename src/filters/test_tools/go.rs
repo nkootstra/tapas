@@ -1,4 +1,5 @@
 use crate::filters::{is_newline, starts_with_any};
+use std::collections::HashMap;
 
 pub(super) fn matches_go_test(input: &[u8]) -> bool {
     find_subslice(input, b"=== RUN").is_some()
@@ -23,7 +24,13 @@ pub(super) fn apply_go_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     if has_benchmark_or_fuzz || has_failure {
         Some(output)
     } else if has_go_success(stdout) || has_go_success(stderr) {
-        Some(b"all tests passed\n".to_vec())
+        let mut summary = b"all tests passed\n".to_vec();
+        for line in output.split(is_newline) {
+            if find_subslice(line, COVERAGE).is_some() {
+                append_line(&mut summary, line);
+            }
+        }
+        Some(summary)
     } else {
         None
     }
@@ -48,9 +55,13 @@ enum Report {
 }
 
 fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut bool) {
-    let mut pending = Vec::new();
+    let mut pending = Pending::default();
     let mut last_fuzz_progress = Vec::new();
     let mut report = Report::None;
+    // Without `-v`, what a failed test logged follows its name.
+    let mut after_failure = false;
+    // The total of a package, printed above its result.
+    let mut coverage = Vec::new();
     for raw in input.split(is_newline) {
         let stripped = strip_ansi(raw);
         let text = stripped.trim_ascii_end();
@@ -87,14 +98,14 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
             continue;
         }
         if line == b"WARNING: DATA RACE" {
-            output.append(&mut pending);
+            pending.show_all(output);
             append_line(output, line);
             report = Report::DataRace;
             continue;
         }
         let unindented = !raw.starts_with(b" ") && !raw.starts_with(b"\t");
         if unindented && (line.starts_with(b"panic: ") || line.starts_with(b"fatal error: ")) {
-            output.append(&mut pending);
+            pending.show_all(output);
             append_line(output, line);
             report = Report::Panic {
                 skip_frame_location: false,
@@ -102,12 +113,12 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
             continue;
         }
         if unindented && (line.starts_with(b"# ") || is_go_diagnostic(line)) {
-            output.append(&mut pending);
+            pending.show_all(output);
             append_line(output, line);
             continue;
         }
         if is_go_benchmark(line) {
-            output.append(&mut pending);
+            pending.show_all(output);
             append_line(output, line);
             *has_benchmark_or_fuzz = true;
             continue;
@@ -119,49 +130,115 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, has_benchmark_or_fuzz: &mut 
             continue;
         }
         if line.starts_with(b"--- FUZZ:") || line.starts_with(b"=== FUZZ") {
-            output.append(&mut pending);
+            pending.show_all(output);
             append_line(output, line);
             *has_benchmark_or_fuzz = true;
             continue;
         }
-        if line.starts_with(b"--- FAIL:") {
-            output.append(&mut pending);
+        if let Some(name) = line.strip_prefix(b"--- FAIL: ") {
+            // Without `-v`, no line tells which test printed the text before.
+            output.extend_from_slice(&pending.take(b""));
+            output.extend_from_slice(&pending.take(test_name(name)));
             append_line(output, text);
+            after_failure = true;
             continue;
         }
-        if line.starts_with(b"--- PASS:") || line.starts_with(b"--- SKIP:") {
-            pending.clear();
+        if let Some(name) = line
+            .strip_prefix(b"--- PASS: ")
+            .or_else(|| line.strip_prefix(b"--- SKIP: "))
+        {
+            pending.take(test_name(name));
+            after_failure = false;
             continue;
         }
-        if let Some(name) = line.strip_prefix(b"=== RUN ") {
-            // What a test printed before its subtests started still counts.
-            if !name.contains(&b'/') {
-                pending.clear();
+        if let Some(event) = line.strip_prefix(b"=== ") {
+            if let Some(name) = [b"RUN ".as_slice(), b"CONT ", b"NAME "]
+                .iter()
+                .find_map(|kind| event.strip_prefix(*kind))
+            {
+                pending.current = test_name(name).to_vec();
             }
-            continue;
-        }
-        if line.starts_with(b"=== ") {
+            after_failure = false;
             continue;
         }
         if is_package_result(line) {
             report = Report::None;
             if line.starts_with(b"FAIL") {
-                output.append(&mut pending);
+                pending.show_all(output);
             }
-            pending.clear();
-            append_line(output, line);
+            pending = Pending::default();
+            after_failure = false;
+            output.extend_from_slice(line);
+            if find_subslice(line, COVERAGE).is_none() {
+                output.extend_from_slice(&coverage);
+            }
+            coverage.clear();
+            output.push(b'\n');
+        } else if text.starts_with(b"coverage: ") {
+            coverage = [b"\t", text].concat();
         } else if !matches!(text, b"FAIL" | b"PASS") && !line.starts_with(b"exit status ") {
-            // Printed by a test, so it matters only if that test fails.
-            append_line(&mut pending, text);
+            if after_failure {
+                append_line(output, text);
+            } else {
+                // Printed by a test, so it matters only if that test fails.
+                pending.add(text);
+            }
         }
     }
     output.extend_from_slice(&last_fuzz_progress);
 }
 
+/// What each running test printed, since it matters only if that test fails.
+/// Tests that run in parallel take turns.
+#[derive(Default)]
+struct Pending {
+    current: Vec<u8>,
+    /// Where the text of each test is in `texts`, which has the printed order.
+    tests: HashMap<Vec<u8>, usize>,
+    texts: Vec<Vec<u8>>,
+}
+
+impl Pending {
+    fn add(&mut self, line: &[u8]) {
+        let at = if let Some(at) = self.tests.get(&self.current) {
+            *at
+        } else {
+            self.tests.insert(self.current.clone(), self.texts.len());
+            self.texts.push(Vec::new());
+            self.texts.len() - 1
+        };
+        append_line(&mut self.texts[at], line);
+    }
+
+    fn take(&mut self, test: &[u8]) -> Vec<u8> {
+        self.tests
+            .remove(test)
+            .map_or_else(Vec::new, |at| std::mem::take(&mut self.texts[at]))
+    }
+
+    fn show_all(&mut self, output: &mut Vec<u8>) {
+        self.tests.clear();
+        for text in self.texts.drain(..) {
+            output.extend_from_slice(&text);
+        }
+    }
+}
+
+/// The name in `  TestCart/empty (0.00s)`.
+fn test_name(text: &[u8]) -> &[u8] {
+    text.trim_ascii()
+        .split(|byte| *byte == b' ')
+        .next()
+        .unwrap_or_default()
+}
+
+const COVERAGE: &[u8] = b"\tcoverage: ";
 const RACE_SEPARATOR: &[u8] = b"==================";
 
 fn is_package_result(line: &[u8]) -> bool {
-    line.starts_with(b"FAIL\t") || line.starts_with(b"ok\t") || line.starts_with(b"ok  ")
+    starts_with_any(line, &[b"FAIL\t".as_slice(), b"ok\t", b"ok  "])
+        // A package without tests: `example.com/cart\t\tcoverage: 0.0% of statements`
+        || find_subslice(line, COVERAGE).is_some()
 }
 
 /// Stack frames from the Go runtime and the testing package. They appear in

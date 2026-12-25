@@ -1,6 +1,8 @@
+use super::jest::{code_frame, is_source_line};
 use super::{append_line, find_subslice};
 use crate::filters::contains_ignore_ascii_case;
 use crate::filters::is_newline;
+use std::borrow::Cow;
 
 pub(super) fn ctest_route(argv: &[&[u8]]) -> bool {
     argv.first() == Some(&b"ctest".as_slice())
@@ -54,9 +56,12 @@ pub(super) fn matches_playwright(input: &[u8]) -> bool {
 pub(super) fn compact_playwright(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
     let mut in_failure = false;
-    for raw in input.split(is_newline) {
-        let line = raw.trim_ascii_end();
+    let lines: Vec<_> = input.split(is_newline).map(Cow::Borrowed).collect();
+    let mut index = 0;
+    while let Some(line) = lines.get(index) {
+        let line = line.trim_ascii_end();
         let text = line.trim_ascii_start();
+        index += 1;
         let title = without_rule(text);
         if title.len() < text.len() {
             in_failure = true;
@@ -65,10 +70,22 @@ pub(super) fn compact_playwright(input: &[u8]) -> Vec<u8> {
             continue;
         }
         in_failure &= !playwright_summary(text);
+        // A failure message can hold a table, which has no `^` below a line.
+        if in_failure
+            && is_source_line(text)
+            && let Some((length, _)) = code_frame(&lines[index - 1..])
+        {
+            for line in &lines[index - 1..index - 1 + length] {
+                if line.trim_ascii_start().starts_with(b">") {
+                    append_line(&mut output, line.trim_ascii_end());
+                }
+            }
+            index += length - 1;
+            continue;
+        }
         if !is_dot_reporter_passes(text)
             && !text.starts_with("✓".as_bytes())
             && !is_line_reporter_progress(text)
-            && !(in_failure && is_source_context(text))
         {
             append_line(&mut output, line);
         }
@@ -102,12 +119,6 @@ fn is_line_reporter_progress(line: &[u8]) -> bool {
             .iter()
             .position(|byte| *byte == b'/')
             .is_some_and(|slash| digits(&count[..slash]) && digits(&count[slash + 1..]))
-}
-
-/// `2 | code` and `  |   ^` around the marked line `> 3 | code`.
-fn is_source_context(line: &[u8]) -> bool {
-    let digits = line.iter().take_while(|byte| byte.is_ascii_digit()).count();
-    line[digits..].trim_ascii_start().starts_with(b"|")
 }
 
 fn reporter<'a>(argv: &'a [&'a [u8]]) -> Option<&'a [u8]> {

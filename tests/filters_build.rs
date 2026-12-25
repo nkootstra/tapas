@@ -600,6 +600,25 @@ fn gradle_and_maven_wrappers_match_the_pinned_failure_oracles() {
         );
     }
 
+    let javac = concat!(
+        "> Task :compileJava\n",
+        "src/Cart.java:3: warning: [deprecation] total() in Item has been deprecated\n",
+        "        return item.total();\n",
+        "                   ^\n",
+        "1 warning\n\n",
+        "BUILD SUCCESSFUL in 2s\n",
+    );
+    assert_eq!(
+        build::dispatch_streams_argv(&[b"gradle", b"build"], javac.as_bytes(), b"", 0, false)
+            .unwrap()
+            .stdout,
+        concat!(
+            "src/Cart.java:3: warning: [deprecation] total() in Item has been deprecated\n",
+            "BUILD SUCCESSFUL in 2s\n",
+        )
+        .as_bytes()
+    );
+
     let maven = fixture("mvn_build_failed.txt");
     let maven_expected = concat!(
         "[ERROR] /src/main/java/Main.java:[10,5] cannot find symbol\n",
@@ -654,7 +673,7 @@ fn swift_test_keeps_failures_skips_and_printed_text() {
         "Test Suite 'All tests' started at 2026-12-25 00:03:02.958.\n",
         "Test Suite 'LibXCTests' started at 2026-12-25 00:03:02.964.\n",
         "Test Case '-[LibTests.LibXCTests testAdd]' started.\n",
-        "Loaded:\n    /tmp/fixture.json\n",
+        "Loaded:\n\n    /tmp/fixture.json\n",
         "/repo/Tests/LibTests.swift:5: error: -[LibTests.LibXCTests testAdd] : XCTAssertEqual failed: (\"2\") is not equal to (\"3\")\n",
         "Test Case '-[LibTests.LibXCTests testAdd]' failed (0.034 seconds).\n",
         "Test Case '-[LibTests.LibXCTests testSkip]' started.\n",
@@ -686,7 +705,7 @@ fn swift_test_keeps_failures_skips_and_printed_text() {
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         concat!(
-            "Loaded:\n    /tmp/fixture.json\n",
+            "Loaded:\n\n    /tmp/fixture.json\n",
             "/repo/Tests/LibTests.swift:5: error: -[LibTests.LibXCTests testAdd] : XCTAssertEqual failed: (\"2\") is not equal to (\"3\")\n",
             "Test Case '-[LibTests.LibXCTests testAdd]' failed (0.034 seconds).\n",
             "/repo/Tests/LibTests.swift:6: -[LibTests.LibXCTests testSkip] : Test skipped - needs network\n",
