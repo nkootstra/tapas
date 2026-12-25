@@ -69,6 +69,7 @@ fn compact_tools(input: &[u8]) -> Vec<u8> {
         codeql::compact_in_script,
         phpunit::compact,
         ruby::compact_in_script,
+        dependabot::compact_in_script,
     ] {
         if let Some(compacted) = compact(&output) {
             output = compacted;
@@ -439,6 +440,7 @@ mod unittest;
 
 use super::build::{apple, dotnet, java, maven_script, sphinx};
 use super::diagnostics::{checks, codeql};
+use super::infra::dependabot;
 use super::package::apt;
 use cargo::{apply_cargo_test, matches_cargo_test};
 use go::{apply_go_test, matches_go_test};
