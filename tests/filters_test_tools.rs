@@ -1180,6 +1180,55 @@ fn rspec_progress_and_documentation_preserve_failures_and_summaries() {
 }
 
 #[test]
+fn python_unittest_drops_passing_rows_and_keeps_failures_and_printed_text() {
+    let double = "=".repeat(70);
+    let single = "-".repeat(70);
+    let stderr = format!(
+        "\
+test_ok (t.A) ... ok
+test_doc (t.A)
+adds numbers ... ok
+test_warn (t.A) ... t.py:10: DeprecationWarning: old api
+ok
+upload ... ok
+test_err (t.A) ... ERROR
+
+{double}
+ERROR: test_err (t.A)
+{single}
+Traceback (most recent call last):
+  File \"t.py\", line 9, in test_err
+    raise ValueError(\"bad thing\")
+ValueError: bad thing
+
+{single}
+Ran 4 tests in 0.001s
+
+FAILED (errors=1)
+"
+    );
+    let argv: &[&[u8]] = &[b"unittest", b"-v"];
+    let output =
+        test_tools::dispatch_streams_argv(argv, b"printed\n", stderr.as_bytes(), 1, false).unwrap();
+    assert_eq!(output.stdout, b"printed\n");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "\
+test_warn (t.A) ... t.py:10: DeprecationWarning: old api
+ok
+upload ... ok
+test_err (t.A) ... ERROR
+ERROR: test_err (t.A)
+  File \"t.py\", line 9, in test_err
+    raise ValueError(\"bad thing\")
+ValueError: bad thing
+Ran 4 tests in 0.001s
+FAILED (errors=1)
+"
+    );
+}
+
+#[test]
 fn rspec_errors_outside_examples_are_preserved() {
     let stderr = concat!(
         "An error occurred while loading ./spec/example_spec.rb.\n",
