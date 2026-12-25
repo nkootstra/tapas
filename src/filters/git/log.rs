@@ -198,6 +198,15 @@ fn is_commit_line(line: &[u8]) -> bool {
         && rest.get(40).is_none_or(|byte| matches!(byte, b' ' | b'\t'))
 }
 
+/// A log of so few commits is read for the reasons in their messages. A longer
+/// one is an overview, so it only counts the lines of each message.
+const FULL_MESSAGES: usize = 5;
+
+fn is_short_log(input: &[u8]) -> bool {
+    let commits = input.split(is_newline).filter(|line| is_commit_line(line));
+    commits.take(FULL_MESSAGES + 1).count() <= FULL_MESSAGES
+}
+
 #[derive(Default)]
 struct CompactCommit {
     sha7: Option<[u8; 7]>,
@@ -206,9 +215,21 @@ struct CompactCommit {
     subject: Vec<u8>,
     important: Vec<u8>,
     omitted: usize,
+    /// The message below the subject, for a short log.
+    message: Option<Vec<u8>>,
 }
 
 impl CompactCommit {
+    fn new(line: &[u8], full_message: bool) -> Self {
+        Self {
+            sha7: line
+                .get(b"commit ".len()..b"commit ".len() + 7)
+                .and_then(|sha| sha.try_into().ok()),
+            message: full_message.then(Vec::new),
+            ..Self::default()
+        }
+    }
+
     fn read_header(&mut self, line: &[u8]) {
         if let Some(author) = line.strip_prefix(b"Author: ") {
             let name = author.iter().position(|byte| *byte == b'<');
@@ -224,12 +245,16 @@ impl CompactCommit {
         }
     }
 
-    fn push(&mut self, body: &[u8]) {
+    fn push(&mut self, line: &[u8]) {
+        let body = line.trim_ascii();
         if body.is_empty() {
             return;
         }
         if self.subject.is_empty() {
             self.subject.extend_from_slice(body);
+        } else if let Some(message) = &mut self.message {
+            message.extend_from_slice(b"\n  ");
+            message.extend_from_slice(line.trim_ascii_end());
         } else if is_important_log_body_line(body) {
             if !self.important.is_empty() {
                 self.important.extend_from_slice(b"; ");
@@ -253,14 +278,12 @@ pub(super) fn apply_log_compact(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let mut current = CompactCommit::default();
     let mut author = Vec::new();
+    let full_messages = is_short_log(input);
 
     for line in input.split(is_newline) {
         if is_commit_line(line) {
             flush_compact_commit(&mut output, &current, &mut author);
-            current = CompactCommit::default();
-            current.sha7 = line
-                .get(b"commit ".len()..b"commit ".len() + 7)
-                .and_then(|sha| sha.try_into().ok());
+            current = CompactCommit::new(line, full_messages);
             continue;
         }
         if current.sha7.is_none() {
@@ -270,7 +293,7 @@ pub(super) fn apply_log_compact(input: &[u8]) -> Vec<u8> {
             current.read_header(line);
             continue;
         };
-        current.push(body.trim_ascii());
+        current.push(body);
     }
     flush_compact_commit(&mut output, &current, &mut author);
     if !output.is_empty() {
@@ -279,8 +302,8 @@ pub(super) fn apply_log_compact(input: &[u8]) -> Vec<u8> {
     output
 }
 
-/// Writes a commit on one line, below its author and day when these differ from
-/// those of the commit before it.
+/// Writes a commit, below its author and day when these differ from those of the
+/// commit before it.
 fn flush_compact_commit(output: &mut Vec<u8>, commit: &CompactCommit, author: &mut Vec<u8>) {
     let (Some(sha7), false) = (commit.sha7, commit.subject.is_empty()) else {
         return;
@@ -306,6 +329,7 @@ fn flush_compact_commit(output: &mut Vec<u8>, commit: &CompactCommit, author: &m
         output.extend_from_slice(commit.omitted.to_string().as_bytes());
         output.extend_from_slice(b" lines)");
     }
+    output.extend_from_slice(commit.message.as_deref().unwrap_or_default());
 }
 
 fn is_important_log_body_line(line: &[u8]) -> bool {
@@ -331,7 +355,6 @@ struct StatLine<'a> {
     parent: &'a [u8],
 }
 
-#[derive(Default)]
 struct StatCommit<'a> {
     header: CompactCommit,
     lines: Vec<StatLine<'a>>,
@@ -341,12 +364,13 @@ pub(super) fn apply_log_stat_compact(mut input: &[u8]) -> Option<Vec<u8>> {
     let mut output = Vec::with_capacity(input.len());
     let mut compacted = false;
     let mut author = Vec::new();
+    let full_messages = is_short_log(input);
     loop {
         // Leave the separating newline to flush_compact_commit or the raw
         // branch below. Preserve any other whitespace in ambiguous records.
         let end = find_subslice(input, b"\ncommit ").unwrap_or(input.len());
         let record = &input[..end];
-        if let Some(commit) = parse_stat_commit(record) {
+        if let Some(commit) = parse_stat_commit(record, full_messages) {
             flush_compact_commit(&mut output, &commit.header, &mut author);
             write_stat_rows(&mut output, &commit.lines, b"  ");
             compacted = true;
@@ -367,17 +391,16 @@ pub(super) fn apply_log_stat_compact(mut input: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-fn parse_stat_commit(record: &[u8]) -> Option<StatCommit<'_>> {
+fn parse_stat_commit(record: &[u8], full_message: bool) -> Option<StatCommit<'_>> {
     let mut lines = record.split(is_newline);
     let header = lines.next()?;
     if !is_commit_line(header) {
         return None;
     }
-    let mut current = StatCommit::default();
-    current.header.sha7 = header
-        .get(b"commit ".len()..b"commit ".len() + 7)?
-        .try_into()
-        .ok();
+    let mut current = StatCommit {
+        header: CompactCommit::new(header, full_message),
+        lines: Vec::new(),
+    };
     for line in lines {
         if line.trim_ascii().is_empty() {
             continue;
@@ -387,7 +410,7 @@ fn parse_stat_commit(record: &[u8]) -> Option<StatCommit<'_>> {
             if body.contains(&b'|') {
                 return None;
             }
-            current.header.push(body.trim_ascii());
+            current.header.push(body);
             continue;
         }
         if !current.header.subject.is_empty() {

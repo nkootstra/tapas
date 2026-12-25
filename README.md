@@ -29,8 +29,9 @@ Output sizes in bytes from single real runs. Your sizes depend on the project:
 File contents, such as from `cat` or `sed`, are mostly kept exact, so they save little.
 
 `git log` shows one line per commit, below a line with its author and day, such as
-`by Ada Lovelace, Dec 10 2026`, when these change. It counts message lines that it
-leaves out, such as `(+2 lines)`. Use `tapas --raw -- git log` for the full text.
+`by Ada Lovelace, Dec 10 2026`, when these change. Up to five commits also show their
+full messages. A longer log counts the message lines that it leaves out, such as
+`(+2 lines)`. Use `tapas --raw -- git log` for the full text.
 
 Linters name each file once, and findings with the same text share a row:
 

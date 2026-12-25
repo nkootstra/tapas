@@ -242,7 +242,7 @@ fn log_pipe_filter_matches_the_pinned_oracle() {
     assert_eq!(
         git::apply_matched(&input).unwrap(),
         tapas::filters::FilterOutput::new(
-            b"by Alice Anderson, Apr 18 2026\nf0ad49e fix: third line\nf666a84 feat: extend a.txt (+2 lines)\n95cbeda feat: add a.txt with one line\n".to_vec(),
+            b"by Alice Anderson, Apr 18 2026\nf0ad49e fix: third line\nf666a84 feat: extend a.txt\n  This body explains why we added a second line.\n  It spans multiple lines and contains punctuation.\n95cbeda feat: add a.txt with one line\n".to_vec(),
             EvidenceClass::PotentiallyLossy,
         )
     );
@@ -912,7 +912,7 @@ fn argv_status_dispatch_never_marks_an_operation_state_clean() {
 fn argv_log_dispatch_matches_oracle_and_honors_custom_format_bypasses() {
     let input = fixture("git_log_linear.txt");
     let expected =
-        b"by Alice Anderson, Apr 18 2026\nf0ad49e fix: third line\nf666a84 feat: extend a.txt (+2 lines)\n95cbeda feat: add a.txt with one line\n";
+        b"by Alice Anderson, Apr 18 2026\nf0ad49e fix: third line\nf666a84 feat: extend a.txt\n  This body explains why we added a second line.\n  It spans multiple lines and contains punctuation.\n95cbeda feat: add a.txt with one line\n";
     assert_eq!(
         git::dispatch_argv(&[b"git", b"log"], &input, b"", 0, false).unwrap(),
         tapas::filters::FilterOutput::new(expected.to_vec(), EvidenceClass::PotentiallyLossy)
@@ -1060,7 +1060,27 @@ fn explicit_history_details_take_precedence_over_compaction() {
         false,
     )
     .unwrap();
-    assert_eq!(output.bytes, b"4192ea4 update (+1 lines)\n");
+    assert_eq!(output.bytes, b"4192ea4 update\n  Notes: ordinary message\n");
+}
+
+#[test]
+fn a_long_log_counts_message_lines_but_keeps_issue_references() {
+    let commit = concat!(
+        "commit 4192ea4fbf5e8d86a7b5ccfd6a02ed1a5a2a1f0e\n\n",
+        "    update\n\n    The reason.\n    Fixes: #123\n",
+    );
+    let output = git::dispatch_argv(
+        &[b"git", b"log"],
+        [commit; 6].join("\n").as_bytes(),
+        b"",
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        output.bytes,
+        b"4192ea4 update [Fixes: #123] (+1 lines)\n".repeat(6)
+    );
 }
 
 #[test]
@@ -1068,7 +1088,10 @@ fn log_stat_groups_paths_without_dropping_files_or_counts() {
     let input = fixture("git_log_stat.txt");
     let expected = concat!(
         "by Alice Anderson, Apr 18 2026\n",
-        "abcdef0 round 8 updates [Refs: SMLL-42; Fixes: #123] (+1 lines)\n",
+        "abcdef0 round 8 updates\n",
+        "  Cache parse trees for repeated queries and make warm runs faster.\n",
+        "  Refs: SMLL-42\n",
+        "  Fixes: #123\n",
         "  docs/guides/release_08.md      |  2 ++\n",
         "  src/core/\n",
         "    file_025.txt          | 5 +++++\n",
@@ -1087,7 +1110,9 @@ fn log_stat_groups_paths_without_dropping_files_or_counts() {
         "  src/{old_name.zig => name.zig} | 10 +++++-----\n",
         "  14 files changed, 67 insertions(+), 5 deletions(-)\n",
         "by Bob Builder, Apr 19 2026\n",
-        "b2c3d4e fix: keep count summaries [BREAKING CHANGE: count lines stay visible] (+1 lines)\n",
+        "b2c3d4e fix: keep count summaries\n",
+        "  Drop surrounding prose but keep the summary counters visible.\n",
+        "  BREAKING CHANGE: count lines stay visible\n",
         "  src/filters/git_log.zig | 18 ++++++++++++------\n",
         "  src/wrapper_git.zig     |  9 +++++----\n",
         "  2 files changed, 17 insertions(+), 10 deletions(-)\n",
