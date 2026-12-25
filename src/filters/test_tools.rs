@@ -98,6 +98,7 @@ fn compact_tools_of(script: Script, input: &[u8]) -> Vec<u8> {
         pip::compact_in_script,
         installs::compact_in_script,
         diagnostics::compact_hooks,
+        diagnostics::count_new_cops,
         sphinx::compact_in_script,
         codeql::compact_in_script,
         phpunit::compact,

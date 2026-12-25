@@ -198,6 +198,31 @@ fn rubocop_keeps_offenses_and_summary() {
 }
 
 #[test]
+fn rubocop_counts_new_cops_only_when_the_run_has_a_report() {
+    let cops = concat!(
+        "The following cops were added to RuboCop, but are not configured.\n",
+        "Gemspec/RequireMFA: # new in 1.23\n  Enabled: true\n",
+        "Style/SwapValues: # new in 1.1\n  Enabled: true\n",
+        "For more information: https://docs.rubocop.org/rubocop/versioning.html\n",
+    );
+    let stderr = |stdout: &[u8], exit_code| {
+        let argv = [&b"rubocop"[..]];
+        let output =
+            diagnostics::dispatch_streams_argv(&argv, stdout, cops.as_bytes(), exit_code, false);
+        String::from_utf8(output.unwrap().stderr).unwrap()
+    };
+    assert_eq!(
+        stderr(b"1 file inspected, no offenses detected\n", 0),
+        concat!(
+            "The following cops were added to RuboCop, but are not configured.\n",
+            "(tapas: omitted the names of 2 new cops)\n",
+            "For more information: https://docs.rubocop.org/rubocop/versioning.html\n",
+        )
+    );
+    assert_eq!(stderr(b"", 2), cops);
+}
+
+#[test]
 fn rubocop_clean_summary_is_fact_complete() {
     let input = b"Inspecting 2 files\n..\n\n2 files inspected, no offenses detected\n";
     let output = diagnostics::dispatch_streams_argv(&[b"rubocop"], input, b"", 0, false).unwrap();

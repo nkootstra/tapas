@@ -38,6 +38,7 @@ pub(super) use precommit::compact_hooks;
 use precommit::{compact_precommit, matches_precommit};
 use prettier::{compact_prettier, matches_prettier};
 use rubocop::classify_rubocop;
+pub(in crate::filters) use rubocop::count_new_cops;
 use ruff::classify_ruff;
 
 pub(super) enum RecognizedStream {
@@ -162,9 +163,10 @@ pub(crate) fn dispatch_streams_decision(
         _ => None,
     };
     if let Some((empty_success_is_clean, classify)) = strict {
+        let new_cops = (command == b"rubocop").then(|| count_new_cops(stderr));
         return Ok(strict_route(
             stdout,
-            stderr,
+            new_cops.flatten().as_deref().unwrap_or(stderr),
             exit_code,
             empty_success_is_clean,
             classify,
