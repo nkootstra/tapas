@@ -42,7 +42,7 @@ fn scan_prettier(input: &[u8], output: &mut Vec<u8>, formatted: &mut Vec<Vec<u8>
             if changed {
                 formatted.push(path.to_vec());
             }
-        } else if is_prettier_status(line) {
+        } else if line != b"Checking formatting..." {
             append_line(output, line);
         }
     }
