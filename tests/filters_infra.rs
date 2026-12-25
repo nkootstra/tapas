@@ -80,6 +80,34 @@ fn repeated_verbose_curl_is_byte_exact() {
 }
 
 #[test]
+fn curl_keeps_error_lines_and_drops_connection_notes() {
+    let trace = concat!(
+        "*   Trying 127.0.0.1:443...\n",
+        "* Connected to example.test (127.0.0.1) port 443\n",
+        "*  SSL certificate verify ok.\n",
+        "> GET /big HTTP/1.1\n",
+        "> Host: example.test\n",
+        "< HTTP/1.1 200 OK\n",
+        "< content-length: 900\n",
+        "* transfer closed with 800 bytes remaining to read\n",
+        "* Closing connection\n",
+    );
+    let compact = infra::dispatch_streams_argv(
+        &[b"curl", b"-sv", b"https://example.test/big"],
+        b"",
+        trace.as_bytes(),
+        18,
+        false,
+    )
+    .unwrap();
+
+    assert_eq!(
+        String::from_utf8(compact.stderr).unwrap(),
+        "curl GET example.test/big -> HTTP/1.1 200 OK len=900\n* transfer closed with 800 bytes remaining to read\n"
+    );
+}
+
+#[test]
 fn curl_only_compacts_one_classic_fact_complete_verbose_trace() {
     let stdout = b"response body\n";
     let trace = b"* Connected to example.test (127.0.0.1) port 443\n> GET / HTTP/2\n> Host: example.test\n< HTTP/2 503\n< content-type: text/plain\n";
@@ -95,7 +123,7 @@ fn curl_only_compacts_one_classic_fact_complete_verbose_trace() {
     assert_eq!(compact.evidence, EvidenceClass::FactComplete);
     assert_eq!(
         compact.stderr,
-        b"curl GET example.test/ -> HTTP/2 503 text/plain\n"
+        b"curl GET example.test/ -> HTTP/2 503\n< content-type: text/plain\n"
     );
 
     let marked_trace = b"* Connected to example.test (127.0.0.1) port 443\n> GET / HTTP/2\n{ [5 bytes data]\n< HTTP/2 503\n} [5 bytes data]\n";
