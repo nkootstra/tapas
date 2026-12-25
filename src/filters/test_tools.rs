@@ -56,8 +56,10 @@ pub(crate) fn compact_failed_output(input: &[u8]) -> Vec<u8> {
 
 fn compact_tools(input: &[u8]) -> Vec<u8> {
     let mut output = go::compact_reports(&Script::detect(&[input]).compact(input));
-    if let Some(compacted) = nextest::compact(&output) {
-        output = compacted;
+    for compact in [nextest::compact, dotnet::compact_in_script] {
+        if let Some(compacted) = compact(&output) {
+            output = compacted;
+        }
     }
     if cargo::matches_cargo_test(&output) || cargo::has_progress(&output) {
         output = cargo::compact(&output);
