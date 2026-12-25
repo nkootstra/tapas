@@ -333,6 +333,12 @@ pub(crate) fn dispatch_streams_decision(
         if !stream_matches(stdout, stderr, matches_pytest) {
             return Ok(StreamFilterDecision::Unchanged);
         }
+        if exit_code != 0
+            && pytest::requests_sources(argv)
+            && let Some(report) = pytest::compact_above_failures(stdout)
+        {
+            return StreamFilterDecision::compacted(report, stderr, EvidenceClass::FactComplete);
+        }
         if exit_code != 0 && !stderr.is_empty() && matches_pytest(stdout) {
             // Plugins and the interpreter write warnings beside the report.
             return Ok(match apply_pytest(stdout, b"") {

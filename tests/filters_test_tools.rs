@@ -2852,6 +2852,40 @@ FAILED test_cart.py::test_total
 }
 
 #[test]
+fn pytest_keeps_the_source_that_a_long_traceback_asks_for() {
+    let progress = concat!(
+        "============================= test session starts ==============================\n",
+        "collected 2 items\n\n",
+        "test_x.py::test_ok PASSED                                                [ 50%]\n",
+        "test_x.py::test_deep FAILED                                              [100%]\n\n",
+    );
+    let failures = concat!(
+        "=================================== FAILURES ===================================\n",
+        "__________________________________ test_deep ___________________________________\n\n",
+        "    def test_deep():\n",
+        "        total = 12\n",
+        ">       assert total < 7\n",
+        "E       assert 12 < 7\n\n",
+        "test_x.py:9: AssertionError\n",
+        "=========================== short test summary info ============================\n",
+        "FAILED test_x.py::test_deep - assert 12 < 7\n",
+        "========================= 1 failed, 1 passed in 0.01s ==========================\n",
+    );
+    let report = [progress, failures].concat();
+    for (arguments, whole) in [
+        (&[b"pytest".as_slice(), b"--tb=long"][..], true),
+        (&[b"pytest", b"--tb", b"long"], true),
+        (&[b"pytest", b"--tb=short"], false),
+    ] {
+        let output =
+            test_tools::dispatch_streams_argv(arguments, report.as_bytes(), b"", 1, false).unwrap();
+        let output = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(output.ends_with(failures), whole, "{output}");
+        assert!(!output.contains("test_ok"), "{output}");
+    }
+}
+
+#[test]
 fn pytest_shows_a_log_record_once() {
     // A quiet run that hides the summary, with a logging handler on stderr.
     let report = r#"FF                                                                       [100%]

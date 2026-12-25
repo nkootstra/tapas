@@ -342,6 +342,8 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
         // `ninja -t commands` lists what a build would run.
         b"ninja" => has_any(arguments, b"--verbose") || has_flag(arguments, b"nvt", b"Cdfjklw"),
         b"just" => has_any(arguments, b"-n --dry-run"),
+        // The source lines below each finding.
+        b"flake8" => has_any(arguments, b"--show-source"),
         b"composer" | b"gradle" | b"gradlew" | b"mocha" | b"poetry" => {
             has_any(arguments, b"--dry-run")
         }
