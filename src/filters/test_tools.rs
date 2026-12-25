@@ -76,7 +76,10 @@ fn compact_tools(input: &[u8]) -> Vec<u8> {
     if cargo::matches_cargo_test(&output) || cargo::has_progress(&output) {
         output = cargo::compact(&output);
     }
-    pytest::compact_failed(&output).unwrap_or(output)
+    if let Some(compacted) = pytest::compact_failed(&output) {
+        output = compacted;
+    }
+    traceback::compact_repeated(&output).unwrap_or(output)
 }
 
 pub fn matches(input: &[u8]) -> bool {
@@ -416,6 +419,7 @@ mod phpunit;
 mod pytest;
 mod rspec;
 mod script;
+mod traceback;
 mod tsc;
 mod unittest;
 
