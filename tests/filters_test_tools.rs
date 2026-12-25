@@ -1779,6 +1779,24 @@ Finished in 0.5 seconds (files took 1 second to load)
 }
 
 #[test]
+fn rspec_documentation_keeps_what_the_examples_printed() {
+    let input = "Cart\n  adds\nWARN: slow query\n  removes\n\n\
+        Finished in 0.02 seconds\n2 examples, 0 failures\n";
+    let output = test_tools::dispatch_streams_argv(
+        &[b"rspec", b"-f", b"documentation"],
+        input.as_bytes(),
+        b"",
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "WARN: slow query\n\nFinished in 0.02 seconds\n2 examples, 0 failures\n"
+    );
+}
+
+#[test]
 fn rspec_errors_outside_examples_are_preserved() {
     let stderr = concat!(
         "An error occurred while loading ./spec/example_spec.rb.\n",
