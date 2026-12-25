@@ -27,18 +27,50 @@ pub(super) fn compact_ctest(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         .flat_map(|s| s.split(is_newline))
     {
         let text = line.trim_ascii();
-        let passed = find_subslice(text, b" Test ").is_some_and(|at| text[at..].contains(&b'#'))
-            && find_subslice(text, b".   Passed ").is_some();
-        let start = text.strip_prefix(b"Start ").is_some_and(|rest| {
-            rest.trim_ascii_start()
-                .first()
-                .is_some_and(u8::is_ascii_digit)
-        });
-        if !(text.is_empty() || passed || start || text.starts_with(b"Test project ")) {
+        if !(text.is_empty() || is_ctest_progress(text) || text.starts_with(b"Test project ")) {
             append_line(&mut output, line.trim_ascii_end());
         }
     }
     output
+}
+
+/// `Start 3: cart.total` or `3/18 Test  #3: cart.total ....   Passed    0.01 sec`
+fn is_ctest_progress(text: &[u8]) -> bool {
+    if let Some(started) = text.strip_prefix(b"Start ") {
+        let number = started.trim_ascii_start();
+        let digits = number.iter().take_while(|byte| byte.is_ascii_digit());
+        let digits = digits.count();
+        return digits > 0 && number[digits..].starts_with(b": ");
+    }
+    find_subslice(text, b" Test ").is_some_and(|at| text[at..].contains(&b'#'))
+        && find_subslice(text, b".   Passed ").is_some()
+}
+
+/// Drops the passed tests of each finished ctest run and keeps every other line.
+/// The summary at the end names the tests that failed.
+pub(super) fn compact_ctest_in_script(input: &[u8]) -> Option<Vec<u8>> {
+    find_subslice(input, b"% tests passed")?;
+    let mut output = Vec::with_capacity(input.len());
+    let mut run = Vec::new();
+    for line in input.split_inclusive(is_newline) {
+        let text = line.trim_ascii();
+        if text.starts_with(b"Test project ") {
+            // The run before this one has no summary, so it stays as it is.
+            output.extend(run.concat());
+            run = vec![line];
+        } else if run.is_empty() {
+            output.extend_from_slice(line);
+        } else if find_subslice(text, b"% tests passed").is_some() {
+            run.retain(|line| !is_ctest_progress(line.trim_ascii()));
+            output.extend(run.concat());
+            output.extend_from_slice(line);
+            run.clear();
+        } else {
+            run.push(line);
+        }
+    }
+    output.extend(run.concat());
+    (output.len() < input.len()).then_some(output)
 }
 
 /// Without `--reporter` the output tells whether a text reporter ran.

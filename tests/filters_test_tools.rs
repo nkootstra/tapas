@@ -3241,3 +3241,40 @@ fn reports_in_colour_get_as_short_as_plain_ones() {
         assert!(shown(&plain).len() < plain.len(), "{plain}");
     }
 }
+
+/// CMake's `make test` runs ctest too.
+#[test]
+fn failed_ctest_runs_drop_only_passed_tests() {
+    let kept = [
+        "Test project /shop/build\n",
+        "13/15 Test #13: cart.total .......................***Failed    0.01 sec\n",
+        "Start 9 of 9: expected 3, got 4\n\n",
+        "15/15 Test #15: net.skip .........................***Skipped   0.01 sec\n\n",
+        "92% tests passed, 1 tests failed out of 14\n\n",
+        "The following tests FAILED:\n\t 13 - cart.total (Failed)\n",
+    ];
+    let report = [
+        kept[0],
+        "      Start  1: unit.pass1\n",
+        " 1/15 Test  #1: unit.pass1 .......................   Passed    0.01 sec\n",
+        "      Start 13: cart.total\n",
+        kept[1],
+        kept[2],
+        kept[3],
+        kept[4],
+        kept[5],
+    ]
+    .concat();
+    let errors = b"Errors while running CTest\n";
+    let output =
+        test_tools::dispatch_streams_argv(&[b"ctest"], report.as_bytes(), errors, 8, false)
+            .unwrap();
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), kept.concat());
+    assert_eq!(output.stderr, errors);
+
+    // Stopped before the summary, which would name the failed tests.
+    let stopped = &report[..report.find("92%").unwrap()];
+    let output =
+        test_tools::dispatch_streams_argv(&[b"ctest"], stopped.as_bytes(), b"", 1, false).unwrap();
+    assert_eq!(output.evidence, EvidenceClass::ByteExact);
+}
