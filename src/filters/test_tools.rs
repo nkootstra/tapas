@@ -401,7 +401,7 @@ fn compact_owned_streams(
     StreamFilterDecision::Applied(output)
 }
 
-mod cargo;
+pub(super) mod cargo;
 mod catalog_routes;
 mod go;
 mod javascript;

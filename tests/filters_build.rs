@@ -1368,3 +1368,28 @@ fn compiler_errors_in_a_build_lose_their_source_and_keep_their_notes() {
         "a.c:8:11: warning: unused variable 'r' [-Wunused-variable]\n1 | smoke | failed\n2 + 2 = 5 expected 4\n\n  | a | b |  \n"
     );
 }
+
+#[test]
+fn cargo_names_the_other_manifests_of_a_repeated_warning_once() {
+    let warning = |name: &str| {
+        format!(
+            "warning: {name}/Cargo.toml: unused manifest key `lints.cargo`\n\
+             consider passing `-Zcargo-lints` to enable this feature.\n\
+             warning: `{name}` (manifest) generated 1 warning\n"
+        )
+    };
+    let input = ["a", "b", "c", "d", "e", "f"].map(warning).concat()
+        + "warning: g/Cargo.toml: unused manifest key: package.foo\n\
+           consider passing `-Zcargo-lints` to enable this feature.\n";
+    let output =
+        build::dispatch_streams_argv(&[b"cargo", b"build"], b"", input.as_bytes(), 0, false)
+            .unwrap();
+    assert_eq!(
+        String::from_utf8([output.stdout, output.stderr].concat()).unwrap(),
+        "warning: a/Cargo.toml: unused manifest key `lints.cargo` \
+         [also: b/Cargo.toml, c/Cargo.toml, d/Cargo.toml and 2 more]\n\
+         consider passing `-Zcargo-lints` to enable this feature.\n\
+         warning: g/Cargo.toml: unused manifest key: package.foo\n\
+         consider passing `-Zcargo-lints` to enable this feature.\n"
+    );
+}
