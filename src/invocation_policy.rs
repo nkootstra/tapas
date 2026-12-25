@@ -275,11 +275,13 @@ pub(crate) fn requests_exact_output(argv: &[&[u8]]) -> bool {
             .iter()
             .any(|argument| matches!(*argument, b"--teamcity" | b"php://stdout")),
         b"rspec" => {
-            option_values(arguments, b"--format", b"-f").any(is_custom_rspec_formatter)
+            option_values(arguments, b"--format", b"-f").any(|format| !is_rspec_text(format))
                 || has_option(arguments, b"--out", b"-o")
         }
         b"rubocop" => {
-            option_values(arguments, b"--format", b"-f").any(is_custom_reporter)
+            // `clang` is the default format without the progress line.
+            option_values(arguments, b"--format", b"-f")
+                .any(|format| !matches!(format, b"p" | b"progress" | b"c" | b"clang"))
                 || has_option(arguments, b"--out", b"-o")
         }
         b"golangci-lint" => arguments.iter().any(|argument| {
@@ -408,8 +410,12 @@ fn is_custom_reporter(reporter: &[u8]) -> bool {
     !matches!(reporter, b"list" | b"line" | b"dot")
 }
 
-fn is_custom_rspec_formatter(formatter: &[u8]) -> bool {
-    !matches!(formatter, b"progress" | b"documentation")
+/// The formats that RSpec writes for people, by every name it knows them.
+pub(crate) fn is_rspec_text(format: &[u8]) -> bool {
+    matches!(
+        format,
+        b"p" | b"progress" | b"d" | b"doc" | b"documentation"
+    )
 }
 
 fn short_option_joined(argument: &[u8], option: &[u8]) -> bool {

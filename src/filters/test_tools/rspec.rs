@@ -37,7 +37,7 @@ pub(super) fn human_route(argv: &[&[u8]]) -> bool {
         }
         index += 1;
     }
-    format.is_none_or(|value| matches!(value, b"p" | b"progress" | b"d" | b"documentation"))
+    format.is_none_or(crate::invocation_policy::is_rspec_text)
 }
 
 /// Drops progress dots and passing examples. Errors outside examples, pending
