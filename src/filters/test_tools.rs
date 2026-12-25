@@ -139,21 +139,18 @@ pub(crate) fn dispatch_streams_decision(
     }
     if command == b"playwright" && arg1 == b"test" {
         if lossless
-            || exit_code != 0
             || crate::invocation_policy::requests_passthrough(argv)
             || !catalog_routes::playwright_route(argv)
-            || std::str::from_utf8(stdout).is_err()
-            || std::str::from_utf8(stderr).is_err()
-            || !catalog_routes::matches_playwright(stdout, stderr)
+            || !streams_are_utf8(stdout, stderr)
+            || !catalog_routes::matches_playwright(stdout)
         {
             return Ok(StreamFilterDecision::Passthrough);
         }
-        return Ok(StreamFilterDecision::compact_single_stream(
-            stdout,
+        return StreamFilterDecision::compacted(
+            catalog_routes::compact_playwright(stdout),
             stderr,
-            EvidenceClass::PotentiallyLossy,
-            &catalog_routes::compact_playwright,
-        ));
+            EvidenceClass::FactComplete,
+        );
     }
     if lossless
         || std::str::from_utf8(stdout).is_err()
@@ -169,10 +166,11 @@ pub(crate) fn dispatch_streams_decision(
         && catalog_routes::ctest_route(argv)
         && catalog_routes::matches_ctest(stdout, stderr)
     {
-        return Ok(StreamFilterDecision::compact_single_stream(
+        return Ok(StreamFilterDecision::compact_report(
             stdout,
             stderr,
-            EvidenceClass::PotentiallyLossy,
+            exit_code,
+            &|input| catalog_routes::matches_ctest(input, b""),
             &catalog_routes::compact_ctest,
         ));
     }

@@ -150,6 +150,38 @@ impl StreamFilterDecision {
         ))
     }
 
+    /// Compacts the stream that holds the report, stdout first. When a
+    /// successful command also wrote to the other stream, that text stays as
+    /// it was.
+    #[inline(never)]
+    pub(crate) fn compact_report(
+        stdout: &[u8],
+        stderr: &[u8],
+        exit_code: i32,
+        matches: &dyn Fn(&[u8]) -> bool,
+        compact: &CompactStreams<'_>,
+    ) -> Self {
+        let evidence = if exit_code == 0 {
+            EvidenceClass::PotentiallyLossy
+        } else {
+            EvidenceClass::FactComplete
+        };
+        if stdout.is_empty() || stderr.is_empty() {
+            return Self::compact_single_stream(stdout, stderr, evidence, compact);
+        }
+        if exit_code != 0 {
+            return Self::Unchanged;
+        }
+        let (stdout, stderr) = if matches(stdout) {
+            (compact(stdout, b""), stderr.to_vec())
+        } else if matches(stderr) {
+            (stdout.to_vec(), compact(b"", stderr))
+        } else {
+            return Self::Unchanged;
+        };
+        Self::Applied(StreamFilterOutput::new(stdout, stderr, evidence))
+    }
+
     /// The result of a filter that rewrote stdout and leaves stderr as it was.
     #[inline(never)]
     pub(crate) fn compacted(

@@ -1349,7 +1349,36 @@ fn git_pull_and_push_compaction_keeps_descriptors_separate() {
 }
 
 #[test]
-fn recognized_filter_output_on_both_descriptors_fails_open() {
+fn a_runner_install_before_the_tool_keeps_its_messages_and_the_tool_filter() {
+    let uv = FakeCommand::new(
+        "uv",
+        b"#!/bin/sh\n\
+          printf 'Installed 1 package in 0.92ms\\nwarning: from the tool\\n' >&2\n\
+          printf '============ test session starts ============\\n'\n\
+          printf 'collected 2 items\\n\\n'\n\
+          printf 'tests/test_app.py ..          [100%%]\\n\\n'\n\
+          printf '============ 2 passed in 0.02s ============\\n'\n",
+    );
+    let args = ["run", "pytest"].map(OsString::from);
+    let args: Vec<_> = std::iter::once(uv.path().as_os_str().to_owned())
+        .chain(args)
+        .collect();
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+
+    let report = run(&args, &mut stdout, &mut stderr, RunOptions::default())
+        .expect("run pytest through uv after an install");
+
+    assert_eq!(report.filter_name, "test-tools");
+    assert_eq!(String::from_utf8(stdout).unwrap(), "all tests passed\n");
+    assert_eq!(
+        stderr,
+        b"Installed 1 package in 0.92ms\nwarning: from the tool\n"
+    );
+}
+
+#[test]
+fn a_build_report_is_shortened_while_the_other_stream_stays_exact() {
     let cargo = FakeCommand::new(
         "cargo",
         b"#!/bin/sh\n\
@@ -1364,11 +1393,8 @@ fn recognized_filter_output_on_both_descriptors_fails_open() {
     let report = run(&args, &mut stdout, &mut stderr, RunOptions::default())
         .expect("run build with output on both descriptors");
 
-    assert_eq!(report.filter_name, "passthrough");
-    assert_eq!(
-        stdout,
-        b"   Compiling demo v0.1.0\n    Finished dev [unoptimized] target(s) in 0.1s\n"
-    );
+    assert_eq!(report.filter_name, "build");
+    assert_eq!(stdout, b"cargo: Finished dev; 1 crates\n");
     assert_eq!(stderr, b"warning: retained diagnostic\n");
 }
 
