@@ -315,6 +315,29 @@ is the rule form of one reducer in the Node example.
 
 Invalid Tapas options print an explanation followed by the complete help text. Options that appear after a wrapped command belong to that command and pass through unchanged.
 
+## Versions
+
+Within a major version, these stay compatible:
+
+- Tapas options and the exit status of the wrapped command
+- the plugin protocol v1 and rule files with `version 1`
+- hooks that `tapas --setup` has written, and removing them with `--unsetup`
+
+The shortened text is written for agents and can change in any release. A script
+that reads command output should use `tapas --raw --` or `TAPAS_LOSSLESS=1`.
+
+### Upgrading from 0.34 to 1.0
+
+No option, setting or hook has to change. Run `tapas --check-setup` after the
+update. The shortened text of these commands looks different:
+
+- **Linters** (`ruff`, `mypy`, `rubocop`) name each file once and leave out quoted source.
+- **`terraform` and `tofu`** plans have less indentation, and `apply`, `destroy`, `init` and `show` are shortened too.
+- **Logs** of containers and CI runs show the date once, and only the time after that.
+- **`biome`, `tsc`, `jest`, `vitest`, `pytest` and `xcodebuild`** print one block for each problem.
+- **Tables** such as `docker ps`, `kubectl get` and `ps` keep every column. Version 0.34 left some out, so these can be longer than before.
+- **Exact text**: lists from `gh pr list`, file contents and quoted text in a report keep their spacing.
+
 ## Shell completions
 
 Tapas generates completions for its own options, modes, setup targets, and shell names. It stops offering Tapas-specific candidates once a wrapped command begins and never edits shell configuration automatically.
