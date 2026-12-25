@@ -23,7 +23,7 @@ use golangci_lint::classify_golangci_lint;
 use lint::{compact_lint, lint_reports_findings, matches_lint};
 pub(in crate::filters) use lint::{compact_lint_rows, has_lint_totals};
 use mypy::classify_mypy;
-use plan::{compact_plan, matches_plan};
+use plan::{compact_plan, plan_command};
 use precommit::{compact_precommit, matches_precommit};
 use prettier::{compact_prettier, matches_prettier};
 use rubocop::classify_rubocop;
@@ -144,6 +144,22 @@ pub(crate) fn dispatch_streams_decision(
         ));
     }
 
+    if matches!(command, b"terraform" | b"tofu") {
+        if !matches!(
+            plan_command(argv),
+            Some(b"plan" | b"apply" | b"destroy" | b"refresh" | b"show" | b"init" | b"validate")
+        ) || argv.contains(&b"-json".as_slice())
+        {
+            return Ok(StreamFilterDecision::Unchanged);
+        }
+        // An error on stderr follows the plan or progress on stdout.
+        return Ok(StreamFilterDecision::Applied(StreamFilterOutput::new(
+            compact_plan(stdout),
+            compact_plan(stderr),
+            EvidenceClass::FactComplete,
+        )));
+    }
+
     type Compact = fn(&[u8], &[u8]) -> Vec<u8>;
     let output: Option<(Compact, EvidenceClass)> = match command {
         // A failing run with no recognizable findings (a crash or config
@@ -162,12 +178,6 @@ pub(crate) fn dispatch_streams_decision(
                 && (matches_prettier(stdout) || matches_prettier(stderr)) =>
         {
             Some((compact_prettier, EvidenceClass::FactComplete))
-        }
-        b"terraform" | b"tofu"
-            if argv.get(1).copied() == Some(b"plan")
-                && (matches_plan(stdout) || matches_plan(stderr)) =>
-        {
-            Some((compact_plan, EvidenceClass::FactComplete))
         }
         _ => None,
     };

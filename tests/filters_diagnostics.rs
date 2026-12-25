@@ -488,7 +488,7 @@ fn tofu_plan_fixture_keeps_actionable_diffs_and_drops_refresh_chatter() {
         diagnostics::dispatch_streams_argv(&[b"tofu", b"plan"], &input, b"", 0, false).unwrap();
     assert!(contains(
         &output.stdout,
-        b"~ input  = \"small\" -> \"large\""
+        b"~ input = \"small\" -> \"large\""
     ));
     assert!(contains(&output.stdout, b"# forces replacement"));
     assert!(contains(
@@ -568,6 +568,91 @@ fn terraform_plan_keeps_nested_block_paths() {
     );
     assert!(contains(&output.stdout, b"~ value = \"a\" -> \"b\""));
     assert!(contains(&output.stdout, b"~ value = \"a\" -> \"c\""));
+}
+
+#[test]
+fn terraform_apply_keeps_unfinished_steps_script_output_and_multi_line_values() {
+    let stdout = "\
+data.aws_ami.a: Reading...
+data.aws_ami.a: Read complete after 1s [id=ami-1]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+
+Terraform will perform the following actions:
+
+  # vm.web will be created
+  + resource \"vm\" \"web\" {
+      + arn       = (known after apply)
+      + id        = (known after apply)
+      + name      = \"a  b\"
+      + user_data = <<-EOT
+            services:
+
+              web:   1
+        EOT
+      + tags      = {
+          + \"env\" = \"dev\"
+        }
+    }
+
+Plan: 1 to add, 0 to change, 0 to destroy.
+vm.web: Creating...
+vm.db: Creating...
+vm.web: Provisioning with 'local-exec'...
+vm.web (local-exec): Creating...
+vm.web (local-exec): Creating...
+vm.web: Still creating... [10s elapsed]
+vm.db: Still creating... [10s elapsed]
+vm.web: Creation complete after 12s [id=i-1]
+vm.db: Still creating... [20s elapsed]
+";
+    let stderr = "\
+╷
+│ Error: quota exceeded
+│ 
+│   with vm.db,
+│   on main.tf line 3, in resource \"vm\" \"db\":
+╵
+";
+    let argv: &[&[u8]] = &[b"terraform", b"-chdir=infra", b"apply"];
+    let output =
+        diagnostics::dispatch_streams_argv(argv, stdout.as_bytes(), stderr.as_bytes(), 1, false)
+            .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "\
+1 objects read
+# vm.web will be created
++ resource \"vm\" \"web\" {
+ + known after apply: arn, id
+ + name = \"a  b\"
+ + user_data = <<-EOT
+            services:
+
+              web:   1
+        EOT
+ + tags = {
+  + \"env\" = \"dev\"
+ }
+}
+Plan: 1 to add, 0 to change, 0 to destroy.
+vm.web: Provisioning with 'local-exec'...
+vm.web (local-exec): Creating...
+vm.web (local-exec): Creating...
+vm.web: Creation complete after 12s [id=i-1]
+vm.db: Still creating... [20s elapsed]
+"
+    );
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "\
+Error: quota exceeded
+  with vm.db,
+  on main.tf line 3, in resource \"vm\" \"db\":
+"
+    );
 }
 
 #[test]
