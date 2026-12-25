@@ -157,7 +157,10 @@ pub fn classify_stream(argv: &[OsString]) -> StreamDecision {
         return StreamDecision::Inherit;
     }
 
-    let watch_capable = is_any(command, b"jest vitest tsc webpack nodemon");
+    let watch_capable = is_any(
+        command,
+        b"jest vitest tsc webpack nodemon pyright basedpyright",
+    );
     let js_runner = is_any(command, b"npm pnpm yarn bun bunx deno");
     let dev_server = is_any(command, b"vite next nuxt webpack");
     if has_any_arg(argv, b"--watch --watchAll") && (watch_capable || js_runner || dev_server)

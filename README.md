@@ -18,6 +18,8 @@ Output sizes in bytes from single real runs. Your sizes depend on the project:
 | `xcodebuild test`, failing | 35,053 | 1,869 |
 | `pnpm audit` | 27,098 | 2,887 |
 | `turbo` | 22,134 | 5,931 |
+| `flake8` | 34,649 | 12,224 |
+| `pyright` | 46,771 | 23,282 |
 | `git status` | 575 | 179 |
 | `docker images` | 2,919 | 1,282 |
 | `jest`, failing | 3,367 | 1,601 |
@@ -29,6 +31,16 @@ File contents, such as from `cat` or `sed`, are mostly kept exact, so they save 
 `git log` shows one line per commit, without author and date. It counts message
 lines that it leaves out, such as `(+2 lines)`. Use `tapas --raw -- git log` for
 the full text.
+
+Linters name each file once, and findings with the same text share a row:
+
+```text
+app/a.py
+  1:1 F401 'os' imported but unused
+  6:1, 9:1, 13:1 E302 expected 2 blank lines, found 1
+```
+
+The quoted source line and suggested edit are left out when the column is known.
 
 ## Usage
 
