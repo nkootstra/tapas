@@ -150,7 +150,9 @@ first line of each day, and only the time after that. Equal lines that follow ea
 one line with a count and the time of the last one: `10:00:05 WARN retrying ×3 until 13:59:59`.
 
 `gh run view --log` names the job, the step and its start time once above the lines
-of that step.
+of that step. With `--log-failed`, `gh` often labels every step `UNKNOWN STEP` and prints
+the whole job. Tapas then shows only the steps that end with an error, and says how many lines
+it left out. `--raw` shows them.
 
 Interactive terminal runs still inherit the terminal. Use `--raw` or
 `TAPAS_LOSSLESS=1` for byte-exact redirected output. An explicit
