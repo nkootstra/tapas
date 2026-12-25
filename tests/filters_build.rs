@@ -271,6 +271,26 @@ fn dotnet_build_test_format_and_restore_match_the_pinned_oracles() {
             .as_bytes(),
         ),
         (
+            &[b"dotnet", b"build"],
+            concat!(
+                "  Restored /r/src/Lib/Lib.csproj (in 26 ms).\n",
+                "/r/src/Lib/A.cs(2,37): warning CA1819: Use a list (https://learn.microsoft.com/dotnet/quality-rules/ca1819) [/r/src/Lib/Lib.csproj::TargetFramework=net9.0]\n",
+                "/r/src/Lib/A.cs(2,98): warning CS8625: Cannot be null. [/r/src/Lib/Lib.csproj]\n",
+                "/r/shared/B.cs(1,1): warning X1: See (https://example.com/x1) [/r/src/Lib/Lib.csproj]\n",
+                "Build succeeded.\n",
+                "/r/src/Lib/A.cs(2,98): warning CS8625: Cannot be null. [/r/src/Lib/Lib.csproj]\n",
+            )
+            .into(),
+            1,
+            concat!(
+                "/r/src/Lib/A.cs(2,37): warning CA1819: Use a list [net9.0]\n",
+                "/r/src/Lib/A.cs(2,98): warning CS8625: Cannot be null.\n",
+                "/r/shared/B.cs(1,1): warning X1: See (https://example.com/x1) [/r/src/Lib/Lib.csproj]\n",
+                "Build succeeded.\n",
+            )
+            .as_bytes(),
+        ),
+        (
             &[b"dotnet", b"test"],
             fixture("dotnet_test_failed.txt"),
             1,
