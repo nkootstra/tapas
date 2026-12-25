@@ -242,7 +242,7 @@ fn log_pipe_filter_matches_the_pinned_oracle() {
     assert_eq!(
         git::apply_matched(&input).unwrap(),
         tapas::filters::FilterOutput::new(
-            b"f0ad49e fix: third line\nf666a84 feat: extend a.txt (+2 lines)\n95cbeda feat: add a.txt with one line\n".to_vec(),
+            b"by Alice Anderson, Apr 18 2026\nf0ad49e fix: third line\nf666a84 feat: extend a.txt (+2 lines)\n95cbeda feat: add a.txt with one line\n".to_vec(),
             EvidenceClass::PotentiallyLossy,
         )
     );
@@ -912,7 +912,7 @@ fn argv_status_dispatch_never_marks_an_operation_state_clean() {
 fn argv_log_dispatch_matches_oracle_and_honors_custom_format_bypasses() {
     let input = fixture("git_log_linear.txt");
     let expected =
-        b"f0ad49e fix: third line\nf666a84 feat: extend a.txt (+2 lines)\n95cbeda feat: add a.txt with one line\n";
+        b"by Alice Anderson, Apr 18 2026\nf0ad49e fix: third line\nf666a84 feat: extend a.txt (+2 lines)\n95cbeda feat: add a.txt with one line\n";
     assert_eq!(
         git::dispatch_argv(&[b"git", b"log"], &input, b"", 0, false).unwrap(),
         tapas::filters::FilterOutput::new(expected.to_vec(), EvidenceClass::PotentiallyLossy)
@@ -1067,6 +1067,7 @@ fn explicit_history_details_take_precedence_over_compaction() {
 fn log_stat_groups_paths_without_dropping_files_or_counts() {
     let input = fixture("git_log_stat.txt");
     let expected = concat!(
+        "by Alice Anderson, Apr 18 2026\n",
         "abcdef0 round 8 updates [Refs: SMLL-42; Fixes: #123] (+1 lines)\n",
         "  docs/guides/release_08.md      |  2 ++\n",
         "  src/core/\n",
@@ -1085,6 +1086,7 @@ fn log_stat_groups_paths_without_dropping_files_or_counts() {
         "    file_034.txt            | 5 +++++\n",
         "  src/{old_name.zig => name.zig} | 10 +++++-----\n",
         "  14 files changed, 67 insertions(+), 5 deletions(-)\n",
+        "by Bob Builder, Apr 19 2026\n",
         "b2c3d4e fix: keep count summaries [BREAKING CHANGE: count lines stay visible] (+1 lines)\n",
         "  src/filters/git_log.zig | 18 ++++++++++++------\n",
         "  src/wrapper_git.zig     |  9 +++++----\n",
