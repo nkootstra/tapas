@@ -51,6 +51,10 @@ fn is_script_runner(command: &[u8]) -> bool {
 /// Shortens the output of a failed script that can run any tools. Drops only
 /// what those tools print about passing work, and repeats.
 pub(crate) fn compact_failed_output(input: &[u8]) -> Vec<u8> {
+    compact_tools(&script::compact_pnpm(input).unwrap_or_else(|| input.to_vec()))
+}
+
+fn compact_tools(input: &[u8]) -> Vec<u8> {
     let mut output = Script::detect(&[input]).compact(input);
     if let Some(compacted) = nextest::compact(&output) {
         output = compacted;
@@ -239,7 +243,8 @@ pub(crate) fn dispatch_streams_decision(
         }));
     }
     if is_script_runner(command) || command == b"turbo" {
-        if let Some(bytes) = script::compact_turbo(stdout) {
+        if let Some(bytes) = script::compact_turbo(stdout).or_else(|| script::compact_pnpm(stdout))
+        {
             return StreamFilterDecision::compacted(bytes, stderr, EvidenceClass::FactComplete);
         }
         if !script_test || exit_code != 0 {

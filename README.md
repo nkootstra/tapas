@@ -338,6 +338,7 @@ update. The shortened text of these commands looks different:
 - **`terraform` and `tofu`** plans have less indentation, and `apply`, `destroy`, `init` and `show` are shortened too.
 - **Logs** of containers and CI runs show the date once, and only the time after that.
 - **`biome`, `tsc`, `jest`, `vitest`, `pytest` and `xcodebuild`** print one block for each problem.
+- **`turbo` and `pnpm -r`** print the lines of each task together, below its name. Tasks that ran at the same time are no longer mixed, and each tool's own filter applies.
 - **Tables** such as `docker ps`, `kubectl get` and `ps` keep every column. Version 0.34 left some out, so these can be longer than before.
 - **Exact text**: lists from `gh pr list`, file contents and quoted text in a report keep their spacing.
 

@@ -593,6 +593,39 @@ fn turbo_output_cut_by_tail_is_grouped_without_the_starting_lines() {
 }
 
 #[test]
+fn pnpm_workspace_output_is_grouped_by_script() {
+    let input = concat!(
+        "deploy host$ is not a script\n",
+        "Scope: 3 of 4 workspace projects\n",
+        "packages/api types$ tsc\n",
+        "packages/web ci:types$ tsc\n",
+        "packages/ui types$ tsc\n",
+        "packages/api types: src/a.ts(7,13): error TS2304: Cannot find name 'x'.\n",
+        "packages/web ci:types: src/b.ts(1,2): error TS2304: Cannot find name 'y'.\n",
+        "packages/api types: src/a.ts(8,13): error TS2304: Cannot find name 'x'.\n",
+        "packages/ui types: Done\n",
+        "packages/api types: Failed\n",
+        "Summary: 1 fails, 1 passes\n",
+        "packages/web ci:types: Done\n",
+    );
+    let expected = concat!(
+        "deploy host$ is not a script\n",
+        "Scope: 3 of 4 workspace projects\n",
+        "packages/api types$ tsc\n",
+        "src/a.ts:7:13, 8:13 TS2304: Cannot find name 'x'.\n",
+        "Failed\n",
+        "packages/web ci:types$ tsc\n",
+        "src/b.ts:1:2 TS2304: Cannot find name 'y'.\n",
+        "packages/ui types: Done\n",
+        "Summary: 1 fails, 1 passes\n",
+        "packages/web ci:types: Done\n",
+    );
+    let argv = [&b"pnpm"[..], b"-r", b"types"];
+    let output = test_tools::dispatch_streams_argv(&argv, input.as_bytes(), b"", 1, false).unwrap();
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+}
+
+#[test]
 fn go_test_pipe_filter_matches_the_pinned_oracle() {
     let input = fixture("go_test_v.txt");
     let expected = concat!(
