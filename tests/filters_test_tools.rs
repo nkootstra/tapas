@@ -2384,3 +2384,54 @@ ZeroDivisionError: division by zero
         test_tools::dispatch_streams_argv(&[b"pytest"], report.as_bytes(), b"", 1, false).unwrap();
     assert_eq!(String::from_utf8(output.stdout).unwrap(), shown);
 }
+
+#[test]
+fn pytest_folds_a_long_run_of_log_records_from_one_line() {
+    let record = |level: &str, entity: usize| {
+        format!("10:38:02 {level}     MainThread app.registry:registry.py:18 Added {entity}\n")
+    };
+    let records = |level: &str, entities: std::ops::RangeInclusive<usize>| {
+        entities
+            .map(|entity| record(level, entity))
+            .collect::<String>()
+    };
+    let shown = |log: &str| {
+        let report = format!(
+            "============================= test session starts ==============================\n\
+             ................................................................. [   65/12641]\n\
+             .....F                                                            [12641/12641]\n\
+             =================================== FAILURES ===================================\n\
+             ___________________________________ test_save ___________________________________\n\
+             >       assert 0\nE       assert 0\ntest_app.py:9: AssertionError\n\
+             ------------------------------ Captured log call -------------------------------\n{log}\
+             ================== 1 failed, 12640 passed in 61.00s (0:01:01) ==================\n"
+        );
+        let output =
+            test_tools::dispatch_streams_argv(&[b"pytest"], report.as_bytes(), b"", 1, false)
+                .unwrap();
+        let output = String::from_utf8(output.stdout).unwrap();
+        output
+            .strip_prefix(
+                "test_save\n>       assert 0\nE       assert 0\n\
+                 test_app.py:9: AssertionError\nCaptured log call\n",
+            )
+            .and_then(|log| log.strip_suffix("1 failed, 12640 passed in 61.00s (0:01:01)\n"))
+            .unwrap_or_else(|| panic!("{output}"))
+            .to_owned()
+    };
+
+    assert_eq!(
+        shown(&records("INFO", 1..=12)),
+        format!(
+            "{}[6 more from app.registry:registry.py:18]\n{}",
+            records("INFO", 1..=3),
+            records("INFO", 10..=12)
+        )
+    );
+    let short = records("INFO", 1..=9);
+    let warnings = records("WARNING", 1..=12);
+    let interrupted = format!("{short}printed\n{short}");
+    for log in [short, warnings, interrupted] {
+        assert_eq!(shown(&log), log);
+    }
+}
