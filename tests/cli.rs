@@ -270,6 +270,7 @@ fn filters_report_the_canonical_commands_and_runners() {
         );
     }
     for runner in [
+        "bundle exec",
         "bunx",
         "npx",
         "pnpm exec",

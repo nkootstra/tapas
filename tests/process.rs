@@ -561,6 +561,25 @@ fn transparent_runner_classification_supports_four_layers_and_fails_closed_after
 }
 
 #[test]
+fn bundle_exec_and_php_run_the_tool_they_name() {
+    for (line, logical) in [
+        ("bundle exec rspec -fd", 2),
+        ("bundle exec --keep-file-descriptors rubocop", 3),
+        ("php vendor/bin/phpunit --filter Foo", 1),
+        ("php -d memory_limit=-1 vendor/bin/phpunit", 3),
+        // Other subcommands and scripts are not runners.
+        ("bundle install", 0),
+        ("php -l phpunit", 0),
+        ("php artisan test", 0),
+    ] {
+        let argv: Vec<OsString> = line.split(' ').map(OsString::from).collect();
+        let classified = classify(&argv);
+        assert_eq!(classified.logical_argv, &argv[logical..], "{line}");
+        assert_eq!(classified.passthrough_reason, None, "{line}");
+    }
+}
+
+#[test]
 fn pnpm_is_only_unwrapped_when_exec_is_the_subcommand() {
     for direct in [
         &["pnpm", "--version"][..],
