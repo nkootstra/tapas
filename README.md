@@ -501,14 +501,14 @@ A supported command may follow `NAME=value`, `env NAME=value` or `time`, as in
 `CI=1 npm test`, and Tapas goes right before the command itself. In Cursor, Droid, Gemini
 and Claude's auto mode such a command stays as written, because a variable can make a
 command that only reads run another program.
-Arguments the shell expands, such as `src/*.rs`, `--include=*.rs`, `~/src` and
-`$DIR/a.rs`, are kept as written and expand as usual. A command is left unwrapped
+Arguments the shell expands, such as `src/*.rs`, `--include=*.rs`, `~/src`,
+`src/{lib,main}.rs`, `$DIR/a.rs` and `${DIR}/a.rs`, are kept as written and expand as usual. A command is left unwrapped
 when an argument starts with a wildcard, as in `grep -n foo *.rs`, because a file
 name could then act as an option. A variable that starts an argument needs a `/`
 after it, and a command that starts with a variable or has one inside an option is
-left unwrapped. Codex does not rewrite commands with variables, unquoted wildcards
-or `~`.
-Tapas stops at `${...}`, a heredoc, a group, a comment, a loop, a conditional, `exec`
+left unwrapped. Codex does not rewrite commands with variables, lists in braces,
+unquoted wildcards or `~`.
+Tapas stops at `${NAME:-value}` and similar forms, a heredoc, a group, a comment, a loop, a conditional, `exec`
 or `eval`: it still wraps the commands before it, and leaves the rest of the call
 alone. A background `&` leaves the whole call alone. A heredoc with a quoted marker,
 such as `<<'EOF'`, is fine: its text stays as written and commands after it are

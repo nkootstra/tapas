@@ -486,7 +486,7 @@ pub(super) fn literal_words(command: &[u8]) -> Option<Vec<Vec<u8>>> {
 }
 
 /// Splits a command, keeping arguments such as `src/*.rs`, `~/src` and
-/// `$DIR/a.rs` as written. The shell expands those the same way behind the
+/// `$DIR/a.rs` and `src/{a,b}.rs` as written. The shell expands those the same way behind the
 /// launcher. A wildcard may not start an argument, so a file name cannot add an
 /// option. `variable_width` has the rules for variables.
 pub(super) fn shell_words(command: &[u8]) -> Option<Vec<Vec<u8>>> {
@@ -560,6 +560,15 @@ fn split_words(command: &[u8], expansions: bool) -> Option<Vec<Vec<u8>>> {
                     started = true;
                     word.extend_from_slice(&command[index..=index + width]);
                     index += width;
+                } else if byte == b'{'
+                    && expansions
+                    && !words.is_empty()
+                    && word.first().is_some_and(|first| *first != b'-')
+                {
+                    // Every item becomes an argument that starts with `word`.
+                    let width = brace_list_width(&command[index..])?;
+                    word.extend_from_slice(&command[index..index + width]);
+                    index += width - 1;
                 } else if b";|&<>`(){}$#".contains(&byte)
                     || b"*?[]~".contains(&byte)
                         && !(expansions && !words.is_empty() && (!word.is_empty() || byte == b'~'))
@@ -601,10 +610,13 @@ fn split_words(command: &[u8], expansions: bool) -> Option<Vec<Vec<u8>>> {
 /// are accepted: a variable that starts an argument needs a `/` after it, and an
 /// option may not contain one. The value can still turn out to be an option.
 fn variable_width(rest: &[u8], word: &[u8]) -> Option<usize> {
-    let width = rest
-        .iter()
-        .position(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_')
-        .unwrap_or(rest.len());
+    let width = if rest.starts_with(b"{") {
+        braced_name_width(rest)?
+    } else {
+        rest.iter()
+            .position(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_')
+            .unwrap_or(rest.len())
+    };
     let named = width > 0 && !rest[0].is_ascii_digit();
     let inside_path = match word.first() {
         None => rest.get(width) == Some(&b'/'),
@@ -762,6 +774,7 @@ fn toml_hook_conflict(input: &[u8]) -> bool {
     }
     false
 }
+use super::command_list::{brace_list_width, braced_name_width};
 use super::{Target, Value, json};
 use std::ffi::{OsStr, OsString};
 use std::fs;

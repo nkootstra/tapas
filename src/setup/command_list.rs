@@ -44,7 +44,9 @@ fn scan(call: &[u8], commands: &mut Vec<Range<usize>>) -> Option<()> {
             width = 2;
         } else if rest.starts_with(b"$(") {
             width = substitution_width(rest)?;
-        } else if byte == b'`' || rest.starts_with(b"${") {
+        } else if rest.starts_with(b"${") {
+            width = 1 + braced_name_width(&rest[1..])?;
+        } else if byte == b'`' {
             return None;
         } else if quote.is_some() {
             if byte == b'"' {
@@ -59,6 +61,13 @@ fn scan(call: &[u8], commands: &mut Vec<Range<usize>>) -> Option<()> {
                         return None;
                     }
                     quote = Some(byte);
+                    0
+                }
+                b'{' if previous.is_some_and(|before| {
+                    !before.is_ascii_whitespace() && !b";|&<>".contains(&before)
+                }) =>
+                {
+                    width = brace_list_width(rest)?;
                     0
                 }
                 b'(' | b')' | b'{' | b'}' | b'\r' => return None,
@@ -111,6 +120,24 @@ fn scan(call: &[u8], commands: &mut Vec<Range<usize>>) -> Option<()> {
         return None;
     }
     push_command(commands, call, start..call.len())
+}
+
+/// The length of the `{NAME}` that `text` starts with. `${NAME:-value}` and other
+/// forms that do more than name a variable give `None`.
+pub(super) fn braced_name_width(text: &[u8]) -> Option<usize> {
+    let end = text.iter().position(|byte| *byte == b'}')?;
+    let name = text[..end].strip_prefix(b"{")?;
+    let plain = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+    (name.iter().all(plain) && !name.first()?.is_ascii_digit()).then_some(end + 1)
+}
+
+/// The length of the list, such as `{lib,main}`, that `text` starts with. Only
+/// plain characters are accepted, so it cannot hide the end of a command.
+pub(super) fn brace_list_width(text: &[u8]) -> Option<usize> {
+    let end = text.iter().position(|byte| *byte == b'}')?;
+    let list = text[..end].strip_prefix(b"{")?;
+    let plain = |byte: &u8| byte.is_ascii_alphanumeric() || b"_-./,*".contains(byte);
+    (list.contains(&b',') && list.iter().all(plain)).then_some(end + 1)
 }
 
 /// The length of the `$(...)` that `text` starts with. Its commands stay as
