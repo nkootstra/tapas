@@ -312,6 +312,12 @@ fn pipe_chain_matches_container_package_and_curl_oracles() {
     assert_eq!(
         pipeline::filter_bytes(curl),
         concat!(
+            "* Connected to example.com (93.184.216.34) port 443\n",
+            "* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384\n",
+            "*   subject: CN=example.com\n",
+            "*   start date: Apr  1 00:00:00 2024 GMT\n",
+            "*   expire date: Jun 30 23:59:59 2024 GMT\n",
+            "*   issuer: C=US; O=Let's Encrypt; CN=R3\n",
             "> GET / HTTP/2\n",
             "> Host: example.com\n",
             "> User-Agent: curl/8.0.1\n",
