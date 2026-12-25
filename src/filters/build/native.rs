@@ -5,6 +5,7 @@ pub(super) fn compact_build(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut cargo_count = 0usize;
     let mut cargo_verbose_count = 0usize;
     let mut make_count = 0usize;
+    let mut last_command = Vec::new();
     let mut ninja_count = 0usize;
     let mut go_count = 0usize;
     let mut cargo_finished_dev = false;
@@ -23,7 +24,10 @@ pub(super) fn compact_build(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
                 BuildLine::CargoProgress | BuildLine::CargoCheckProgress => cargo_count += 1,
                 BuildLine::CargoFetch => {}
                 BuildLine::CargoVerboseInvocation => cargo_verbose_count += 1,
-                BuildLine::MakeProgress => make_count += 1,
+                BuildLine::MakeProgress => {
+                    make_count += 1;
+                    last_command = line.to_vec();
+                }
                 BuildLine::NinjaProgress(completed) => {
                     ninja_count = ninja_count.max(completed);
                 }
@@ -52,6 +56,11 @@ pub(super) fn compact_build(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         output.extend_from_slice(b"Ran ");
         output.extend_from_slice(cargo_verbose_count.to_string().as_bytes());
         output.extend_from_slice(b" rustc invocations (cargo -vv)\n");
+    }
+    // `make: *** [foo.o] Error 1`: the flags of the command can be the reason.
+    if !last_command.is_empty() && find_subslice(&output, b": *** [").is_some() {
+        output.extend_from_slice(b"Last command: ");
+        append_line(&mut output, &last_command);
     }
     if make_count > 0 {
         output.extend_from_slice(b"Compiled ");

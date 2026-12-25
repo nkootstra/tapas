@@ -15,9 +15,9 @@ struct AssetSummary {
 impl AssetSummary {
     fn add(&mut self, line: &[u8], bytes: usize) {
         self.count += 1;
-        let without_gzip = find_subslice(line, b"\xe2\x94\x82 gzip:")
+        let without_map = find_subslice(line, b"\xe2\x94\x82 map:")
             .map_or(line, |index| trim_ascii_end(&line[..index]));
-        let line = compact_spaces(strip_build_prefix(without_gzip));
+        let line = compact_spaces(strip_build_prefix(without_map).trim_ascii_end());
         let index = self
             .top
             .iter()
@@ -29,6 +29,13 @@ impl AssetSummary {
 
     fn write(&self, output: &mut Vec<u8>) {
         if self.count == 0 {
+            return;
+        }
+        // A summary of a list that is complete adds nothing.
+        if self.count == self.top.len() {
+            for entry in &self.top {
+                append_line(output, &entry.line);
+            }
             return;
         }
         output.extend_from_slice(b"assets x");
@@ -134,13 +141,16 @@ fn should_drop_build_output(line: &[u8]) -> bool {
     if line.ends_with(b" packages in scope") || is_script_header(line) {
         return true;
     }
+    // Node.js also warns about leaks and unsafe settings this way.
+    if line.starts_with(b"(node:") {
+        return contains_any(line, &[b"DeprecationWarning: ", b"ExperimentalWarning: "]);
+    }
     starts_with_any(
         line,
         &[
             b"cache hit, replaying logs ".as_slice(),
             b"cache miss, executing ",
-            b"(node:",
-            b"(Use ",
+            b"(Use `node --trace-",
             b"transforming...",
             b"rendering chunks (",
             b"computing gzip size (",
@@ -149,10 +159,9 @@ fn should_drop_build_output(line: &[u8]) -> bool {
             b"\xe2\x84\xb9 vite v",
             b"\xe2\x84\xb9 rendering chunks",
             b"\xe2\x84\xb9 computing gzip size",
-            b"Tasks:",
             b"Duration:",
         ],
-    ) || find_subslice(line, b"DeprecationWarning").is_some()
+    )
 }
 
 fn is_script_header(line: &[u8]) -> bool {
