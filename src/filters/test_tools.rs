@@ -117,6 +117,7 @@ fn compact_tools_of(script: Script, input: &[u8]) -> Vec<u8> {
         // Finds the feature combinations that printed nothing but cargo's progress.
         checks::compact_in_script,
         diagnostics::compact_lint_reports,
+        diagnostics::compact_runs,
         pytest::compact_passed,
         pytest::compact_failed,
         traceback::compact_repeated,
