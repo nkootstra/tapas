@@ -201,12 +201,29 @@ fn is_commit_line(line: &[u8]) -> bool {
 #[derive(Default)]
 struct CompactCommit {
     sha7: Option<[u8; 7]>,
+    /// `by AUTHOR, DAY`.
+    author: Vec<u8>,
     subject: Vec<u8>,
     important: Vec<u8>,
     omitted: usize,
 }
 
 impl CompactCommit {
+    fn read_header(&mut self, line: &[u8]) {
+        if let Some(author) = line.strip_prefix(b"Author: ") {
+            let name = author.iter().position(|byte| *byte == b'<');
+            let name = author[..name.unwrap_or(author.len())].trim_ascii();
+            // A commit without a name still has an address.
+            let name = if name.is_empty() { author } else { name };
+            self.author = [b"by ", name].concat();
+        } else if let Some(date) = line.strip_prefix(b"Date: ")
+            && !self.author.is_empty()
+        {
+            self.author.extend_from_slice(b", ");
+            self.author.extend_from_slice(&day(date.trim_ascii()));
+        }
+    }
+
     fn push(&mut self, body: &[u8]) {
         if body.is_empty() {
             return;
@@ -224,13 +241,22 @@ impl CompactCommit {
     }
 }
 
+/// The day of a date in Git's default format. Other formats stay as they are.
+fn day(date: &[u8]) -> Vec<u8> {
+    match date.split(is_space).collect::<Vec<_>>()[..] {
+        [_, month, day, time, year, ..] if time.contains(&b':') => [month, day, year].join(&b' '),
+        _ => date.to_vec(),
+    }
+}
+
 pub(super) fn apply_log_compact(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let mut current = CompactCommit::default();
+    let mut author = Vec::new();
 
     for line in input.split(is_newline) {
         if is_commit_line(line) {
-            flush_compact_commit(&mut output, &current);
+            flush_compact_commit(&mut output, &current, &mut author);
             current = CompactCommit::default();
             current.sha7 = line
                 .get(b"commit ".len()..b"commit ".len() + 7)
@@ -241,22 +267,30 @@ pub(super) fn apply_log_compact(input: &[u8]) -> Vec<u8> {
             continue;
         }
         let Some(body) = line.strip_prefix(b"    ") else {
+            current.read_header(line);
             continue;
         };
         current.push(body.trim_ascii());
     }
-    flush_compact_commit(&mut output, &current);
+    flush_compact_commit(&mut output, &current, &mut author);
     if !output.is_empty() {
         output.push(b'\n');
     }
     output
 }
 
-fn flush_compact_commit(output: &mut Vec<u8>, commit: &CompactCommit) {
+/// Writes a commit on one line, below its author and day when these differ from
+/// those of the commit before it.
+fn flush_compact_commit(output: &mut Vec<u8>, commit: &CompactCommit, author: &mut Vec<u8>) {
     let (Some(sha7), false) = (commit.sha7, commit.subject.is_empty()) else {
         return;
     };
     if !output.is_empty() {
+        output.push(b'\n');
+    }
+    if commit.author != *author {
+        author.clone_from(&commit.author);
+        output.extend_from_slice(author);
         output.push(b'\n');
     }
     output.extend_from_slice(&sha7);
@@ -306,13 +340,14 @@ struct StatCommit<'a> {
 pub(super) fn apply_log_stat_compact(mut input: &[u8]) -> Option<Vec<u8>> {
     let mut output = Vec::with_capacity(input.len());
     let mut compacted = false;
+    let mut author = Vec::new();
     loop {
         // Leave the separating newline to flush_compact_commit or the raw
         // branch below. Preserve any other whitespace in ambiguous records.
         let end = find_subslice(input, b"\ncommit ").unwrap_or(input.len());
         let record = &input[..end];
         if let Some(commit) = parse_stat_commit(record) {
-            flush_compact_commit(&mut output, &commit.header);
+            flush_compact_commit(&mut output, &commit.header, &mut author);
             write_stat_rows(&mut output, &commit.lines, b"  ");
             compacted = true;
             if end == input.len() {
@@ -323,6 +358,7 @@ pub(super) fn apply_log_stat_compact(mut input: &[u8]) -> Option<Vec<u8>> {
                 output.push(b'\n');
             }
             output.extend_from_slice(record);
+            author.clear();
         }
         if end == input.len() {
             return compacted.then_some(output);
@@ -358,6 +394,8 @@ fn parse_stat_commit(record: &[u8]) -> Option<StatCommit<'_>> {
             current
                 .lines
                 .push(stat_line(line.strip_prefix(b" ").unwrap_or(line)));
+        } else {
+            current.header.read_header(line);
         }
     }
     (!current.header.subject.is_empty()).then_some(current)
