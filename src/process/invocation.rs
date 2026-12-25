@@ -101,7 +101,8 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
         unwrap_direct(argv, 2, b"--gemfile", b"--keep-file-descriptors", b"")
     } else if command == b"php"
         && let Some(script) = unwrap_direct(argv, 1, PHP_VALUE, PHP_BOOLEAN, b"")
-        && is_any(basename(&script[0]), b"composer phpunit")
+        && (is_any(basename(&script[0]), b"composer phpunit pest")
+            || basename(&script[0]) == b"artisan" && equals_at(script, 1, b"test"))
     {
         Some(script)
     } else if command == b"pnpm" && pnpm_exec_candidate(argv) {
@@ -131,7 +132,7 @@ fn unwrap_runner(argv: &[OsString]) -> RunnerStep<'_> {
     inner.map_or(RunnerStep::Ambiguous, RunnerStep::Unwrapped)
 }
 
-// `php vendor/bin/phpunit` runs PHPUnit. Any other script is a plain program.
+// `php vendor/bin/phpunit` runs PHPUnit and `php artisan test` Laravel's tests. Any other script is a plain program.
 const PHP_VALUE: &[u8] = b"-c -d";
 const PHP_BOOLEAN: &[u8] = b"-n -q";
 
@@ -230,6 +231,13 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
         return !argv.get(1).map(bytes).is_some_and(is_rails_test);
     }
     let subcommand = argv.get(1).map(bytes).unwrap_or_default();
+    if command == b"artisan" {
+        // The server, the console and generators that ask questions.
+        return subcommand != b"test";
+    }
+    if command == b"pest" {
+        return has_any_arg(argv, b"--watch --init");
+    }
     if command == b"bundle" {
         // The console, an editor and gems that Bundler starts. The program after
         // `exec` has its own rule.

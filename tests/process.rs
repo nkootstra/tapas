@@ -566,11 +566,13 @@ fn bundle_exec_and_php_run_the_tool_they_name() {
         ("bundle exec rspec -fd", 2),
         ("bundle exec --keep-file-descriptors rubocop", 3),
         ("php vendor/bin/phpunit --filter Foo", 1),
+        ("php vendor/bin/pest --parallel", 1),
+        ("php artisan test --filter Foo", 1),
         ("php -d memory_limit=-1 vendor/bin/phpunit", 3),
         // Other subcommands and scripts are not runners.
         ("bundle install", 0),
         ("php -l phpunit", 0),
-        ("php artisan test", 0),
+        ("php artisan migrate", 0),
     ] {
         let argv: Vec<OsString> = line.split(' ').map(OsString::from).collect();
         let classified = classify(&argv);
@@ -1233,6 +1235,7 @@ fn expanded_interactive_lifecycle_policies_inherit_the_terminal() {
         &["bin/rails", "server"],
         &["just", "--choose"],
         &["just", "dev"],
+        &["./artisan", "serve"],
         &["bundle", "console"],
         &["deno", "run", "main.ts"],
         &["deno", "task", "dev"],
