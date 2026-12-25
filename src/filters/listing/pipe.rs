@@ -1,4 +1,4 @@
-use crate::filters::is_newline;
+use crate::filters::{append_line, is_newline};
 
 pub(super) fn matches_tree(input: &[u8]) -> bool {
     if input.is_empty() || matches!(input[0], b' ' | b'\t' | 0..=0x1f) {
@@ -30,42 +30,46 @@ fn is_ls_long_line(line: &[u8]) -> bool {
             .all(|byte| matches!(byte, b'r' | b'w' | b'x' | b'-' | b's' | b'S' | b't' | b'T'))
 }
 
-pub(super) fn apply_ls_long(input: &[u8]) -> Option<Vec<u8>> {
-    if input.is_empty() {
-        return Some(Vec::new());
-    }
+/// Shortens the rows of `ls -l`, or of `find -ls` with two more fields in front.
+/// Drops those two, the link count, the alignment and the total. An owner and
+/// group like those of the row above become `~`.
+pub(super) fn apply_long_rows(input: &[u8], before_mode: usize) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
-    let mut had_content = false;
-    let mut parsed_any = false;
+    let mut above = (&b""[..], &b""[..]);
     for line in input.split(is_newline) {
-        if line.is_empty() {
+        if line.is_empty() || is_ls_total(line) {
             continue;
         }
-        if is_ls_total(line) {
-            had_content = true;
-            continue;
-        }
-        if !is_ls_long_line(line) {
-            return None;
-        }
-        had_content = true;
-        let Some(name) = field_remainder(line, 8) else {
+        let field = |index| nth_field(line, before_mode + index);
+        let row = (
+            field(0),
+            field(2),
+            field(3),
+            field_remainder(line, before_mode + 8),
+        );
+        let (Some(mode), Some(owner), Some(group), Some(name)) = row else {
+            append_line(&mut output, line);
             continue;
         };
-        if name.is_empty() {
-            continue;
+        output.extend_from_slice(mode);
+        // `ls -o` has the size where the group should be.
+        if above == (owner, group) && !group[0].is_ascii_digit() {
+            output.extend_from_slice(b" ~");
+        } else {
+            for text in [owner, group] {
+                output.push(b' ');
+                output.extend_from_slice(text);
+            }
         }
-        parsed_any = true;
-        if matches!(name, b"." | b"..") {
-            continue;
+        above = (owner, group);
+        for text in (4..8).filter_map(field) {
+            output.push(b' ');
+            output.extend_from_slice(text);
         }
-        output.extend_from_slice(name);
-        if line[0] == b'd' {
-            output.push(b'/');
-        }
-        output.push(b'\n');
+        output.push(b' ');
+        append_line(&mut output, name);
     }
-    (parsed_any || !had_content).then_some(output)
+    output
 }
 
 /// Returns what follows the first `fields` space-separated fields of `line`,
