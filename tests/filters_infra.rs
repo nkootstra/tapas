@@ -376,6 +376,39 @@ fn gh_failed_log_without_step_names_shows_only_steps_with_an_error() {
         ]
     );
 
+    // Turbo's task names hide the reports, and a test can run a second tool.
+    let tasks = [
+        "##[group]Run pnpm test",
+        "##[endgroup]",
+        "web:test: cache miss, executing 1f759d2147c4251e",
+        "web:test: ✔ adds (0.1ms)",
+        "web:test:  Test Files  1 passed (1)",
+        "web:test:       Tests  1 passed (1)",
+        "web:test: ✖ totals (0.2ms)",
+        "web:test: ℹ tests 2",
+        "web:test: ℹ pass 1",
+        "web:test: ℹ fail 1",
+        " Tasks:    0 successful, 1 total",
+        "##[error]Process completed with exit code 1.",
+    ];
+    assert_eq!(
+        shown(&job(&tasks), b"--log-failed")
+            .lines()
+            .collect::<Vec<_>>()[1..],
+        [
+            "Run pnpm test",
+            "web:test:",
+            " Test Files  1 passed (1)",
+            "      Tests  1 passed (1)",
+            "✖ totals (0.2ms)",
+            "ℹ tests 2",
+            "ℹ pass 1",
+            "ℹ fail 1",
+            " Tasks:    0 successful, 1 total",
+            "##[error]Process completed with exit code 1.",
+        ]
+    );
+
     // Without an error there is nothing that tells which step failed.
     let log = job(&[&checkout[..], &cleanup].concat());
     assert!(shown(&log, b"--log-failed").contains("HEAD is now at 62863c7"));

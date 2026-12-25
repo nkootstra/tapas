@@ -51,7 +51,8 @@ fn is_script_runner(command: &[u8]) -> bool {
 /// Shortens the output of a failed script that can run any tools. Drops only
 /// what those tools print about passing work, and repeats.
 pub(crate) fn compact_failed_output(input: &[u8]) -> Vec<u8> {
-    compact_tools(&script::compact_pnpm(input).unwrap_or_else(|| input.to_vec()))
+    let tasks = script::compact_turbo(input).or_else(|| script::compact_pnpm(input));
+    compact_tools(tasks.as_deref().unwrap_or(input))
 }
 
 fn compact_tools(input: &[u8]) -> Vec<u8> {
