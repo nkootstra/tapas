@@ -1,3 +1,4 @@
+use super::catalog_routes::compact_playwright_in_script;
 use super::{append_line, compact_js_test, find_subslice, jest, matches_js_test, strip_ansi, tsc};
 use crate::filters::diagnostics::{
     compact_biome_diagnostics, compact_lint_rows, has_biome_report, has_lint_totals,
@@ -54,6 +55,9 @@ impl Script {
         // A test of Node's runner can itself start vitest.
         if self.js_test {
             output = compact_js_test(&output);
+        }
+        if let Some(compacted) = compact_playwright_in_script(&output) {
+            output = compacted;
         }
         output
     }
