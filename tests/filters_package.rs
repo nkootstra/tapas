@@ -896,8 +896,11 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 
 #[test]
 fn scripts_leave_out_installed_packages_unless_something_follows_them() {
+    let packages: String = (0..20)
+        .map(|n| format!("  - Installing acme/part-{n} (1.0.{n}): Extracting archive\n"))
+        .collect();
     let input = "composer install\n\
-        Package operations: 2 installs, 0 updates, 0 removals\n\
+        Package operations: 22 installs, 0 updates, 0 removals\n\
         \x20 - Downloading psr/log (3.0.2)\n\
         \x20 - Installing psr/log (3.0.2): Extracting archive\n\
         \x20 - Installing acme/hooks (1.0.0): Extracting archive\n\
@@ -924,7 +927,8 @@ fn scripts_leave_out_installed_packages_unless_something_follows_them() {
         docker push acme/app\n\
         4bcff63911fc: Preparing\n\
         4bcff63911fc: Layer already exists\n\
-        4bcff63911fc: unexpected EOF\n";
+        4bcff63911fc: unexpected EOF\n"
+        .replacen("  - Downloading", &format!("{packages}  - Downloading"), 1);
     let output = tapas::filters::build::dispatch_streams_argv(
         &[b"make", b"setup"],
         input.as_bytes(),
@@ -936,7 +940,7 @@ fn scripts_leave_out_installed_packages_unless_something_follows_them() {
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         "composer install\n\
-        Package operations: 2 installs, 0 updates, 0 removals\n\
+        Package operations: 22 installs, 0 updates, 0 removals\n\
         \x20 - Installing acme/hooks (1.0.0): Extracting archive\n\
         Generating autoload files\n\
         poetry install\n\
@@ -955,6 +959,16 @@ fn scripts_leave_out_installed_packages_unless_something_follows_them() {
         docker push acme/app\n\
         4bcff63911fc: unexpected EOF\n"
     );
+
+    // A few packages are what the reader wants to know.
+    let added = "Package operations: 2 installs, 0 updates, 0 removals\n\n\
+        \x20 - Installing certifi (2026.11.20)\n\
+        \x20 - Installing requests (2.31.0)\n\nWriting lock file\n";
+    let argv: &[&[u8]] = &[b"poetry", b"add", b"requests"];
+    let output =
+        tapas::filters::build::dispatch_streams_argv(argv, added.as_bytes(), b"", 0, false)
+            .unwrap();
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), added);
 
     // Other programs print similar lines.
     let deploy = "Using Python 3.11.4\nUsing kubectl 1.29.2\nFetching schema 2.1\n\

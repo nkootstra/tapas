@@ -1,8 +1,13 @@
-use super::super::{build::docker, drop_steps, find_subslice, starts_with_any};
+use super::super::{
+    build::docker, drop_steps, find_subslice, is_newline, starts_with_any, strip_ansi,
+};
+
+const SHORT_LIST: usize = 20;
 
 /// Drops from a script's output the packages that Composer, Poetry, PDM,
 /// Bundler, npm and pnpm report one by one, and the layers of a Docker image. The totals stay,
-/// and so does a package that something else was printed after.
+/// and so does a package that something else was printed after. A short list stays
+/// whole, because it is how a reader learns what was added.
 pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
     let bundler = [
         b"Fetching gem metadata from ".as_slice(),
@@ -11,9 +16,17 @@ pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
     ]
     .iter()
     .any(|line| find_subslice(input, line).is_some());
+    let packages = input
+        .split(is_newline)
+        .filter(|line| is_package_step(strip_ansi(line).trim_ascii_end()))
+        .count();
     let output = drop_steps(
         input,
-        is_package_step,
+        if packages > SHORT_LIST {
+            is_package_step
+        } else {
+            |_| false
+        },
         if bundler {
             is_bundler_progress
         } else {
