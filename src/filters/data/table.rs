@@ -301,8 +301,23 @@ fn is_pup_separator(line: &[u8]) -> bool {
     is_pup_pipe_row(line) && line.iter().all(|byte| matches!(byte, b'|' | b'-'))
 }
 
+/// A table starts with its column names: all capitals (`PID TTY`), or one of
+/// the few mixed-case headers these commands print.
+fn is_table_header(line: &[u8]) -> bool {
+    let line = line.trim_ascii();
+    let mixed_case = [&b"Filesystem "[..], b"Package ", b"Name "];
+    line.contains(&b' ')
+        && (mixed_case.iter().any(|name| line.starts_with(name))
+            || (line.iter().any(u8::is_ascii_uppercase)
+                && !line.iter().any(u8::is_ascii_lowercase)
+                && line.is_ascii()))
+}
+
 pub(super) fn matches_columnar(input: &[u8]) -> bool {
-    input.windows(2).any(|window| window == b"  ")
+    input
+        .split(is_newline)
+        .find(|line| !line.trim_ascii().is_empty())
+        .is_some_and(is_table_header)
 }
 
 pub(super) fn matches_sqlite_table(input: &[u8]) -> bool {
@@ -418,88 +433,143 @@ fn is_sqlite_separator(line: &[u8]) -> bool {
     line.contains(&b'-') && line.iter().all(|byte| matches!(byte, b'-' | b' ' | b'\t'))
 }
 
+/// Drops alignment and shows a cell that repeats the row above as `~`. Cells
+/// themselves are never shortened: paths and arguments are often the answer.
 pub(super) fn compact_columnar(input: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
+    let mut header: Vec<Cell<'_>> = Vec::new();
+    let mut last_column = usize::MAX;
     let mut previous: Vec<&[u8]> = Vec::new();
     let mut repeated_rows = 0usize;
-    let mut offset = 0usize;
+    let mut after_blank = true;
 
-    while offset < input.len() {
-        let relative_end = input[offset..].iter().position(|byte| *byte == b'\n');
-        let end = relative_end.map_or(input.len(), |index| offset + index);
-        let line = &input[offset..end];
-        let has_newline = end < input.len();
-
+    for raw in input.split_inclusive(is_newline) {
+        let line = raw.strip_suffix(b"\n").unwrap_or(raw);
+        let newline = &raw[line.len()..];
+        let is_header = after_blank && is_table_header(line);
+        after_blank = line.trim_ascii().is_empty();
+        if is_header {
+            header = split_cells(line, usize::MAX);
+            last_column = last_word_start(line);
+        }
         if !line.windows(2).any(|window| window == b"  ") {
             flush_repeated_rows(&mut output, &mut repeated_rows);
-            output.extend_from_slice(line);
-            if has_newline {
-                output.push(b'\n');
-            }
+            output.extend_from_slice(raw);
             previous.clear();
-        } else {
-            let fields = split_columnar_fields(line);
-            if !previous.is_empty() && fields == previous {
-                repeated_rows += 1;
+            continue;
+        }
+        let cells = split_cells(line, last_column);
+        let cells = fill_empty_cells(&header, &cells)
+            .unwrap_or_else(|| cells.iter().map(|cell| cell.text).collect());
+        if cells == previous {
+            repeated_rows += 1;
+            continue;
+        }
+        flush_repeated_rows(&mut output, &mut repeated_rows);
+        // With another number of cells, `~` would point at the wrong column.
+        let comparable = cells.len() == previous.len();
+        for (index, cell) in cells.iter().enumerate() {
+            if index > 0 {
+                output.push(b' ');
+            }
+            if comparable && previous[index] == *cell {
+                output.push(b'~');
             } else {
-                flush_repeated_rows(&mut output, &mut repeated_rows);
-                for (index, field) in fields.iter().enumerate() {
-                    if index > 0 {
-                        output.push(b' ');
-                    }
-                    if !previous.is_empty()
-                        && previous.get(index).is_some_and(|prior| prior == field)
-                        && !field.is_empty()
-                    {
-                        output.push(b'~');
-                    } else if index + 1 == fields.len() {
-                        write_truncated_last_field(&mut output, field);
-                    } else {
-                        output.extend_from_slice(field);
-                    }
-                }
-                if has_newline {
-                    output.push(b'\n');
-                }
-                previous = fields;
+                output.extend_from_slice(cell);
             }
         }
-        offset = end + usize::from(has_newline);
+        output.extend_from_slice(newline);
+        previous = cells;
     }
     flush_repeated_rows(&mut output, &mut repeated_rows);
     output
 }
 
-fn split_columnar_fields(line: &[u8]) -> Vec<&[u8]> {
-    let mut fields = Vec::new();
-    let mut index = 0usize;
-    while index < line.len() && line[index] == b' ' {
-        index += 1;
+struct Cell<'a> {
+    /// First and last column on screen, in characters.
+    left: usize,
+    right: usize,
+    text: &'a [u8],
+}
+
+/// Splits on runs of two or more spaces. From `last_column` on the line is one
+/// cell, so spaces inside a command line survive.
+fn split_cells(line: &[u8], last_column: usize) -> Vec<Cell<'_>> {
+    let line = line.trim_ascii_end();
+    // Docker's `…` takes three bytes in one column.
+    let last_column = if line.is_ascii() {
+        last_column
+    } else {
+        byte_at_column(line, last_column)
+    };
+    let mut cells = Vec::new();
+    let mut start = 0;
+    while start < line.len() {
+        if line[start] == b' ' {
+            start += 1;
+            continue;
+        }
+        let starts_last_column =
+            start == last_column || (start > last_column && line[last_column - 1] == b' ');
+        let end = if starts_last_column {
+            line.len()
+        } else {
+            line[start..]
+                .windows(2)
+                .position(|window| window == b"  ")
+                .map_or(line.len(), |length| start + length)
+        };
+        let left = characters(&line[..start]);
+        let text = &line[start..end];
+        cells.push(Cell {
+            left,
+            right: left + characters(text),
+            text,
+        });
+        start = end;
     }
-    while index < line.len() {
-        let start = index;
-        while index < line.len() {
-            if line[index] != b' ' {
-                index += 1;
-                continue;
-            }
-            let mut after = index;
-            while after < line.len() && line[after] == b' ' {
-                after += 1;
-            }
-            if after - index >= 2 {
-                break;
-            }
-            index = after;
-        }
-        if index > start {
-            fields.push(&line[start..index]);
-        }
-        while index < line.len() && line[index] == b' ' {
-            index += 1;
-        }
+    cells
+}
+
+fn starts_character(byte: u8) -> bool {
+    byte & 0b1100_0000 != 0b1000_0000
+}
+
+fn characters(text: &[u8]) -> usize {
+    text.iter().filter(|byte| starts_character(**byte)).count()
+}
+
+fn byte_at_column(line: &[u8], column: usize) -> usize {
+    line.iter()
+        .enumerate()
+        .filter(|(_, byte)| starts_character(**byte))
+        .nth(column)
+        .map_or(usize::MAX, |(index, _)| index)
+}
+
+fn last_word_start(line: &[u8]) -> usize {
+    let line = line.trim_ascii_end();
+    line.iter()
+        .rposition(|byte| *byte == b' ')
+        .map_or(usize::MAX, |space| space + 1)
+}
+
+/// Puts `-` in the empty cells of a row whose other cells all line up with the
+/// left or right edge of a column name.
+fn fill_empty_cells<'a>(header: &[Cell<'_>], cells: &[Cell<'a>]) -> Option<Vec<&'a [u8]>> {
+    if cells.len() >= header.len() {
+        return None;
     }
-    fields
+    let mut remaining = cells.iter().peekable();
+    let filled = header
+        .iter()
+        .map(|name| {
+            remaining
+                .next_if(|cell| cell.left == name.left || cell.right == name.right)
+                .map_or(&b"-"[..], |cell| cell.text)
+        })
+        .collect();
+    remaining.peek().is_none().then_some(filled)
 }
 
 fn flush_repeated_rows(output: &mut Vec<u8>, repeated_rows: &mut usize) {
@@ -511,33 +581,18 @@ fn flush_repeated_rows(output: &mut Vec<u8>, repeated_rows: &mut usize) {
     }
 }
 
-fn write_truncated_last_field(output: &mut Vec<u8>, field: &[u8]) {
-    if field.first() == Some(&b'/') {
-        if let Some(slash) = field.iter().rposition(|byte| *byte == b'/')
-            && slash + 1 < field.len()
-        {
-            output.extend_from_slice(&field[slash + 1..]);
-            return;
-        }
-    } else if let Some(space) = field.windows(2).position(|window| window == b" /") {
-        output.extend_from_slice(&field[..=space]);
-        let path = &field[space + 1..];
-        if let Some(slash) = path.iter().rposition(|byte| *byte == b'/')
-            && slash + 1 < path.len()
-        {
-            output.extend_from_slice(&path[slash + 1..]);
-            return;
-        }
-        output.extend_from_slice(path);
-        return;
+/// Commands that print tables themselves. Subcommands that relay the output of
+/// another program or a log are left alone.
+pub(super) fn is_columnar_command(argv: &[&[u8]]) -> bool {
+    let Some((command, arguments)) = argv.split_first() else {
+        return false;
+    };
+    match super::command_basename(command) {
+        b"docker" | b"docker-compose" | b"kubectl" => !arguments
+            .iter()
+            .any(|argument| matches!(*argument, b"logs" | b"exec" | b"run" | b"attach" | b"debug")),
+        b"npm" | b"pnpm" | b"yarn" | b"bun" => arguments.contains(&&b"outdated"[..]),
+        command => crate::catalog::is_word(b"ps df systemctl lsof brew", command),
     }
-    output.extend_from_slice(field);
-}
-
-pub(super) fn is_columnar_command(command: &[u8]) -> bool {
-    crate::catalog::is_word(
-        b"docker docker-compose kubectl gh ps df systemctl lsof npm pnpm yarn brew bun",
-        command,
-    )
 }
 use super::strip_ansi;

@@ -237,25 +237,25 @@ fn json_falls_open_for_multiple_roots_malformed_input_and_stderr() {
 }
 
 #[test]
-fn ps_aux_fixture_matches_the_pinned_columnar_oracle() {
+fn ps_aux_fixture_keeps_every_command_path() {
     let input = fixture("ps_aux.txt");
     let expected = concat!(
         "USER PID %CPU %MEM VSZ RSS TT STAT STARTED TIME COMMAND\n",
-        "root 1 0.0 0.0 4308288 12032 ?? Ss Mon08AM 0:14.12 launchd\n",
-        "~ 89 ~ ~ 4319104 6144 ~ ~ ~ 0:02.04 syslogd\n",
-        "~ 91 ~ 0.1 4330880 18432 ~ ~ ~ 0:03.88 UserEventAgent\n",
-        "~ 102 ~ ~ 4362752 22016 ~ ~ ~ 0:01.45 configd\n",
-        "~ 103 ~ 0.0 4309888 10752 ~ ~ ~ 0:00.92 powerd\n",
-        "niels 312 0.1 0.2 4512384 41984 ~ S ~ 0:44.31 Safari\n",
-        "~ 318 0.0 0.1 4402176 32000 ~ ~ ~ 0:12.08 iTerm2\n",
-        "~ 402 ~ 0.3 4678912 58880 ~ ~ Mon09AM 1:22.14 Electron\n",
-        "~ 412 ~ 0.2 4556800 47104 ~ ~ ~ 0:36.92 Code Helper\n",
-        "~ 414 ~ ~ ~ 46080 ~ ~ ~ 0:34.11 Code Helper\n",
-        "~ 415 ~ ~ ~ 48128 ~ ~ ~ 0:38.44 Code Helper\n",
-        "~ 501 ~ 0.1 4411648 30720 ~ ~ ~ 0:08.55 claude\n",
-        "~ 502 ~ 0.0 4300928 8448 s000 Ss Mon10AM 0:00.31 -zsh\n",
+        "root 1 0.0 0.0 4308288 12032 ?? Ss Mon08AM 0:14.12 /sbin/launchd\n",
+        "~ 89 ~ ~ 4319104 6144 ~ ~ ~ 0:02.04 /usr/sbin/syslogd\n",
+        "~ 91 ~ 0.1 4330880 18432 ~ ~ ~ 0:03.88 /usr/libexec/UserEventAgent\n",
+        "~ 102 ~ ~ 4362752 22016 ~ ~ ~ 0:01.45 /usr/libexec/configd\n",
+        "~ 103 ~ 0.0 4309888 10752 ~ ~ ~ 0:00.92 /usr/libexec/powerd\n",
+        "niels 312 0.1 0.2 4512384 41984 ~ S ~ 0:44.31 /Applications/Safari.app/Contents/MacOS/Safari\n",
+        "~ 318 0.0 0.1 4402176 32000 ~ ~ ~ 0:12.08 /Applications/iTerm.app/Contents/MacOS/iTerm2\n",
+        "~ 402 ~ 0.3 4678912 58880 ~ ~ Mon09AM 1:22.14 /Applications/Visual Studio Code.app/Contents/MacOS/Electron\n",
+        "~ 412 ~ 0.2 4556800 47104 ~ ~ ~ 0:36.92 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper\n",
+        "~ 414 ~ ~ ~ 46080 ~ ~ ~ 0:34.11 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper\n",
+        "~ 415 ~ ~ ~ 48128 ~ ~ ~ 0:38.44 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper\n",
+        "~ 501 ~ 0.1 4411648 30720 ~ ~ ~ 0:08.55 /usr/local/bin/node /Users/niels/.local/bin/claude\n",
+        "niels 502 0.0 0.0 4300928 8448 s000 Ss Mon10AM 0:00.31 -zsh\n",
         "~ 605 ~ ~ 4301952 9472 s001 Ss Tue09AM 0:00.42 -zsh\n",
-        "~ 812 ~ ~ 4300928 8192 s002 S+ Wed02PM 0:00.18 tail -f log.txt\n",
+        "~ 812 ~ ~ 4300928 8192 s002 S+ Wed02PM 0:00.18 tail -f /tmp/log.txt\n",
     );
 
     assert_eq!(
@@ -269,32 +269,77 @@ fn ps_aux_fixture_matches_the_pinned_columnar_oracle() {
 }
 
 #[test]
-fn columnar_elides_fields_and_rows_for_known_text_commands() {
+fn tables_mark_repeated_rows_and_empty_cells() {
     let table = concat!(
         "USER   PID   COMMAND\n",
-        "www    1     /usr/bin/python app.py\n",
-        "www    1     /usr/bin/python app.py\n",
-        "www    1     /usr/bin/python app.py\n",
+        "www    1     /usr/bin/python app.py  --name  'a  b'\n",
+        "www    1     /usr/bin/python app.py  --name  'a  b'\n",
+        "www    1     /usr/bin/python app.py  --name  'a  b'\n",
         "root   2     /usr/sbin/nginx\n",
     );
     assert_eq!(
-        data::dispatch_streams_argv(&[b"df", b"-h"], table.as_bytes(), b"", 0, false).unwrap(),
-        StreamFilterOutput::new(
-            b"USER PID COMMAND\nwww 1 python app.py\n~ x2\nroot 2 nginx\n".to_vec(),
-            Vec::new(),
-            EvidenceClass::PotentiallyLossy,
-        )
+        run(&[b"ps"], table),
+        "USER PID COMMAND\nwww 1 /usr/bin/python app.py  --name  'a  b'\n~ x2\nroot 2 /usr/sbin/nginx\n"
     );
 
-    let prose = b"Usage: tool [options]\n  --verbose  Show extra output\n  --help     Show help\n";
-    assert_eq!(
-        data::dispatch_streams_argv(&[b"brew", b"info"], prose, b"", 0, false).unwrap(),
-        StreamFilterOutput::new(
-            b"Usage: tool [options]\n--verbose Show extra output\n--help Show help\n".to_vec(),
-            Vec::new(),
-            EvidenceClass::PotentiallyLossy,
-        ),
+    let containers = concat!(
+        "CONTAINER ID   COMMAND                  STATUS       PORTS                NAMES\n",
+        "abc123def456   \"docker-entrypoint.s…\"   Up 2 hours                        cache\n",
+        "abc123def457   \"docker-entrypoint.s…\"   Up 2 hours   0.0.0.0:80->80/tcp   web\n",
     );
+    assert_eq!(
+        run(&[b"docker", b"ps"], containers),
+        concat!(
+            "CONTAINER ID COMMAND STATUS PORTS NAMES\n",
+            "abc123def456 \"docker-entrypoint.s…\" Up 2 hours - cache\n",
+            "abc123def457 ~ ~ 0.0.0.0:80->80/tcp web\n",
+        )
+    );
+}
+
+#[test]
+fn container_tables_keep_restarts_health_ports_and_ids() {
+    let pods = String::from_utf8(fixture("kubectl_pods.txt")).unwrap();
+    let pods = run(&[b"kubectl", b"get", b"pods"], &pods);
+    assert!(
+        pods.starts_with(concat!(
+            "NAME READY STATUS RESTARTS AGE\n",
+            "api-server-6f8b9c4d7-x2k8m 1/1 Running 0 2d3h\n",
+            "api-server-6f8b9c4d7-qp4j9 ~ ~ ~ ~\n",
+            "api-server-6f8b9c4d7-mnl2k ~ ~ ~ ~\n",
+            "worker-deployment-5b7c8d-abc12 ~ ~ 3 5d1h\n",
+        )),
+        "{pods}"
+    );
+
+    let containers = String::from_utf8(fixture("docker_ps.txt")).unwrap();
+    let containers = run(&[b"docker", b"ps"], &containers);
+    for fact in ["880cbe493a4d", "(healthy)", "127.0.0.1:6791->6791/tcp"] {
+        assert!(containers.contains(fact), "{containers}");
+    }
+}
+
+#[test]
+fn text_without_a_table_header_keeps_its_layout() {
+    let help = "Usage: tool [options]\n  --verbose  Show extra output\n  --help     Show help\n";
+    let table = "NAME   READY\na      1/1\n";
+    let cases: &[(&[&[u8]], &str)] = &[
+        (&[b"brew", b"info"], help),
+        (&[b"npm", b"run", b"list"], table),
+        (&[b"docker", b"exec", b"web", b"cat", b"table.txt"], table),
+        (
+            &[b"gh", b"workflow", b"view", b"--yaml"],
+            "on:\n  push:\n    branches:  [main]\n",
+        ),
+    ];
+    for (argv, text) in cases {
+        assert_eq!(run(argv, text), *text, "{argv:?}");
+    }
+}
+
+fn run(argv: &[&[u8]], stdout: &str) -> String {
+    let output = data::dispatch_streams_argv(argv, stdout.as_bytes(), b"", 0, false).unwrap();
+    String::from_utf8(output.stdout).unwrap()
 }
 
 #[test]

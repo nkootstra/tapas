@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::io::{self, Read, Write};
 
 use crate::filters::{FilterError, FilterOutput};
-use crate::filters::{generic, git, infra, listing, package, test_tools};
+use crate::filters::{data, generic, git, infra, listing, package, test_tools};
 use crate::signals::Signals;
 
 pub const MAX_PIPE_INPUT_BYTES: usize = 16 * 1024 * 1024;
@@ -67,8 +67,8 @@ const DEFAULT_FILTERS: &[FilterSpec] = &[
     },
     FilterSpec::ungated(
         "container",
-        infra::matches_container_pipe,
-        infra::apply_container_pipe,
+        data::matches_container_pipe,
+        data::apply_container_pipe,
     ),
     FilterSpec::new(
         "package",
