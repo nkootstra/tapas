@@ -125,7 +125,7 @@ fn emit(diagnostics: &[Diagnostic], output: &mut Vec<u8>) {
             }
         }
         output.push(b' ');
-        append_line(output, &same[0].1.message);
+        append_line(output, &shorten_types(&same[0].1.message));
     }
     for of_file in single.chunk_by(|a, b| a[0].1.file == b[0].1.file) {
         output.extend_from_slice(&of_file[0][0].1.file);
@@ -133,7 +133,39 @@ fn emit(diagnostics: &[Diagnostic], output: &mut Vec<u8>) {
         for same in of_file {
             output.extend_from_slice(&same[0].1.position);
             output.push(b' ');
-            append_line(output, &same[0].1.message);
+            append_line(output, &shorten_types(&same[0].1.message));
         }
     }
+}
+
+/// Each line that explains an error repeats the types of the line above. Gives a
+/// long type in full once, and only its start after that.
+fn shorten_types(message: &[u8]) -> Vec<u8> {
+    const START: usize = 30;
+    let mut seen: Vec<&[u8]> = Vec::new();
+    let mut output = Vec::with_capacity(message.len());
+    for line in message.split_inclusive(is_newline) {
+        for (index, part) in line.split(|byte| *byte == b'\'').enumerate() {
+            if index > 0 {
+                output.push(b'\'');
+            }
+            let is_long_type = index % 2 == 1 && part.len() > 2 * START;
+            let start = &part[..part.len().min(START)];
+            let mut same_start = seen.iter().filter(|seen| seen.starts_with(start));
+            if is_long_type
+                && start.is_ascii()
+                && same_start.next() == Some(&part)
+                && same_start.next().is_none()
+            {
+                output.extend_from_slice(start);
+                output.extend_from_slice("…".as_bytes());
+                continue;
+            }
+            if is_long_type && !seen.contains(&part) {
+                seen.push(part);
+            }
+            output.extend_from_slice(part);
+        }
+    }
+    output
 }

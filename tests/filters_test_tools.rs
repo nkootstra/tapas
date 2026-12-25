@@ -400,6 +400,27 @@ fn tsc_pipe_filter_matches_the_pinned_oracle() {
 }
 
 #[test]
+fn tsc_shows_a_long_type_once_in_an_error() {
+    let props = r#"{ title: string; description: string; onClick: () => void; }"#;
+    let card = format!("{props} & CardProps");
+    let link = format!("{props} & LinkProps");
+    let first = format!("Type '{card}' is not assignable to type 'Shown'.");
+    // The types of the second error start alike, so the start cannot tell them apart.
+    let second = format!(
+        "Type '{card}' is not assignable to type '{link}'.\n  Type '{card}' has no 'href'."
+    );
+    let input = format!(
+        "a.ts(1,2): error TS2322: {first}\n  Property 'id' is missing in type '{card}'.\nb.ts(3,4): error TS2322: {second}\n"
+    );
+    assert_eq!(
+        String::from_utf8(test_tools::apply_matched(input.as_bytes()).unwrap().bytes).unwrap(),
+        format!(
+            "a.ts:1:2 TS2322: {first}\n  Property 'id' is missing in type '{{ title: string; description: …'.\nb.ts:3:4 TS2322: {second}\n"
+        )
+    );
+}
+
+#[test]
 fn tsc_keeps_every_place_and_the_explanation_of_an_error() {
     let plain = concat!(
         "src/a.ts(3,7): error TS2322: Type 'User' is not assignable to type 'Admin'.\n",
