@@ -38,6 +38,9 @@ pub(super) fn compact_build(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
             }
         }
     }
+    if let Some(merged) = merge_manifest_warnings(&output) {
+        output = merged;
+    }
     if cargo_count > 0 {
         output.extend_from_slice(b"cargo: ");
         if cargo_finished_dev {
@@ -104,6 +107,7 @@ fn is_make_directory_noise(line: &[u8]) -> bool {
 fn is_cargo_generated_warning_summary(line: &[u8]) -> bool {
     line.starts_with(b"warning: `") && find_subslice(line, b" generated ").is_some()
 }
+use super::super::test_tools::cargo::merge_manifest_warnings;
 use super::exact::strip_ansi;
 use super::frontend::{BuildLine, classify_build_line};
 use super::{append_line, find_subslice};

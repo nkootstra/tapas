@@ -1,4 +1,5 @@
 use crate::filters::is_newline;
+use std::collections::HashMap;
 
 pub(super) fn matches_cargo_test(input: &[u8]) -> bool {
     if find_subslice(input, b"test result:").is_some() {
@@ -71,7 +72,63 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
         }
         append_line(&mut output, line);
     }
-    output
+    merge_manifest_warnings(&output).unwrap_or(output)
+}
+
+/// A workspace prints the same warning for the manifest of every crate. Keeps
+/// the first and adds the other manifests to it.
+pub(in crate::filters) fn merge_manifest_warnings(input: &[u8]) -> Option<Vec<u8>> {
+    const NAMED: usize = 3;
+    find_subslice(input, b"Cargo.toml: ")?;
+    let lines: Vec<&[u8]> = input.split_inclusive(is_newline).collect();
+    // Each message with its first line and the manifests it was printed for.
+    let mut warnings: HashMap<&[u8], (usize, Vec<&[u8]>)> = HashMap::new();
+    for (index, line) in lines.iter().enumerate() {
+        if let Some((manifest, message)) = manifest_warning(line) {
+            let (_, manifests) = warnings.entry(message).or_insert((index, Vec::new()));
+            if !manifests.contains(&manifest) {
+                manifests.push(manifest);
+            }
+        }
+    }
+    let mut output = Vec::with_capacity(input.len());
+    let mut index = 0;
+    while let Some(line) = lines.get(index) {
+        let warning = manifest_warning(line).and_then(|(_, message)| warnings.get(message));
+        if let Some((first, manifests)) = warning {
+            if *first < index {
+                // The message can go on after its first line.
+                let mut next = 1;
+                while first + next < index && lines.get(index + next) == Some(&lines[first + next])
+                {
+                    next += 1;
+                }
+                index += next;
+                continue;
+            }
+            output.extend_from_slice(line.trim_ascii_end());
+            for (position, manifest) in manifests.iter().skip(1).take(NAMED).enumerate() {
+                output.extend_from_slice(if position == 0 { b" [also: " } else { b", " });
+                output.extend_from_slice(manifest);
+            }
+            if manifests.len() > NAMED + 1 {
+                let more = manifests.len() - NAMED - 1;
+                output.extend_from_slice(format!(" and {more} more").as_bytes());
+            }
+            output.extend_from_slice(if manifests.len() > 1 { b"]\n" } else { b"\n" });
+        } else if find_subslice(line, b"` (manifest) generated ").is_none() {
+            output.extend_from_slice(line);
+        }
+        index += 1;
+    }
+    Some(output)
+}
+
+/// Splits `warning: path/Cargo.toml: message` into the manifest and message.
+fn manifest_warning(line: &[u8]) -> Option<(&[u8], &[u8])> {
+    let row = line.trim_ascii_end().strip_prefix(b"warning: ")?;
+    let end = find_subslice(row, b"Cargo.toml: ")? + b"Cargo.toml".len();
+    Some((&row[..end], &row[end + 2..]))
 }
 
 /// The length of the indented name list that closes a run's reports.
