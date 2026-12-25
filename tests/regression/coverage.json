@@ -49,6 +49,7 @@
     "golangci_lint": "tests/filters_diagnostics.rs::golangci_lint_run_compacts_human_diagnostics_per_stream",
     "go_build": "tests/filters_build.rs::make_ninja_go_and_zig_builds_match_the_pinned_wrapper_oracles",
     "phpunit": "tests/filters_test_tools.rs::phpunit_keeps_failures_and_totals_of_finished_runs",
+    "task_runner": "tests/filters_test_tools.rs::task_runners_shorten_the_test_reports_between_their_own_lines",
     "rails_test": "tests/filters_test_tools.rs::minitest_drops_passed_tests_and_keeps_the_seed_failures_and_printed_text",
     "rspec": "tests/filters_test_tools.rs::rspec_progress_and_documentation_preserve_failures_and_summaries",
     "unittest": "tests/filters_test_tools.rs::python_unittest_drops_passing_rows_and_keeps_failures_and_printed_text",

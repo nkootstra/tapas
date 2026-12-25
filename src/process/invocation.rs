@@ -292,7 +292,10 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
             )
         });
     }
-    if command == b"turbo" {
+    if command == b"just" && has_any_arg(argv, b"--choose --edit -e --init") {
+        return true;
+    }
+    if is_any(command, b"turbo just") {
         return argv
             .iter()
             .skip(1)

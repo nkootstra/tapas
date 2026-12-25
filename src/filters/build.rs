@@ -44,7 +44,7 @@ pub(crate) fn dispatch_streams_decision(
 
     let command = command_basename(argv[0]);
     let arg1 = argv.get(1).copied().unwrap_or_default();
-    if matches!(command, b"make" | b"ninja") || command == b"cmake" && arg1 == b"--build" {
+    if is_task_runner(command) || command == b"cmake" && arg1 == b"--build" {
         let reports = [stdout, stderr].map(super::diagnostics::compact_compiler_reports);
         let found = reports.iter().any(Option::is_some);
         let [out, err] = [(&reports[0], stdout), (&reports[1], stderr)]
@@ -65,6 +65,10 @@ pub(crate) fn dispatch_streams_decision(
         }
     }
     dispatch_known(argv, stdout, stderr, exit_code)
+}
+
+fn is_task_runner(command: &[u8]) -> bool {
+    matches!(command, b"make" | b"ninja" | b"just" | b"nox" | b"tox")
 }
 
 fn dispatch_known(
@@ -194,7 +198,7 @@ fn dispatch_known(
             ));
         }
     }
-    let generic_build_route = matches!(command, b"make" | b"ninja")
+    let generic_build_route = is_task_runner(command)
         || command == b"cargo" && matches!(arg1, b"build" | b"check" | b"clippy" | b"install")
         || command == b"go" && arg1 == b"build"
         || command == b"zig" && arg1 == b"build";

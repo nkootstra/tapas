@@ -2761,7 +2761,7 @@ fn cargo_test_drops_the_passed_tests_after_the_failures_of_deno() {
 }
 
 #[test]
-fn make_and_npm_scripts_shorten_the_test_reports_between_their_own_lines() {
+fn task_runners_shorten_the_test_reports_between_their_own_lines() {
     let passed = "============================= test session starts ==============================\n\
                   platform linux -- Python 3.12.1, pytest-8.3.2, pluggy-1.5.0\n\
                   collected 3 items\n\n\
@@ -2780,13 +2780,16 @@ fn make_and_npm_scripts_shorten_the_test_reports_between_their_own_lines() {
     let input = format!("pytest unit\n{passed}unit done\npytest e2e\n{failed}uploaded 2 PASSED\n");
     for argv in [
         &[b"make".as_slice(), b"test"][..],
+        &[b"just", b"test"],
+        &[b"nox"],
+        &[b"tox"],
         &[b"npm", b"test"],
         &[b"npm", b"run", b"check"],
     ] {
-        let dispatch = if argv[0] == b"make" {
-            tapas::filters::build::dispatch_streams_argv
-        } else {
+        let dispatch = if argv[0] == b"npm" {
             test_tools::dispatch_streams_argv
+        } else {
+            tapas::filters::build::dispatch_streams_argv
         };
         let output = dispatch(argv, input.as_bytes(), b"", 1, false).unwrap();
         let output = String::from_utf8(output.stdout).unwrap();
