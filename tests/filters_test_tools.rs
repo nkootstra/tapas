@@ -1221,6 +1221,48 @@ fn nextest_preserves_terminal_failure_status_bodies() {
 }
 
 #[test]
+fn phpunit_keeps_failures_and_totals_of_finished_runs() {
+    let header = concat!(
+        "PHPUnit 11.5.50 by Sebastian Bergmann and contributors.\n\n",
+        "Runtime:       PHP 8.3.38\n",
+        "Configuration: /srv/app/phpunit.xml.dist\n",
+        "Random Seed:   1766650000\n\n",
+        "...............................................................  63 / 126 ( 50%)\n",
+    );
+    let failure = concat!(
+        "There was 1 failure:\n\n",
+        "1) App\\Tests\\CartTest::testTotal\n",
+        "Failed asserting that 3 matches expected 2.\n\n",
+        "/srv/app/tests/CartTest.php:12\n\n",
+        "FAILURES!\n",
+        "Tests: 126, Assertions: 200, Failures: 1.\n",
+    );
+    let stopped = format!("{header}....PHP Fatal error:  Allowed memory size exhausted\n");
+    let report = format!(
+        "> phpunit\n{header}printed by a test\n\
+         .....F.........................................................  126 / 126 (100%)\n\n\
+         Time: 00:02.493, Memory: 36.00 MB\n\n{failure}\n{stopped}"
+    );
+    let expected = format!(
+        "> phpunit\nRandom Seed:   1766650000\nprinted by a test\n{}\n{stopped}",
+        failure.replace("\n\n", "\n")
+    );
+    for argv in [
+        &[b"vendor/bin/phpunit".as_slice()][..],
+        &[b"composer", b"test"],
+    ] {
+        let output =
+            test_tools::dispatch_streams_argv(argv, report.as_bytes(), b"", 1, false).unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+    }
+
+    let teamcity: &[&[u8]] = &[b"phpunit", b"--teamcity"];
+    let output =
+        test_tools::dispatch_streams_argv(teamcity, report.as_bytes(), b"", 1, false).unwrap();
+    assert_eq!(output.stdout, report.as_bytes());
+}
+
+#[test]
 fn rspec_progress_and_documentation_preserve_failures_and_summaries() {
     let progress = concat!(
         "\nRandomized with seed 7\n",

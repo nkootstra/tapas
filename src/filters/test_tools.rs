@@ -25,7 +25,7 @@ pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
         return false;
     };
     let arg1 = argv.get(1).copied().unwrap_or_default();
-    if matches!(command, b"nextest" | b"rspec" | b"unittest")
+    if matches!(command, b"nextest" | b"phpunit" | b"rspec" | b"unittest")
         || command == b"cargo" && arg1 == b"nextest" && argv.get(2) == Some(&b"run".as_slice())
         || command == b"dotnet" && arg1 == b"test"
     {
@@ -41,7 +41,7 @@ pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
         || command == b"go" && arg1 == b"test"
         || command == b"node" && arg1 == b"--test"
         || is_script_runner(command)
-        || command == b"turbo"
+        || matches!(command, b"turbo" | b"composer")
 }
 
 fn is_script_runner(command: &[u8]) -> bool {
@@ -56,7 +56,11 @@ pub(crate) fn compact_failed_output(input: &[u8]) -> Vec<u8> {
 
 fn compact_tools(input: &[u8]) -> Vec<u8> {
     let mut output = go::compact_reports(&Script::detect(&[input]).compact(input));
-    for compact in [nextest::compact, dotnet::compact_in_script] {
+    for compact in [
+        nextest::compact,
+        dotnet::compact_in_script,
+        phpunit::compact,
+    ] {
         if let Some(compacted) = compact(&output) {
             output = compacted;
         }
@@ -142,6 +146,23 @@ pub(crate) fn dispatch_streams_decision(
             return Ok(StreamFilterDecision::Passthrough);
         }
         return Ok(compact_owned_streams(stdout, stderr, unittest::compact));
+    }
+    if matches!(command, b"phpunit" | b"composer") {
+        if lossless
+            || !streams_are_utf8(stdout, stderr)
+            || crate::invocation_policy::requests_passthrough(argv)
+        {
+            return Ok(StreamFilterDecision::Passthrough);
+        }
+        return Ok(
+            match compact_owned_streams(stdout, stderr, phpunit::compact) {
+                // Composer also installs packages, which another filter shortens.
+                StreamFilterDecision::Passthrough if command == b"composer" => {
+                    StreamFilterDecision::Unchanged
+                }
+                decision => decision,
+            },
+        );
     }
     if command == b"rspec" {
         if lossless
@@ -383,6 +404,7 @@ mod go;
 mod javascript;
 mod jest;
 mod nextest;
+mod phpunit;
 mod pytest;
 mod rspec;
 mod script;
