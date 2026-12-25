@@ -293,7 +293,8 @@ fn recognized_or_original(recognized: Option<RecognizedStream>, original: &[u8])
 fn looks_structured(input: &[u8]) -> bool {
     let input = input.trim_ascii_start();
     input.starts_with(b"{")
-        || input.starts_with(b"[")
+        // `[WARNING]: …` is a message of Ansible, not JSON.
+        || input.starts_with(b"[") && !input.get(1).is_some_and(u8::is_ascii_uppercase)
         || input.starts_with(b"<")
         || input.starts_with(b"---")
         || input.starts_with(b"%YAML")
