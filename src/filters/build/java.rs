@@ -131,7 +131,9 @@ pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
     let mut task: Option<&[u8]> = None;
     for line in input.split_inclusive(is_newline) {
         let text = line.trim_ascii_end();
-        if text.starts_with(b"> Task :") && !text.ends_with(b" FAILED") {
+        if starts_with_any(text, &[b"> Task :", b"> Configure project "])
+            && !text.ends_with(b" FAILED")
+        {
             task = Some(line);
             continue;
         }
@@ -139,6 +141,7 @@ pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
             || text.starts_with(b"w: ") && !warnings.insert(text)
             || text.ends_with(b" PASSED") && find_subslice(text, b" > ").is_some()
             || text.starts_with(b"....") && text.ends_with(b"%.............100%")
+            || starts_with_any(text, ADVICE)
         {
             continue;
         }
@@ -200,10 +203,18 @@ pub(super) fn parse_maven_warning(line: &[u8]) -> Option<Warning<'_>> {
     })
 }
 
+/// What Gradle suggests below every failure or deprecation.
+const ADVICE: &[&[u8]] = &[
+    b"* Try:",
+    b"> Run with --",
+    b"> Get more help at https://help.gradle.org",
+    b"You can use '--warning-mode all' ",
+    b"For more on this, please refer to https://docs.gradle.org",
+];
+
 /// Lines of the build itself, which no task printed.
 const AFTER_TASKS: &[&[u8]] = &[
     b"> Task :",
-    b"> Configure project ",
     b"FAILURE: ",
     b"BUILD ",
     b"[Incubating] ",

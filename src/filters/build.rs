@@ -158,7 +158,13 @@ fn dispatch_known(
             StreamFilterDecision::Applied(output)
         });
     }
-    if exit_code != 0 && (docker::route(command, argv) || docker::pull_route(command, argv)) {
+    // The reason of a failure can be in lines that no filter knows, so these
+    // reports lose only what is known to be routine.
+    if exit_code != 0
+        && (docker::route(command, argv)
+            || docker::pull_route(command, argv)
+            || matches!(command, b"gradle" | b"gradlew" | b"mvn" | b"mvnw"))
+    {
         return Ok(
             match super::test_tools::compact_script_streams(stdout, stderr) {
                 Some([stdout, stderr]) => StreamFilterDecision::Applied(StreamFilterOutput::new(
