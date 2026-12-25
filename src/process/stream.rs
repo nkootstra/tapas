@@ -168,7 +168,7 @@ impl StreamKind {
             .first()
             .and_then(|value| crate::catalog::command_basename(value.as_os_str()))
             .map_or(b"".as_slice(), |value| value.as_encoded_bytes());
-        if command == b"tsc" {
+        if matches!(command, b"tsc" | b"vue-tsc") {
             return Self::Tsc;
         }
         if matches!(command, b"jest" | b"vitest") {

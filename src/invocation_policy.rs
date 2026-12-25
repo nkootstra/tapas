@@ -73,7 +73,7 @@ pub(crate) fn requests_query(argv: &[&[u8]]) -> bool {
                 arguments,
                 b"--support-info --find-config-path --file-info",
             )
-        || command == b"tsc" && has_any(arguments, b"--showConfig --listFilesOnly")
+        || matches!(command, b"tsc" | b"vue-tsc") && has_any(arguments, b"--showConfig --listFilesOnly")
         || is_diagnostics(command)
             && has_long(arguments, b"--format --output --json")
         // eslint's short forms: `-f json` / `-fjson` and `-o report.txt`.

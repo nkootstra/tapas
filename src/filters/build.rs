@@ -45,7 +45,10 @@ pub(crate) fn dispatch_streams_decision(
     let command = command_basename(argv[0]);
     let arg1 = argv.get(1).copied().unwrap_or_default();
     if is_task_runner(command)
-        || matches!(command, b"bundle" | b"deno" | b"sphinx-build")
+        || matches!(
+            command,
+            b"bundle" | b"deno" | b"lerna" | b"nx" | b"sphinx-build"
+        )
         || command == b"cmake" && arg1 == b"--build"
     {
         let reports = [stdout, stderr].map(super::diagnostics::compact_compiler_reports);
