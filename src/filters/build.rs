@@ -102,7 +102,7 @@ fn dispatch_known(
             }
             return Ok(StreamFilterDecision::Passthrough);
         }
-        return Ok(StreamFilterDecision::Passthrough);
+        return Ok(super::test_tools::compact_ruby_tests(stdout, stderr));
     }
     if command == b"cargo"
         && arg1 == b"tree"
