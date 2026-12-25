@@ -313,7 +313,7 @@ pub(crate) fn dispatch_streams_decision(
         if exit_code != 0 && !stderr.is_empty() && matches_pytest(stdout) {
             // Plugins and the interpreter write warnings beside the report.
             return Ok(match apply_pytest(stdout, b"") {
-                Some(bytes) if bytes != b"all tests passed\n" => StreamFilterDecision::Applied(
+                Some(bytes) if pytest::has_failure(&bytes) => StreamFilterDecision::Applied(
                     StreamFilterOutput::new(bytes, stderr.to_vec(), EvidenceClass::FactComplete),
                 ),
                 _ => StreamFilterDecision::Passthrough,
@@ -323,6 +323,14 @@ pub(crate) fn dispatch_streams_decision(
         return Ok(
             match apply_test_compaction(stdout, stderr, exit_code, matches_pytest, apply_pytest) {
                 StreamFilterDecision::Unchanged => StreamFilterDecision::Passthrough,
+                // Something other than a test made the run fail.
+                StreamFilterDecision::Applied(output)
+                    if exit_code != 0
+                        && !pytest::has_failure(&output.stdout)
+                        && !pytest::has_failure(&output.stderr) =>
+                {
+                    StreamFilterDecision::Passthrough
+                }
                 decision => decision,
             },
         );

@@ -1,6 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 
-use crate::filters::{is_newline, is_space};
+use crate::filters::{is_newline, is_space, starts_with_any};
 
 pub(super) fn matches_pytest(input: &[u8]) -> bool {
     if find_subslice(input, b"test session starts").is_some()
@@ -26,7 +26,7 @@ fn has_failure_section(input: &[u8]) -> bool {
 
 /// Shortens the report of a failed run and keeps what other tools printed.
 pub(super) fn compact_failed(input: &[u8]) -> Option<Vec<u8>> {
-    (matches_pytest(input) && has_pytest_failure(input) && !quiet_has_details(input))
+    (matches_pytest(input) && has_failure(input) && !quiet_has_details(input))
         .then(|| compact_failures(input))
 }
 
@@ -66,13 +66,39 @@ pub(super) fn apply_pytest(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     }
     let mut output = compact_failures(stdout);
     output.extend(compact_failures(stderr));
-    if has_pytest_failure(&output) {
+    if has_failure(&output) {
         Some(output)
     } else if has_pytest_success(stdout) || has_pytest_success(stderr) {
-        Some(b"all tests passed\n".to_vec())
+        Some(without_header(&output))
     } else {
         None
     }
+}
+
+/// Drops what pytest tells about itself above the tests. A plugin can print
+/// other lines there.
+fn without_header(report: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(report.len());
+    let mut in_header = true;
+    for line in report.split_inclusive(is_newline) {
+        let known = starts_with_any(
+            line,
+            &[
+                b"platform ".as_slice(),
+                b"rootdir: ",
+                b"configfile: ",
+                b"testpaths: ",
+                b"plugins: ",
+                b"asyncio: ",
+            ],
+        );
+        let collected = collection_line(line.trim_ascii_end());
+        if !(in_header && (known || collected)) {
+            output.extend_from_slice(line);
+        }
+        in_header &= !collected;
+    }
+    output
 }
 
 pub(super) fn compact_session(stdout: &[u8], exit_code: i32, has_stderr: bool) -> Option<Vec<u8>> {
@@ -713,6 +739,10 @@ fn is_repeated_progress(line: &[u8], reported: &[&[u8]]) -> bool {
         None => {}
     }
     let body = progress_body(line).unwrap_or(line);
+    // With `-s`, what the test printed stands between its name and result.
+    if body == b"PASSED" {
+        return true;
+    }
     let marks = match body.iter().position(|b| b.is_ascii_whitespace()) {
         Some(space) if body[..space].ends_with(b".py") => &body[space + 1..],
         Some(_) => return false,
@@ -735,7 +765,7 @@ fn is_whole_underline(line: &[u8], code: &[u8]) -> bool {
             .any(|word| before.ends_with(word))
 }
 
-fn has_pytest_failure(input: &[u8]) -> bool {
+pub(super) fn has_failure(input: &[u8]) -> bool {
     has_failure_section(input)
         || find_subslice(input, b"FAILED").is_some()
         || find_subslice(input, b"ERROR").is_some()
