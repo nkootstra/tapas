@@ -2,7 +2,7 @@
 
 All notable changes to Tapas are recorded here.
 
-## [0.35.0](https://github.com/nkootstra/tapas/compare/v0.34.0...v0.35.0) - 2026-12-25
+## [1.0.0](https://github.com/nkootstra/tapas/compare/v0.34.0...v1.0.0) - 2026-12-25
 
 ### Major changes
 
