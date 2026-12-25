@@ -535,6 +535,19 @@ fn package_scripts_shorten_the_reports_they_print_and_keep_the_rest() {
             "warning: unused\n\n  \u{2713} adds\n\n  1 passing (2ms)\n",
             "warning: unused\n1 passing (2ms)\n",
         ),
+        // Tools that start scripts, such as Nx, make them print colours.
+        (
+            ["npm", "run", "check"],
+            "warning: unused\n  \x1b[32m  \x1b[32m\u{2714}\x1b[39m\x1b[0m\x1b[90m adds\x1b[0m\n\
+             \x1b[92m \x1b[0m\x1b[32m 1 passing\x1b[0m\x1b[90m (2ms)\x1b[0m\n",
+            "warning: unused\n1 passing (2ms)\n",
+        ),
+        (
+            ["npm", "run", "check"],
+            "warning: unused\n\x1b[32m\u{2714} adds \x1b[90m(0.4ms)\x1b[39m\x1b[39m\n\
+             \x1b[34m\u{2139} tests 1\x1b[39m\n\x1b[34m\u{2139} pass 1\x1b[39m\n",
+            "warning: unused\n\u{2139} tests 1\n\u{2139} pass 1\n",
+        ),
         (
             ["npm", "run", "report"],
             "Tests: 3\nPASS rate\n\n12 | 13\n",
