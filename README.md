@@ -42,6 +42,18 @@ app/a.py
 
 The quoted source line and suggested edit are left out when the column is known.
 
+`terraform` and `tofu` keep every change, error and script line. New attributes
+without a value yet share one line, and a step shows only its last state:
+
+```text
++ resource "aws_instance" "web" {
+ + known after apply: arn, id, public_ip
+ + instance_type = "t3.micro"
+}
+Plan: 1 to add, 0 to change, 0 to destroy.
+aws_instance.web: Creation complete after 12s [id=i-1]
+```
+
 ## Usage
 
 Wrap a command:
