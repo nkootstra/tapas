@@ -10,7 +10,7 @@ use std::io::{self, BufRead, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use crate::catalog::{AUTO_WRAP_COMMANDS, WRAPPER_COMMANDS, command_basename_bytes};
+use crate::catalog::{AUTO_WRAP_COMMANDS, WRAPPER_COMMANDS, command_basename_bytes, piped};
 use crate::filters::find_subslice;
 use crate::json::{self, Value};
 use crate::setup::Target;
@@ -399,10 +399,9 @@ fn describe(command: &[u8]) -> (&'static str, bool) {
             continue;
         };
         let program = command_basename_bytes(program.as_bytes());
-        let known = AUTO_WRAP_COMMANDS
-            .iter()
-            .chain(WRAPPER_COMMANDS)
-            .copied()
+        let known = piped!(AUTO_WRAP_COMMANDS)
+            .split('|')
+            .chain(piped!(WRAPPER_COMMANDS).split('|'))
             .chain(KNOWN.split(' '))
             .find(|known| known.as_bytes() == program)
             .unwrap_or(OTHER);
@@ -477,7 +476,9 @@ fn write_report(mut report: Report, json: bool, out: &mut dyn Write) -> io::Resu
     while let Some(index) = (0..report.rows.len()).max_by_key(|&index| report.rows[index].counts[1])
     {
         let Row { name, counts } = report.rows.swap_remove(index);
-        let supported = AUTO_WRAP_COMMANDS.contains(&name);
+        let supported = piped!(AUTO_WRAP_COMMANDS)
+            .split('|')
+            .any(|command| command == name);
         if json {
             write!(out, "{separator}{{\"program\":\"{name}\"")?;
             separator = ",";
