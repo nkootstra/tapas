@@ -225,6 +225,10 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
     if command == b"rspec" {
         return long_option_enabled(argv, b"--bisect");
     }
+    if command == b"rails" {
+        // The console, the server and generators that ask before overwriting.
+        return !argv.get(1).map(bytes).is_some_and(is_rails_test);
+    }
     if command == b"rubocop" {
         return has_enabled_option(argv, b"--lsp --mcp --server");
     }
@@ -305,6 +309,11 @@ fn inherits_lifecycle(command: &[u8], argv: &[OsString]) -> bool {
         return option_value(argv, b"--paging").is_some_and(|value| value == b"always");
     }
     command == b"ctest" && option_value(argv, b"--repeat").is_some()
+}
+
+/// `rails test`, `rails test:system`
+pub(crate) fn is_rails_test(subcommand: &[u8]) -> bool {
+    subcommand == b"test" || subcommand.starts_with(b"test:")
 }
 
 fn psql_is_non_interactive(argv: &[OsString]) -> bool {
