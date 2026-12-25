@@ -9,12 +9,9 @@ pub(super) fn compact_install(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
     }
 
     let mut head = Vec::new();
-    let mut deprecations = Vec::new();
-    let mut deprecation_count = 0usize;
+    let mut deprecations = Deprecations::default();
     let mut dependencies = Vec::new();
-    let mut dependency_count = 0usize;
     let mut dev_dependencies = Vec::new();
-    let mut dev_dependency_count = 0usize;
     let mut removed = [Vec::new(), Vec::new()];
     let mut packages = Vec::new();
 
@@ -38,18 +35,8 @@ pub(super) fn compact_install(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
             if let Some(rest) = line.strip_prefix(b"+ ") {
                 let entry = || pnpm_dependency_entry(rest).to_vec();
                 match section {
-                    Section::Dependencies => {
-                        dependency_count += 1;
-                        if dependencies.len() < 8 {
-                            dependencies.push(entry());
-                        }
-                    }
-                    Section::DevDependencies => {
-                        dev_dependency_count += 1;
-                        if dev_dependencies.len() < 8 {
-                            dev_dependencies.push(entry());
-                        }
-                    }
+                    Section::Dependencies => dependencies.push(entry()),
+                    Section::DevDependencies => dev_dependencies.push(entry()),
                     Section::None => append_line(&mut head, line),
                 }
                 continue;
@@ -72,10 +59,7 @@ pub(super) fn compact_install(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
                 .map(trim_ascii)
                 .and_then(|rest| rest.strip_prefix(b"deprecated "))
             {
-                deprecation_count += 1;
-                if deprecations.len() < 8 {
-                    deprecations.push(deprecated_package_name(rest).to_vec());
-                }
+                deprecations.add(rest);
             } else if line.starts_with(b"Packages: ") {
                 packages = line.to_vec();
             } else if !is_progress(line) {
@@ -85,28 +69,16 @@ pub(super) fn compact_install(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
         }
     }
 
-    if dependency_count + dev_dependency_count == 0 && !packages.is_empty() {
+    if dependencies.is_empty() && dev_dependencies.is_empty() && !packages.is_empty() {
         append_line(&mut head, &packages);
     }
     let mut output = head;
-    write_name_summary(
-        &mut output,
-        b"deprecated",
-        b'x',
-        deprecation_count,
-        &deprecations,
-    );
+    deprecations.write(&mut output);
     for (label, names) in [b"deps".as_slice(), b"dev"].into_iter().zip(&removed) {
-        write_name_summary(&mut output, label, b'-', names.len(), names);
+        write_name_summary(&mut output, label, b'-', names);
     }
-    write_name_summary(&mut output, b"deps", b'+', dependency_count, &dependencies);
-    write_name_summary(
-        &mut output,
-        b"dev",
-        b'+',
-        dev_dependency_count,
-        &dev_dependencies,
-    );
+    write_name_summary(&mut output, b"deps", b'+', &dependencies);
+    write_name_summary(&mut output, b"dev", b'+', &dev_dependencies);
     (!output.is_empty()).then_some(output)
 }
 
@@ -136,18 +108,9 @@ fn is_progress(line: &[u8]) -> bool {
         .any(|prefix| line.starts_with(prefix))
 }
 
+/// `left-pad 1.3.0 deprecated`: a warning with the reason came before.
 fn pnpm_dependency_entry(rest: &[u8]) -> &[u8] {
-    let mut index = 0usize;
-    while index < rest.len() && !matches!(rest[index], b' ' | b'\t') {
-        index += 1;
-    }
-    while index < rest.len() && matches!(rest[index], b' ' | b'\t') {
-        index += 1;
-    }
-    while index < rest.len() && !matches!(rest[index], b' ' | b'\t') {
-        index += 1;
-    }
-    trim_end(&rest[..index])
+    trim_end(rest.strip_suffix(b" deprecated").unwrap_or(rest))
 }
 
 pub(super) fn looks_like_bun_yarn(input: &[u8]) -> bool {
@@ -163,7 +126,7 @@ pub(super) fn looks_like_bun_yarn(input: &[u8]) -> bool {
     .any(|needle| find_subslice(input, needle).is_some())
 }
 use super::exact::trim_ascii;
-use super::npm::{deprecated_package_name, write_name_summary};
+use super::npm::{Deprecations, write_name_summary};
 use super::{append_line, find_subslice, strip_ansi, trim_end};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

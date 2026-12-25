@@ -15,15 +15,27 @@ pub(super) fn compact_npm_install(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
         return output;
     }
     let mut output = Vec::new();
+    let (mut added, mut removed) = (Vec::new(), Vec::new());
     for input in [stdout, stderr] {
         for raw in input.split(is_newline) {
             let clean = strip_ansi(raw);
             let line = trim_ascii(&clean);
-            if !line.is_empty() && should_keep_install_line(line) {
+            // Composer lists a package when it changes the lock file, when it
+            // downloads it and when it installs it. An installation from an
+            // unchanged lock file lists only the packages that are in there.
+            if let Some(package) = line.strip_prefix(b"- Locking ") {
+                added.push(package.to_vec());
+            } else if let Some(package) = line.strip_prefix(b"- Removing ") {
+                if !removed.iter().any(|known| known == package) {
+                    removed.push(package.to_vec());
+                }
+            } else if !line.is_empty() && should_keep_install_line(line) {
                 append_line(&mut output, kept_text(&clean));
             }
         }
     }
+    write_name_summary(&mut output, b"deps", b'-', &removed);
+    write_name_summary(&mut output, b"deps", b'+', &added);
     if output.is_empty() {
         output.extend_from_slice(b"up to date\n");
     }
@@ -44,6 +56,6 @@ fn looks_like_pnpm(input: &[u8]) -> bool {
 }
 use super::bun_yarn::{compact_bun_yarn, looks_like_npm};
 use super::exact::trim_ascii;
-use super::npm::{compact_npm, kept_text, should_keep_install_line};
+use super::npm::{compact_npm, kept_text, should_keep_install_line, write_name_summary};
 use super::pnpm::{self, looks_like_bun_yarn};
 use super::{append_line, find_subslice, strip_ansi};
