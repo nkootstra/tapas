@@ -44,6 +44,33 @@ pub(crate) fn dispatch_streams_decision(
 
     let command = command_basename(argv[0]);
     let arg1 = argv.get(1).copied().unwrap_or_default();
+    if matches!(command, b"make" | b"ninja") || command == b"cmake" && arg1 == b"--build" {
+        let reports = [stdout, stderr].map(super::diagnostics::compact_compiler_reports);
+        if reports.iter().any(Option::is_some) {
+            let [stdout, stderr] = [(&reports[0], stdout), (&reports[1], stderr)]
+                .map(|(report, output)| report.as_deref().unwrap_or(output));
+            let rest = dispatch_known(argv, stdout, stderr, exit_code)?;
+            return Ok(match rest {
+                StreamFilterDecision::Applied(_) => rest,
+                _ => StreamFilterDecision::Applied(StreamFilterOutput::new(
+                    stdout.to_vec(),
+                    stderr.to_vec(),
+                    compact_evidence(exit_code),
+                )),
+            });
+        }
+    }
+    dispatch_known(argv, stdout, stderr, exit_code)
+}
+
+fn dispatch_known(
+    argv: &[&[u8]],
+    stdout: &[u8],
+    stderr: &[u8],
+    exit_code: i32,
+) -> Result<StreamFilterDecision, FilterError> {
+    let command = command_basename(argv[0]);
+    let arg1 = argv.get(1).copied().unwrap_or_default();
     if command == b"prisma" {
         let Some(route) = prisma::route(argv) else {
             return Ok(StreamFilterDecision::Passthrough);
