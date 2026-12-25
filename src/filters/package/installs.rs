@@ -1,7 +1,7 @@
 use super::super::{build::docker, drop_steps, find_subslice, starts_with_any};
 
-/// Drops from a script's output the packages that Composer, Bundler, npm and
-/// pnpm report one by one, and the layers of a Docker image. The totals stay,
+/// Drops from a script's output the packages that Composer, Poetry, PDM,
+/// Bundler, npm and pnpm report one by one, and the layers of a Docker image. The totals stay,
 /// and so does a package that something else was printed after.
 pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
     let bundler = [
@@ -26,6 +26,9 @@ pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
 fn is_package_step(text: &[u8]) -> bool {
     text.strip_prefix(b"  - Installing ")
         .is_some_and(is_archive)
+        || text
+            .strip_prefix("  \u{2714} Install ".as_bytes())
+            .is_some_and(|row| row.ends_with(b" successful"))
         || text
             .strip_prefix(b"Installing ")
             .is_some_and(is_gem_version)
