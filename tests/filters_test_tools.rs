@@ -2095,6 +2095,7 @@ fn go_test_keeps_what_a_failing_test_printed() {
             "FAIL\texample.com/shop/cart\t0.7s\tcoverage: 40.0% of statements\n",
             "ok printed\n",
             "ok  \texample.com/shop/ok\t0.3s\n",
+            "(tapas: omitted what 1 passed test printed; -run NAME shows it)\n",
         )
     );
 }
@@ -2124,6 +2125,7 @@ fn go_test_keeps_the_output_of_parallel_tests_apart() {
             "    a_test.go:9: wrong\n",
             "--- FAIL: TestA (0.10s)\n",
             "FAIL\texample.com/shop\t0.7s\n",
+            "(tapas: omitted what 1 passed test printed; -run NAME shows it)\n",
         )
     );
 }
@@ -2174,12 +2176,13 @@ fn passing_go_test_shows_what_did_not_run_and_what_asked_tests_printed() {
         "ok  \texample.com/shop\t0.7s\tcoverage: 41.2% of statements\n",
     );
     let skipped = "    a_test.go:5: needs a database\n--- SKIP: TestBills, TestPays (2 tests)\n";
+    let omitted = "(tapas: omitted what 1 passed test printed; -run NAME shows it)\n";
     let printed = "    a_test.go:9: total 41\n--- PASS: TestAdds (0.00s)\n";
     let rest = "database left running\n\
                 ok  \texample.com/shop\t0.7s\tcoverage: 41.2% of statements\n";
     assert_eq!(
         run(&[b"go", b"test", b"-v"], verbose),
-        format!("{rest}{skipped}")
+        format!("{rest}{skipped}{omitted}")
     );
     assert_eq!(
         run(&[b"go", b"test", b"-v", b"-run=TestAdds"], verbose),

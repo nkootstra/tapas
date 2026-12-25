@@ -20,12 +20,14 @@ pub(super) fn apply_go_test(stdout: &[u8], stderr: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Drops the progress and the results of tests that passed. What those tests
-/// printed goes too, unless the caller asked for some of the tests by name.
+/// printed goes too, unless the caller asked for some of the tests by name. A
+/// note then says so, since `-v` is also how to see that text.
 pub(super) fn compact(input: &[u8], keep_text: bool) -> Vec<u8> {
     let mut output = Vec::with_capacity(input.len());
     let mut skipped = Skipped::default();
     scan_go_test(input, &mut output, &mut skipped, keep_text);
     skipped.write(&mut output);
+    skipped.write_omitted(&mut output);
     count_passed_packages(&output)
 }
 
@@ -75,6 +77,7 @@ pub(super) fn compact_reports(input: &[u8]) -> Vec<u8> {
         }
     }
     skipped.write(&mut output);
+    skipped.write_omitted(&mut output);
     // The run stopped before the package had a result.
     output.extend_from_slice(&input[report.unwrap_or(end)..]);
     count_passed_packages(&output)
@@ -212,6 +215,8 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, skipped: &mut Skipped, keep_
             if keep_text && !printed.is_empty() {
                 output.extend_from_slice(&printed);
                 append_line(output, text);
+            } else if !printed.is_empty() {
+                skipped.omitted += 1;
             }
             pending.current.clear();
             after_failure = false;
@@ -254,24 +259,40 @@ fn scan_go_test(input: &[u8], output: &mut Vec<u8>, skipped: &mut Skipped, keep_
     output.extend_from_slice(&last_fuzz_progress);
 }
 
-/// The skipped tests of each reason, in the order of the first one.
+/// What the end of the output says about the tests that it leaves out.
 #[derive(Default)]
-struct Skipped(Vec<(Vec<u8>, Vec<Vec<u8>>)>);
+struct Skipped {
+    /// The skipped tests of each reason, in the order of the first one.
+    tests: Vec<(Vec<u8>, Vec<Vec<u8>>)>,
+    /// How many passed tests printed text that the output leaves out.
+    omitted: usize,
+}
 
 impl Skipped {
     fn add(&mut self, reason: Vec<u8>, test: &[u8]) {
-        match self.0.iter_mut().find(|(known, _)| *known == reason) {
+        match self.tests.iter_mut().find(|(known, _)| *known == reason) {
             Some((_, tests)) => tests.push(test.to_vec()),
-            None => self.0.push((reason, vec![test.to_vec()])),
+            None => self.tests.push((reason, vec![test.to_vec()])),
         }
     }
 
     /// Writes each reason once, above the names of its tests.
     fn write(&mut self, output: &mut Vec<u8>) {
-        for (reason, tests) in self.0.drain(..) {
+        for (reason, tests) in self.tests.drain(..) {
             output.extend_from_slice(&reason);
             output.extend_from_slice(b"--- SKIP: ");
             append_line(output, &name_tests(tests));
+        }
+    }
+
+    fn write_omitted(&self, output: &mut Vec<u8>) {
+        if self.omitted > 0 {
+            let tests = if self.omitted == 1 { "test" } else { "tests" };
+            let note = format!(
+                "(tapas: omitted what {} passed {tests} printed; -run NAME shows it)\n",
+                self.omitted
+            );
+            output.extend_from_slice(note.as_bytes());
         }
     }
 }
