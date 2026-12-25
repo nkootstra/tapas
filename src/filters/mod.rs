@@ -12,7 +12,7 @@ pub mod test_tools;
 mod util;
 
 pub(crate) use crate::catalog::command_basename_bytes as command_basename;
-pub(crate) use log_run::LogRun;
+pub(crate) use log_run::{LogRun, fold_repeated_log_lines};
 pub(crate) use util::{
     append_line, contains_any, contains_ignore_ascii_case, drop_steps, find_subslice, memchr,
     rfind_subslice, starts_with_any, strip_ansi, strip_ansi_csi, trim_ascii_end_space,

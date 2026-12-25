@@ -972,6 +972,51 @@ fn log_compaction_keeps_date_labels_and_standalone_timestamps() {
 }
 
 #[test]
+fn repeated_postgres_lines_are_counted_although_each_has_its_own_process() {
+    let line = |time: &str, text: &str| format!("2026-12-25 {time}.721 UTC {text}\n");
+    let log = [
+        line("10:00:05", "[232] FATAL:  role \"root\" does not exist"),
+        line("10:00:15", "[239] FATAL:  role \"root\" does not exist"),
+        line("10:00:25", "[240] FATAL:  role \"root\" does not exist"),
+        line("10:00:26", "[61] ERROR:  relation \"carts\" does not exist"),
+        // Not a level, so the number can matter.
+        line("10:00:27", "[1] shard ready"),
+        line("10:00:27", "[2] shard ready"),
+    ]
+    .concat();
+    let run = |argv: &[&[u8]], input: &str| {
+        let output = infra::dispatch_streams_argv(argv, input.as_bytes(), b"", 0, false).unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(
+        run(&[b"docker", b"logs", b"db"], &log),
+        concat!(
+            "2026-12-25 10:00:05 UTC [232] FATAL:  role \"root\" does not exist ×3 until 10:00:25 [240]\n",
+            "10:00:26 [61] ERROR:  relation \"carts\" does not exist\n",
+            "2026-12-25 10:00:27 UTC [1] shard ready\n",
+            "10:00:27 UTC [2] shard ready\n",
+        )
+    );
+
+    // A job log can hold any text, so only repeated lines with a time change.
+    let job: String = format!("retry\nretry\n{log}")
+        .lines()
+        .map(|line| format!("test\tStop containers\t2026-12-25T10:01:00.1000000Z {line}\n"))
+        .collect();
+    assert_eq!(
+        run(&[b"gh", b"run", b"view", b"1", b"--log"], &job),
+        concat!(
+            "== test / Stop containers 2026-12-25T10:01:00Z\n",
+            "retry\nretry\n",
+            "2026-12-25 10:00:05.721 UTC [232] FATAL:  role \"root\" does not exist ×3 until 10:00:25 [240]\n",
+            "2026-12-25 10:00:26.721 UTC [61] ERROR:  relation \"carts\" does not exist\n",
+            "2026-12-25 10:00:27.721 UTC [1] shard ready\n",
+            "2026-12-25 10:00:27.721 UTC [2] shard ready\n",
+        )
+    );
+}
+
+#[test]
 fn gh_run_log_shows_what_several_jobs_print_once() {
     let failure = [
         "error: method `is_enabled` is never used",

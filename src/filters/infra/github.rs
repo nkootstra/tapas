@@ -1,4 +1,4 @@
-use crate::filters::{is_newline, test_tools::compact_failed_output};
+use crate::filters::{fold_repeated_log_lines, is_newline, test_tools::compact_failed_output};
 
 pub(super) fn compact_gh(argv: &[&[u8]], stdout: &[u8]) -> Option<Vec<u8>> {
     let arg1 = argv.get(1).copied().unwrap_or_default();
@@ -450,6 +450,7 @@ fn compact_gh_log(stdout: &[u8], failed_only: bool) -> Option<Vec<u8>> {
         if failed_only {
             body = compact_failed_output(&body);
         }
+        let body = fold_repeated_log_lines(&body);
         output.extend_from_slice(&relative_to_checkout(&body));
     }
     Some(super::repeats::fold_repeated_runs(&output))
