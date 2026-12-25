@@ -2,6 +2,64 @@
 
 All notable changes to Tapas are recorded here.
 
+## [1.0.0](https://github.com/nkootstra/tapas/compare/v0.34.0...v1.0.0) - 2026-12-25
+
+### Major changes
+
+- state what stays compatible from version 1.0 ([#434](https://github.com/nkootstra/tapas/pull/434))
+
+### Minor changes
+
+- shorten every screen of gh run watch ([#432](https://github.com/nkootstra/tapas/pull/432))
+- shorten compiler errors in make, ninja and cmake builds ([#427](https://github.com/nkootstra/tapas/pull/427))
+- support ansible-playbook ([#426](https://github.com/nkootstra/tapas/pull/426))
+- support yamllint, markdownlint, ty, clang and gcc ([#425](https://github.com/nkootstra/tapas/pull/425))
+- support Python unittest ([#424](https://github.com/nkootstra/tapas/pull/424))
+- shorten terraform apply, destroy, show and init ([#423](https://github.com/nkootstra/tapas/pull/423))
+- support flake8, pylint, pyright, oxlint, stylelint and shellcheck ([#422](https://github.com/nkootstra/tapas/pull/422))
+- group linter findings by file ([#421](https://github.com/nkootstra/tapas/pull/421))
+- shorten CI logs and keep every row in gh output ([#419](https://github.com/nkootstra/tapas/pull/419))
+- show when each docker and kubectl log line was written ([#417](https://github.com/nkootstra/tapas/pull/417))
+- list more names in find and exact sizes in du ([#415](https://github.com/nkootstra/tapas/pull/415))
+- say what git log leaves out and who made a shown commit ([#411](https://github.com/nkootstra/tapas/pull/411))
+- drop borders and padding from drawn tables ([#410](https://github.com/nkootstra/tapas/pull/410))
+- shorten reports that come with warnings, and more Playwright runs ([#408](https://github.com/nkootstra/tapas/pull/408))
+- shorten Python tools started with options ([#403](https://github.com/nkootstra/tapas/pull/403))
+- shorten Xcode, Swift and coloured cargo output ([#402](https://github.com/nkootstra/tapas/pull/402))
+- shorten test, build and lint reports after tail ([#398](https://github.com/nkootstra/tapas/pull/398))
+- shorten test, type and turbo output of package scripts ([#394](https://github.com/nkootstra/tapas/pull/394))
+- drop repeated paths in filtered searches and before tail ([#392](https://github.com/nkootstra/tapas/pull/392))
+- shorten commands that follow a quoted heredoc ([#391](https://github.com/nkootstra/tapas/pull/391))
+- show whole failures from jest, vitest, mocha, node and go tests ([#390](https://github.com/nkootstra/tapas/pull/390))
+- shorten more command lists in Claude Code auto mode ([#388](https://github.com/nkootstra/tapas/pull/388))
+
+### Patch changes
+
+- keep text that only resembles install, du or find output ([#431](https://github.com/nkootstra/tapas/pull/431))
+- keep stored escape codes, RuboCop errors and wrapped table rows ([#430](https://github.com/nkootstra/tapas/pull/430))
+- keep output of parallel Go tests, coverage totals and Gradle warnings ([#429](https://github.com/nkootstra/tapas/pull/429))
+- keep curl response headers and sqlite cells ([#420](https://github.com/nkootstra/tapas/pull/420))
+- keep warnings and every image in docker build output ([#418](https://github.com/nkootstra/tapas/pull/418))
+- keep warnings, skipped tests and printed lines in build output ([#416](https://github.com/nkootstra/tapas/pull/416))
+- keep removed and outdated packages in bun and pip output ([#414](https://github.com/nkootstra/tapas/pull/414))
+- keep the spacing of printed files, diffs and matches ([#413](https://github.com/nkootstra/tapas/pull/413))
+- leave drawn tables alone when shortening shell output ([#409](https://github.com/nkootstra/tapas/pull/409))
+- filter git commands that have options before the subcommand ([#407](https://github.com/nkootstra/tapas/pull/407))
+- keep paths, line numbers and messages in git output ([#406](https://github.com/nkootstra/tapas/pull/406))
+- keep response headers and error lines in curl -v output ([#405](https://github.com/nkootstra/tapas/pull/405))
+- keep warnings, retries and printed text in test and lint reports ([#404](https://github.com/nkootstra/tapas/pull/404))
+- keep every cell of docker, kubectl, ps, df, lsof and helm tables ([#401](https://github.com/nkootstra/tapas/pull/401))
+- keep every package in dependency trees and uv output ([#400](https://github.com/nkootstra/tapas/pull/400))
+- keep errors and peer warnings of pnpm installs ([#399](https://github.com/nkootstra/tapas/pull/399))
+- keep whole eslint messages and shorten eslint in package scripts ([#397](https://github.com/nkootstra/tapas/pull/397))
+- shorten colored biome reports and biome in package scripts ([#396](https://github.com/nkootstra/tapas/pull/396))
+- keep printed output, arguments and causes in pytest failures ([#395](https://github.com/nkootstra/tapas/pull/395))
+- keep the explanation and every location of tsc errors ([#393](https://github.com/nkootstra/tapas/pull/393))
+- read agent history twice as fast in --discover ([#389](https://github.com/nkootstra/tapas/pull/389))
+- filter large output up to twice as fast ([#387](https://github.com/nkootstra/tapas/pull/387))
+- show the original output when a rewrite saves nothing ([#386](https://github.com/nkootstra/tapas/pull/386))
+- show watch and log output about 15 times faster ([#385](https://github.com/nkootstra/tapas/pull/385))
+
 ## [0.34.0](https://github.com/nkootstra/tapas/compare/v0.33.0...v0.34.0) - 2026-12-24
 
 ### Minor changes
