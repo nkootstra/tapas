@@ -1002,6 +1002,7 @@ fn claude_and_opencode_hooks_wrap_each_supported_command_in_a_list() {
             "cat x |\n grep y; @git status",
             "git log > out 2>&1; @git status",
             "FOO=1 git log; cat a.rs; @git status",
+            "G=/usr/bin/git && $G status; L=\"/bin/ls\" git log; @git status",
             "@docker compose exec web ls || @git status",
             "@cargo test 2>&1",
             "cd web 2>/dev/null && @ls -la 2> /dev/null; @git log 2>/dev/null 2>&1\n",

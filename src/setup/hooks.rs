@@ -614,7 +614,8 @@ fn variable_width(rest: &[u8], word: &[u8]) -> Option<usize> {
 }
 
 fn push_word_byte(words: &[Vec<u8>], word: &mut Vec<u8>, byte: u8) -> Option<()> {
-    if words.is_empty() && word.len() == 256 {
+    // `GIT=/usr/bin/git` sets a variable, although it ends like a path to git.
+    if words.is_empty() && (word.len() == 256 || byte == b'=') {
         return None;
     }
     word.push(byte);
