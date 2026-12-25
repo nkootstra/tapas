@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::filters::{is_newline, starts_with_any};
 
 #[derive(Default)]
@@ -114,6 +116,51 @@ fn is_gradle_failure_context(line: &[u8]) -> bool {
         || line.starts_with(b"Caused by:")
         || find_subslice(line, b"expected:<").is_some()
 }
+
+/// Drops from a script's output the tasks that finished without printing
+/// anything, passed tests, compiler warnings printed before and the wrapper's
+/// download. Everything else stays.
+pub(in crate::filters) fn compact_in_script(input: &[u8]) -> Option<Vec<u8>> {
+    find_subslice(input, b"> Task :")?;
+    let mut warnings = HashSet::new();
+    let mut output = Vec::with_capacity(input.len());
+    // A task name is printed again whenever its output continues.
+    let mut task: Option<&[u8]> = None;
+    for line in input.split_inclusive(is_newline) {
+        let text = line.trim_ascii_end();
+        if text.starts_with(b"> Task :") && !text.ends_with(b" FAILED") {
+            task = Some(line);
+            continue;
+        }
+        if text.is_empty()
+            || text.starts_with(b"w: ") && !warnings.insert(text)
+            || text.ends_with(b" PASSED") && find_subslice(text, b" > ").is_some()
+            || text.starts_with(b"....") && text.ends_with(b"%.............100%")
+        {
+            continue;
+        }
+        let task = task.take();
+        if !starts_with_any(text, AFTER_TASKS) {
+            output.extend_from_slice(task.unwrap_or_default());
+        }
+        output.extend_from_slice(line);
+    }
+    if let Some(task) = task {
+        // The build stopped here.
+        output.extend_from_slice(task);
+    }
+    Some(output)
+}
+
+/// Lines of the build itself, which no task printed.
+const AFTER_TASKS: &[&[u8]] = &[
+    b"> Task :",
+    b"> Configure project ",
+    b"FAILURE: ",
+    b"BUILD ",
+    b"[Incubating] ",
+    b"Deprecated Gradle features ",
+];
 
 pub(super) fn matches_maven(input: &[u8]) -> bool {
     [
