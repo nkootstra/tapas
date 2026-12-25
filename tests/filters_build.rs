@@ -279,7 +279,6 @@ fn dotnet_build_test_format_and_restore_match_the_pinned_oracles() {
             fixture("dotnet_test_failed.txt"),
             1,
             concat!(
-                "[xUnit.net 00:00:00.11]     MyApp.Tests.CalculatorTests.Subtract [FAIL]\n",
                 "  Failed MyApp.Tests.CalculatorTests.Subtract [4 ms]\n",
                 "  Error Message:\n",
                 "   Assert.Equal() Failure: Values differ\n",
@@ -295,7 +294,7 @@ fn dotnet_build_test_format_and_restore_match_the_pinned_oracles() {
             &[b"dotnet", b"format"],
             b"Formatting code files in workspace\nWarnings were encountered while loading the workspace.\n".to_vec(),
             0,
-            b"",
+            b"Warnings were encountered while loading the workspace.\n",
         ),
         (
             &[b"dotnet", b"restore"],
@@ -383,6 +382,7 @@ fn prisma_migrate_bounded_human_routes_preserve_actionable_state() {
     assert_eq!(
         output.stdout,
         concat!(
+            "Datasource \"db\": PostgreSQL database \"app\"\n\n",
             "3 migrations found in prisma/migrations\n",
             "The following migration have not yet been applied:\n",
             "20260813090000_add_accounts\n",
@@ -836,7 +836,7 @@ fn exact_modes_and_content_gates_preserve_both_streams() {
     assert_eq!(
         build::dispatch_streams_argv(
             &[b"dotnet", b"build", b"--", b"-getProperty:Version"],
-            b"noise\nBuild succeeded.\n",
+            b"MSBuild version 17.8.3+195e7f5a3 for .NET\nBuild succeeded.\n",
             b"",
             0,
             false,
@@ -976,16 +976,15 @@ fn direct_vite_esbuild_and_cmake_routes_require_finite_argv_and_known_grammar() 
     }
 
     let cmake = fixture("cmake_configure.txt");
-    let configured = build::dispatch_streams_argv(
-        &[b"cmake", b"-S", b".", b"-B", b"build"],
-        &cmake,
-        b"",
-        0,
-        false,
-    )
-    .unwrap();
-    assert_eq!(configured.evidence, EvidenceClass::PotentiallyLossy);
-    assert_eq!(configured.stdout, b"-- Configuring done (0.2s)\n-- Generating done (0.1s)\n-- Build files have been written to: /tmp/build\n");
+    for argv in [
+        &[b"cmake".as_slice(), b"-S", b".", b"-B", b"build"][..],
+        &[b"cmake", b"-Bbuild"],
+        &[b"cmake", b"--preset", b"dev"],
+    ] {
+        let configured = build::dispatch_streams_argv(argv, &cmake, b"", 0, false).unwrap();
+        assert_eq!(configured.evidence, EvidenceClass::PotentiallyLossy);
+        assert_eq!(configured.stdout, b"-- Configuring done (0.2s)\n-- Generating done (0.1s)\n-- Build files have been written to: /tmp/build\n");
+    }
 
     let built = build::dispatch_streams_argv(
         &[b"cmake", b"--build", b"build"],
@@ -996,10 +995,7 @@ fn direct_vite_esbuild_and_cmake_routes_require_finite_argv_and_known_grammar() 
     )
     .unwrap();
     assert_eq!(built.evidence, EvidenceClass::PotentiallyLossy);
-    assert_eq!(
-        built.stdout,
-        b"[ 50%] Building C object app.o\n[100%] Built target app\n"
-    );
+    assert_eq!(built.stdout, b"[100%] Built target app\n");
 
     let failed = build::dispatch_streams_argv(
         &[b"esbuild", b"src/app.ts", b"--outfile=dist/app.js"],

@@ -40,18 +40,35 @@ pub(super) fn human_route(argv: &[&[u8]]) -> bool {
     format.is_none_or(|value| matches!(value, b"p" | b"progress" | b"d" | b"documentation"))
 }
 
+/// Drops progress dots and passing examples. Errors outside examples, pending
+/// examples and failures come before the totals and stay.
 pub(super) fn compact(input: &[u8]) -> Option<Vec<u8>> {
     let finished = line_start(input, b"Finished in ")?;
     let summary = input[finished..]
         .split(is_newline)
         .find(|line| rspec_summary(line))?;
-    if let Some(failures) = line_start(input, b"Failures:") {
-        return Some(input[failures..].to_vec());
+    let report = [&b"An error occurred "[..], b"Pending:", b"Failures:"]
+        .iter()
+        .filter_map(|heading| line_start(&input[..finished], heading))
+        .min();
+    if report.is_none() && !summary_reports_success(summary) {
+        return None;
     }
-    // Without a per-example failure block, only a clean summary proves the
-    // preamble is safe to drop. A load error or a before-suite error must be
-    // preserved whole.
-    summary_reports_success(summary).then(|| input[finished..].to_vec())
+    let mut output = Vec::new();
+    // Progress starts with a dot, F or star. The documentation format starts with
+    // a name, and its passing examples cannot be told from printed text.
+    let preamble = &input[..report.unwrap_or(finished)];
+    let progress = |byte: &u8| matches!(byte, b'.' | b'F' | b'*');
+    if preamble.first().is_some_and(progress) {
+        for line in preamble.split_inclusive(is_newline) {
+            let text = line.trim_ascii();
+            if !text.iter().all(progress) {
+                output.extend_from_slice(line);
+            }
+        }
+    }
+    output.extend_from_slice(&input[report.unwrap_or(finished)..]);
+    Some(output)
 }
 
 fn summary_reports_success(line: &[u8]) -> bool {

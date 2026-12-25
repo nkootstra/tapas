@@ -1199,7 +1199,7 @@ fn rspec_errors_outside_examples_are_preserved() {
         StreamFilterOutput::new(
             Vec::new(),
             stderr.as_bytes().to_vec(),
-            EvidenceClass::ByteExact
+            EvidenceClass::FactComplete
         )
     );
 }
@@ -1211,10 +1211,14 @@ fn dotnet_test_compacts_recognized_diagnostics_and_summary_on_either_stream() {
         .windows(b"[xUnit.net ".len())
         .position(|window| window == b"[xUnit.net ")
         .unwrap();
-    let expected = &failure[expected_start..];
+    let expected = String::from_utf8_lossy(&failure[expected_start..])
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(|line| format!("{line}\n"))
+        .collect::<String>();
     let output =
         test_tools::dispatch_streams_argv(&[b"dotnet", b"test"], b"", &failure, 42, false).unwrap();
-    assert_eq!(output.stderr, expected);
+    assert_eq!(output.stderr, expected.as_bytes());
     assert_eq!(output.evidence, EvidenceClass::FactComplete);
 
     let stdout = concat!(

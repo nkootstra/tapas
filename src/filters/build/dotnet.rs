@@ -1,60 +1,81 @@
-use crate::filters::is_newline;
+use crate::filters::{is_newline, starts_with_any};
+use std::collections::HashSet;
 
 pub(super) fn compact_dotnet(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
-    let mut output = Vec::with_capacity(stdout.len() + stderr.len());
-    for input in [stdout, stderr] {
-        for raw in input.split(is_newline) {
-            if raw.is_empty() {
-                continue;
-            }
-            let clean = strip_ansi(raw);
-            let line = trim_ascii_end(&clean);
-            if should_keep_dotnet(line) {
-                append_line(&mut output, line);
-            }
-        }
-    }
+    let (mut output, stderr) = compact(stdout, stderr);
+    output.extend_from_slice(&stderr);
     output
 }
 
-static DOTNET_KEEP_NEEDLES: AsciiCaseNeedles = AsciiCaseNeedles::new(&[
-    b": error ",
-    b": warning ",
-    b"build failed",
-    b"build succeeded",
-    b"restore failed",
-    b"restore succeeded",
-    b"test run failed",
-    b"error message:",
-    b"stack trace:",
-    b"failed!",
-    b"passed!",
-    b"failed:",
-    b"passed:",
-    b"total tests:",
-    b"failed tests:",
-    b"format complete",
-    b"formatted code file",
-    b"would be formatted",
-]);
+/// Drops the progress of `dotnet`, passed tests, the frames of its test runner and
+/// the second copy of each compiler message. What a build step printed itself stays.
+pub(in crate::filters) fn compact(stdout: &[u8], stderr: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let failed: HashSet<&[u8]> = stdout
+        .split(is_newline)
+        .filter_map(|line| line.trim_ascii().strip_prefix(b"Failed "))
+        .filter_map(|line| line.rsplitn(2, |byte| *byte == b'[').nth(1))
+        .map(<[u8]>::trim_ascii)
+        .collect();
+    let mut messages = HashSet::new();
+    let mut compact = |input: &[u8]| {
+        let mut output = Vec::with_capacity(input.len());
+        for raw in input.split(is_newline) {
+            let clean = strip_ansi(raw);
+            let line = trim_ascii_end(&clean);
+            let text = trim_ascii(line);
+            // `[xUnit.net 00:00:00.06]  Name [FAIL]` announces a failure listed below.
+            let announced = text.starts_with(b"[xUnit.net ")
+                && text
+                    .strip_suffix(b" [FAIL]")
+                    .and_then(|line| line.splitn(2, |byte| *byte == b']').nth(1))
+                    .is_some_and(|name| failed.contains(name.trim_ascii()));
+            let message = contains_ignore_ascii_case(text, b": error ")
+                || contains_ignore_ascii_case(text, b": warning ");
+            if !text.is_empty()
+                && !is_dotnet_noise(text)
+                && !announced
+                && (!message || messages.insert(text.to_vec()))
+            {
+                append_line(&mut output, line);
+            }
+        }
+        output
+    };
+    (compact(stdout), compact(stderr))
+}
 
-fn should_keep_dotnet(line: &[u8]) -> bool {
-    let trimmed = trim_ascii(line);
-    if trimmed.is_empty() {
-        return false;
-    }
-    DOTNET_KEEP_NEEDLES.contains(trimmed)
-        || find_subslice(trimmed, b" error CS").is_some()
-        || find_subslice(trimmed, b" warning CS").is_some()
-        || trimmed.ends_with(b" Error(s)")
-        || trimmed.ends_with(b" Warning(s)")
-        || trimmed.starts_with(b"Restored ")
-        || trimmed.starts_with(b"[xUnit.net ") && find_subslice(trimmed, b"[FAIL]").is_some()
-        || trimmed.starts_with(b"Failed ")
-        || find_subslice(trimmed, b"Assert.").is_some()
-        || trimmed.starts_with(b"Expected:")
-        || trimmed.starts_with(b"Actual:")
-        || trimmed.starts_with(b"at ") && find_subslice(trimmed, b".cs:line ").is_some()
+fn is_dotnet_noise(line: &[u8]) -> bool {
+    line.starts_with(b"Passed ") && line.ends_with(b"]")
+        || line.ends_with(b"projects are up-to-date for restore.")
+        || line.ends_with(b" test files matched the specified pattern.")
+        || line.ends_with(b".dll") && find_subslice(line, b" -> ").is_some()
+        || line.starts_with(b"[xUnit.net ")
+            && [
+                &b"] xUnit.net VSTest Adapter"[..],
+                b"]   Discovering:",
+                b"]   Discovered:",
+                b"]   Starting:",
+                b"]   Finished:",
+            ]
+            .iter()
+            .any(|step| find_subslice(line, step).is_some())
+        || starts_with_any(
+            line,
+            &[
+                b"Determining projects to restore".as_slice(),
+                b"MSBuild version ",
+                b"Time Elapsed ",
+                b"Formatting code files in workspace",
+                b"Test run for ",
+                b"VSTest version ",
+                b"Microsoft (R) Test Execution",
+                b"Copyright (c) Microsoft",
+                b"Starting test execution, please wait",
+                b"at System.RuntimeMethodHandle.InvokeMethod(",
+                b"at System.Reflection.MethodBaseInvoker.",
+                b"at InvokeStub_",
+            ],
+        )
 }
 
 pub(super) fn matches_command_output(command: &[u8], input: &[u8]) -> bool {
@@ -133,6 +154,5 @@ pub(super) fn matches_build_output(input: &[u8]) -> bool {
 }
 use super::exact::{strip_ansi, trim_ascii};
 use super::{
-    AsciiCaseNeedles, EvidenceClass, append_line, contains_ignore_ascii_case, find_subslice,
-    trim_ascii_end,
+    EvidenceClass, append_line, contains_ignore_ascii_case, find_subslice, trim_ascii_end,
 };

@@ -1,4 +1,4 @@
-use super::append_line;
+use super::{append_line, find_subslice};
 use crate::filters::contains_ignore_ascii_case;
 use crate::filters::is_newline;
 
@@ -17,21 +17,23 @@ pub(super) fn matches_ctest(stdout: &[u8], stderr: &[u8]) -> bool {
     })
 }
 
+/// Drops passed tests and the line that announces each test.
 pub(super) fn compact_ctest(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
-    for input in [stdout, stderr] {
-        for raw in input.split(is_newline) {
-            let line = raw.trim_ascii_end().trim_ascii_start();
-            if line.starts_with(b"100% tests passed")
-                || line.starts_with(b"Total Test time")
-                || contains_ignore_ascii_case(line, b"tests failed")
-                || contains_ignore_ascii_case(line, b"error")
-                || line.contains(&b'%')
-                    && line.contains(&b'#')
-                    && !line.windows(b"Passed".len()).any(|part| part == b"Passed")
-            {
-                append_line(&mut output, line);
-            }
+    for line in [stdout, stderr]
+        .into_iter()
+        .flat_map(|s| s.split(is_newline))
+    {
+        let text = line.trim_ascii();
+        let passed = find_subslice(text, b" Test ").is_some_and(|at| text[at..].contains(&b'#'))
+            && find_subslice(text, b".   Passed ").is_some();
+        let start = text.strip_prefix(b"Start ").is_some_and(|rest| {
+            rest.trim_ascii_start()
+                .first()
+                .is_some_and(u8::is_ascii_digit)
+        });
+        if !(text.is_empty() || passed || start || text.starts_with(b"Test project ")) {
+            append_line(&mut output, line.trim_ascii_end());
         }
     }
     output

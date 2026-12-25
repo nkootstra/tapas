@@ -172,11 +172,11 @@ fn parse_size_bytes(number: &[u8], unit: &[u8]) -> Option<usize> {
         || unit.eq_ignore_ascii_case(b"bytes")
     {
         1u64
-    } else if unit.eq_ignore_ascii_case(b"kB") || unit.eq_ignore_ascii_case(b"KB") {
+    } else if unit.eq_ignore_ascii_case(b"kB") || unit == b"KiB" {
         1024
-    } else if unit.eq_ignore_ascii_case(b"MB") {
+    } else if unit.eq_ignore_ascii_case(b"MB") || unit == b"MiB" {
         1024 * 1024
-    } else if unit.eq_ignore_ascii_case(b"GB") {
+    } else if unit.eq_ignore_ascii_case(b"GB") || unit == b"GiB" {
         1024 * 1024 * 1024
     } else {
         return None;

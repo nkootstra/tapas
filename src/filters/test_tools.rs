@@ -135,7 +135,18 @@ pub(crate) fn dispatch_streams_decision(
         {
             return Ok(StreamFilterDecision::Passthrough);
         }
-        return Ok(compact_owned_streams(stdout, stderr, dotnet::compact));
+        let (short_stdout, short_stderr) = dotnet::compact(stdout, stderr);
+        let nothing_left = short_stdout.is_empty() && short_stderr.is_empty();
+        let unchanged = short_stdout == stdout && short_stderr == stderr;
+        return Ok(if nothing_left || unchanged {
+            StreamFilterDecision::Passthrough
+        } else {
+            StreamFilterDecision::Applied(StreamFilterOutput::new(
+                short_stdout,
+                short_stderr,
+                EvidenceClass::FactComplete,
+            ))
+        });
     }
     if command == b"playwright" && arg1 == b"test" {
         if lossless
@@ -317,37 +328,31 @@ fn streams_are_utf8(stdout: &[u8], stderr: &[u8]) -> bool {
     std::str::from_utf8(stdout).is_ok() && std::str::from_utf8(stderr).is_ok()
 }
 
+/// Compacts each stream that holds a report. The other one, often warnings,
+/// stays as it is.
 fn compact_owned_streams(
     stdout: &[u8],
     stderr: &[u8],
     compact: fn(&[u8]) -> Option<Vec<u8>>,
 ) -> StreamFilterDecision {
-    let compacted_stdout = if stdout.is_empty() {
-        Some(Vec::new())
-    } else {
-        compact(stdout)
-    };
-    let compacted_stderr = if stderr.is_empty() {
-        Some(Vec::new())
-    } else {
-        compact(stderr)
-    };
-
-    match (compacted_stdout, compacted_stderr) {
-        (Some(stdout), Some(stderr)) if !stdout.is_empty() || !stderr.is_empty() => {
-            StreamFilterDecision::Applied(StreamFilterOutput::new(
-                stdout,
-                stderr,
-                EvidenceClass::FactComplete,
-            ))
-        }
-        _ => StreamFilterDecision::Passthrough,
+    let (short_stdout, short_stderr) = (compact(stdout), compact(stderr));
+    if short_stdout.is_none() && short_stderr.is_none() {
+        return StreamFilterDecision::Passthrough;
     }
+    let output = StreamFilterOutput::new(
+        short_stdout.unwrap_or_else(|| stdout.to_vec()),
+        short_stderr.unwrap_or_else(|| stderr.to_vec()),
+        EvidenceClass::FactComplete,
+    );
+    if output.stdout.is_empty() && output.stderr.is_empty() {
+        // Nothing but progress: showing it beats showing nothing.
+        return StreamFilterDecision::Passthrough;
+    }
+    StreamFilterDecision::Applied(output)
 }
 
 mod cargo;
 mod catalog_routes;
-mod dotnet;
 mod go;
 mod javascript;
 mod jest;
@@ -357,6 +362,7 @@ mod rspec;
 mod script;
 mod tsc;
 
+use super::build::dotnet;
 use cargo::{apply_cargo_test, matches_cargo_test};
 use go::{apply_go_test, matches_go_test};
 use javascript::{apply_js_test, compact_js_test, matches_js_test};
