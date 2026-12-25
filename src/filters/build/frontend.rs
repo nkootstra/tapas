@@ -62,7 +62,7 @@ pub(super) fn compact_build_output(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     if kept_lines == 0 && assets.count == 0 {
         return b"build complete\n".to_vec();
     }
-    head_tail(output, 120, 80)
+    output
 }
 
 /// Sums up the lists of chunks that Vite prints in the output of a script. Every
@@ -288,24 +288,6 @@ fn compact_spaces(input: &[u8]) -> Vec<u8> {
     output
 }
 
-fn head_tail(data: Vec<u8>, head_lines: usize, tail_lines: usize) -> Vec<u8> {
-    let newline_count = data.iter().filter(|byte| **byte == b'\n').count();
-    let line_count = newline_count + usize::from(!data.is_empty() && !data.ends_with(b"\n"));
-    if line_count <= head_lines + tail_lines {
-        return data;
-    }
-    let omitted = line_count - head_lines - tail_lines;
-    let head_end = byte_after_lines(&data, head_lines);
-    let tail_start = byte_after_lines(&data, line_count - tail_lines);
-    let mut output = Vec::with_capacity(data.len());
-    output.extend_from_slice(&data[..head_end]);
-    output.extend_from_slice(b"(tapas: omitted ");
-    output.extend_from_slice(omitted.to_string().as_bytes());
-    output.extend_from_slice(b" relevant lines; rerun with tapas --raw)\n");
-    output.extend_from_slice(&data[tail_start..]);
-    output
-}
-
 pub(super) fn matches_build_compact(stdout: &[u8], stderr: &[u8]) -> bool {
     [stdout, stderr]
         .into_iter()
@@ -389,6 +371,4 @@ pub(super) fn classify_build_line(line: &[u8]) -> BuildLine {
 }
 use super::exact::{strip_ansi, trim_ascii};
 use super::native::ninja_completed;
-use super::{
-    append_line, byte_after_lines, contains_any, find_subslice, trim_ascii_end, trim_ascii_start,
-};
+use super::{append_line, contains_any, find_subslice, trim_ascii_end, trim_ascii_start};

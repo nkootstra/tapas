@@ -732,7 +732,16 @@ fn ls_block_modes_match_the_pinned_fixture_outputs() {
         "pipeline.zig\nsetup_hooks.zig\nsetup_io.zig\nsetup_json.zig\nsetup.zig\n",
         "signals.zig\nstats.zig\ntee.zig\nutil.zig\nwrapper_git.zig\nwrapper_io.zig\n",
         "wrapper_util.zig\nwrapper.zig\n",
-        "src/filters/ (57 entries: ansi.zig, build_compact.zig, build_output.zig; 54 omitted; --raw for all)\n",
+        "src/filters/ (57 entries: ansi.zig, build_compact.zig, build_output.zig, cargo_test.zig, cat_compact.zig, ",
+        "columnar.zig, curl_compact.zig, detect.zig, docker_compact.zig, docker_logs.zig, ",
+        "dotnet_compact.zig, du_compact.zig, env_compact.zig, find_compact.zig, generic_compact.zig, ",
+        "gh_compact.zig, git_add.zig, git_blame.zig, git_branch.zig, git_checkout.zig, ",
+        "git_commit.zig, git_diff.zig, git_fetch.zig, git_log.zig, git_merge.zig, ",
+        "git_pull.zig, git_push.zig, git_rebase.zig, git_reflog.zig, git_show.zig, ",
+        "git_stash.zig, git_status.zig, go_test.zig, gradle_compact.zig, jest.zig, ",
+        "json_compact.zig, kubectl_compact.zig, lint_compact.zig, ls_compact.zig, maven_compact.zig, ",
+        "mypy_compact.zig, npm_install.zig, package_tree.zig, pip_compact.zig, plan_compact.zig, ",
+        "precommit_compact.zig, prettier_compact.zig, pytest.zig, rg.zig, ruff_compact.zig; 7 omitted; --raw for all)\n",
     );
     assert_eq!(
         listing::dispatch_streams_argv(&[b"ls", b"-R", b"src"], &recursive, b"", 0, false)
