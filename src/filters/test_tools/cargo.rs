@@ -34,6 +34,8 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
     let mut failures = 0;
     let mut reports = 0;
     let mut passed: Option<Totals> = None;
+    // The tests with a reason to be ignored, by that reason.
+    let mut ignored: Vec<(Vec<u8>, Vec<Vec<u8>>)> = Vec::new();
 
     while let Some(raw) = lines.get(index) {
         let stripped = strip_ansi(raw);
@@ -79,6 +81,7 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
                 });
                 continue;
             }
+            write_ignored(&mut ignored, &mut output);
             if let Some(totals) = passed.take() {
                 totals.write(&mut output);
             }
@@ -88,6 +91,13 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
             if line.starts_with(b"running ") && find_subslice(line, b" test").is_some() {
                 failures = 0;
                 reports = 0;
+                continue;
+            }
+            if let Some((test, reason)) = ignored_test(line) {
+                match ignored.iter_mut().find(|(known, _)| known == reason) {
+                    Some((_, tests)) => tests.push(test.to_vec()),
+                    None => ignored.push((reason.to_vec(), vec![test.to_vec()])),
+                }
                 continue;
             }
             if is_cargo_progress(line) {
@@ -100,11 +110,27 @@ pub(super) fn compact(input: &[u8]) -> Vec<u8> {
         }
         append_line(&mut output, line);
     }
+    write_ignored(&mut ignored, &mut output);
     if let Some(totals) = passed {
         totals.write(&mut output);
     }
     let output = merge_manifest_warnings(&output).unwrap_or(output);
     super::backtrace::compact(&output).unwrap_or(output)
+}
+
+/// Splits `test cart::pays ... ignored, needs a network`.
+fn ignored_test(line: &[u8]) -> Option<(&[u8], &[u8])> {
+    const RESULT: &[u8] = b" ... ignored, ";
+    let row = line.strip_prefix(b"test ")?;
+    let end = find_subslice(row, RESULT)?;
+    Some((&row[..end], &row[end + RESULT.len()..]))
+}
+
+fn write_ignored(ignored: &mut Vec<(Vec<u8>, Vec<Vec<u8>>)>, output: &mut Vec<u8>) {
+    for (reason, tests) in ignored.drain(..) {
+        let row = [b"ignored, ".as_slice(), &reason, b": ", &name_tests(tests)].concat();
+        append_line(output, &row);
+    }
 }
 
 /// A workspace prints the same warning for the manifest of every crate. Keeps
@@ -302,4 +328,4 @@ fn first_token(input: &[u8]) -> &[u8] {
     &input[..end]
 }
 
-use super::{append_line, find_subslice, strip_ansi};
+use super::{append_line, find_subslice, name_tests, strip_ansi};

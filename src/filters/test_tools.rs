@@ -429,6 +429,22 @@ pub(crate) fn dispatch_streams_decision(
     ))
 }
 
+/// The names of the first tests, and how many there are.
+fn name_tests(mut tests: Vec<Vec<u8>>) -> Vec<u8> {
+    const NAMED: usize = 3;
+    let count = tests.len();
+    tests.sort_unstable();
+    tests.dedup();
+    let mut names = tests[..tests.len().min(NAMED)].join(&b", "[..]);
+    if tests.len() > NAMED {
+        names.extend_from_slice(b", ...");
+    }
+    if count > 1 {
+        names.extend_from_slice(format!(" ({count} tests)").as_bytes());
+    }
+    names
+}
+
 fn changed_streams(
     stdout: &[u8],
     stderr: &[u8],
