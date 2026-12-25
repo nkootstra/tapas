@@ -1,7 +1,7 @@
 use crate::filters::is_newline;
 use std::borrow::Cow;
 
-use super::{RecognizedStream, split_location};
+use super::{Findings, RecognizedStream, split_location};
 use crate::filters::{append_line, find_subslice, strip_ansi_csi};
 
 pub(super) fn classify_ruff(input: &[u8]) -> Option<RecognizedStream> {
@@ -60,31 +60,19 @@ fn compact_full(lines: &[Cow<'_, [u8]>]) -> Option<Vec<u8>> {
 }
 
 fn compact_concise(lines: &[Cow<'_, [u8]>]) -> Option<RecognizedStream> {
-    let mut output = Vec::new();
-    let mut current_path = Vec::new();
-    let mut found_diagnostic = false;
+    let mut findings = Findings::default();
     let mut found_clean_summary = false;
     let mut in_diagnostic = false;
     for line in lines {
         let line = line.as_ref();
         if let Some((path, location, body)) = parse_concise_diagnostic(line) {
-            if current_path != path {
-                append_line(&mut output, path);
-                current_path.clear();
-                current_path.extend_from_slice(path);
-            }
-            output.extend_from_slice(b"  ");
-            output.extend_from_slice(location);
-            output.push(b' ');
-            append_line(&mut output, body);
-            found_diagnostic = true;
+            findings.add(path, location, body);
             in_diagnostic = true;
         } else if in_diagnostic && line.first().is_some_and(u8::is_ascii_whitespace) {
-            append_line(&mut output, line);
+            findings.note(line);
         } else if is_summary(line) || is_message(line) {
-            append_line(&mut output, line);
+            findings.line(line);
             found_clean_summary |= line.starts_with(b"All checks passed");
-            current_path.clear();
             in_diagnostic = false;
         } else if !line.is_empty() {
             // Unknown output may carry facts the agent needs; leave the
@@ -93,10 +81,10 @@ fn compact_concise(lines: &[Cow<'_, [u8]>]) -> Option<RecognizedStream> {
         }
     }
 
-    if found_diagnostic {
-        Some(RecognizedStream::Diagnostics(output))
+    if findings.found {
+        Some(RecognizedStream::Diagnostics(findings.finish()))
     } else if found_clean_summary {
-        Some(RecognizedStream::Clean(output))
+        Some(RecognizedStream::Clean(findings.finish()))
     } else {
         None
     }

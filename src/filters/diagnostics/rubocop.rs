@@ -1,34 +1,34 @@
-use super::{RecognizedStream, split_location};
+use super::{Findings, RecognizedStream, split_location};
 use crate::filters::is_newline;
-use crate::filters::{append_line, find_subslice, strip_ansi_csi};
+use crate::filters::{find_subslice, strip_ansi_csi};
 
 pub(super) fn classify_rubocop(input: &[u8]) -> Option<RecognizedStream> {
     if input.is_empty() {
         return None;
     }
 
-    let mut output = Vec::with_capacity(input.len());
-    let mut found_diagnostic = false;
+    let mut findings = Findings::default();
     let mut found_summary = false;
     let mut in_diagnostic = false;
     for raw in input.split(is_newline) {
         let clean = strip_ansi_csi(raw);
         let line = clean.trim_ascii_end();
-        if is_offense(line) {
-            append_line(&mut output, line);
-            found_diagnostic = true;
+        if let Some((path, place, body)) = offense(line) {
+            findings.add(path, place, body);
             in_diagnostic = true;
         } else if is_summary(line) {
-            append_line(&mut output, line);
+            findings.line(line);
             found_summary = true;
             in_diagnostic = false;
         } else if in_diagnostic && !line.is_empty() {
-            append_line(&mut output, line);
+            findings.source_or_note(line);
         } else if line.is_empty() {
             in_diagnostic = false;
         }
     }
 
+    let found_diagnostic = findings.found;
+    let output = findings.finish();
     if found_diagnostic && found_summary {
         Some(RecognizedStream::Diagnostics(output))
     } else if found_summary && is_clean_summary(&output) {
@@ -38,15 +38,14 @@ pub(super) fn classify_rubocop(input: &[u8]) -> Option<RecognizedStream> {
     }
 }
 
-fn is_offense(line: &[u8]) -> bool {
-    let Some((_, _, rest)) = split_location(line, true) else {
-        return false;
-    };
+fn offense(line: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
+    let (path, place, rest) = split_location(line, true)?;
     let rest = rest.trim_ascii_start();
-    rest.get(1..3) == Some(b": ")
+    let offense = rest.get(1..3) == Some(b": ")
         && rest[0].is_ascii_uppercase()
         && find_subslice(rest, b"/").is_some()
-        && find_subslice(rest, b": ").is_some()
+        && find_subslice(rest, b": ").is_some();
+    offense.then_some((path, place, rest))
 }
 
 fn is_summary(line: &[u8]) -> bool {

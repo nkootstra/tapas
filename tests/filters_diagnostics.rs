@@ -3,18 +3,29 @@ mod common;
 use common::fixture;
 
 #[test]
-fn mypy_keeps_diagnostics_summaries_and_pretty_carets() {
+fn mypy_pretty_reports_keep_messages_and_name_the_column() {
     let input = concat!(
-        "\x1b[31msrc/a.py:10:5: error: Incompatible types [assignment]\x1b[0m\n",
+        "\x1b[31msrc/a.py:10: error: Incompatible types in assignment (expression has type\x1b[0m\n",
+        "\"str\", variable has type \"int\")  [assignment]\n",
         "\x1b[36m    x: int = \"foo\"\x1b[0m\n",
         "\x1b[36m             ^~~~~\x1b[0m\n",
-        "Found 1 error in 1 file\n",
+        "src/a.py:14: error: No overload variant of \"get\" matches argument type \"str\"\n",
+        "[call-overload]\n",
+        "        d.get(\"a\")\n",
+        "        ^~~~~~~~~~\n",
+        "src/a.py:14: note: Possible overload variants:\n",
+        "src/a.py:14: note:     def get(self, int) -> str\n",
+        "Found 2 errors in 1 file\n",
     );
     let expected = concat!(
-        "src/a.py:10:5: error: Incompatible types [assignment]\n",
-        "    x: int = \"foo\"\n",
-        "             ^~~~~\n",
-        "Found 1 error in 1 file\n",
+        "src/a.py\n",
+        "  10:10 error: Incompatible types in assignment (expression has type\n",
+        "\"str\", variable has type \"int\")  [assignment]\n",
+        "  14:5 error: No overload variant of \"get\" matches argument type \"str\"\n",
+        "[call-overload]\n",
+        "    note: Possible overload variants:\n",
+        "    note:     def get(self, int) -> str\n",
+        "Found 2 errors in 1 file\n",
     );
     assert_eq!(
         diagnostics::dispatch_streams_argv(&[b"mypy", b"src"], input.as_bytes(), b"", 1, false,)
@@ -131,8 +142,6 @@ fn golangci_lint_run_compacts_human_diagnostics_per_stream() {
         output.stdout,
         concat!(
             "pkg/a.go:12:4: shadow: declaration of \"err\" shadows declaration (govet)\n",
-            "\tif err := work(); err != nil {\n",
-            "\t   ^\n",
             "2 issues:\n",
         )
         .as_bytes()
@@ -156,7 +165,7 @@ fn golangci_lint_run_supports_clean_and_rejects_unknown_failure_output() {
 }
 
 #[test]
-fn rubocop_preserves_offense_source_caret_and_summary() {
+fn rubocop_keeps_offenses_and_summary() {
     let input = concat!(
         "Inspecting 1 file\n",
         "C\n",
@@ -175,8 +184,6 @@ fn rubocop_preserves_offense_source_caret_and_summary() {
         output.stderr,
         concat!(
             "app/models/user.rb:3:7: C: [Correctable] Style/StringLiterals: Prefer single-quoted strings.\n",
-            "puts \"hello\"\n",
-            "     ^^^^^^^\n",
             "1 file inspected, 1 offense detected, 1 offense autocorrectable\n",
         )
         .as_bytes()
@@ -230,8 +237,6 @@ fn dedicated_diagnostics_preserve_windows_drive_locations() {
 
     let rubocop = concat!(
         "C:\\repo\\user.rb:3:7: C: Style/StringLiterals: Prefer single quotes.\n",
-        "puts \"hello\"\n",
-        "     ^^^^^^^\n",
         "1 file inspected, 1 offense detected\n",
     );
     let rubocop_output =
@@ -246,16 +251,18 @@ fn ruff_groups_diagnostics_by_path_without_losing_locations() {
     let input = concat!(
         "src/app.py:1:8: F401 `os` imported but unused\n",
         "src/app.py:9:1: E501 line too long\n",
+        "src/app.py:12:5: F841 local variable assigned but never used\n",
+        "src/app.py:20:1: E501 line too long\n",
         "src/util.py:3:5: F841 local variable assigned but never used\n",
-        "Found 3 errors.\n",
+        "Found 5 errors.\n",
     );
     let expected = concat!(
         "src/app.py\n",
         "  1:8 F401 `os` imported but unused\n",
-        "  9:1 E501 line too long\n",
-        "src/util.py\n",
-        "  3:5 F841 local variable assigned but never used\n",
-        "Found 3 errors.\n",
+        "  9:1, 20:1 E501 line too long\n",
+        "  12:5 F841 local variable assigned but never used\n",
+        "src/util.py:3:5: F841 local variable assigned but never used\n",
+        "Found 5 errors.\n",
     );
     assert_eq!(
         diagnostics::dispatch_streams_argv(
@@ -636,8 +643,7 @@ fn ruff_keeps_its_warnings_and_fix_hint_with_merged_streams() {
         stdout,
         concat!(
             "warning: `incorrect-blank-line-before-class` (D203) and `no-blank-line-before-class` (D211) are incompatible. Ignoring `incorrect-blank-line-before-class`.\n",
-            "src/app.py\n",
-            "  1:8 F401 [*] `os` imported but unused\n",
+            "src/app.py:1:8: F401 [*] `os` imported but unused\n",
             "Found 1 error.\n",
             "[*] 1 fixable with the `--fix` option.\n",
         )
@@ -669,7 +675,7 @@ fn ruff_and_golangci_lint_pass_unknown_lines_through_unchanged() {
 }
 
 #[test]
-fn golangci_lint_keeps_warnings_unindented_context_and_linter_counts() {
+fn golangci_lint_keeps_warnings_and_linter_counts() {
     let (stdout, _) = lint_stdout(
         &[b"golangci-lint", b"run"],
         concat!(
@@ -690,8 +696,6 @@ fn golangci_lint_keeps_warnings_unindented_context_and_linter_counts() {
             "level=warning msg=\"[runner] Can't run linter unused: buildir: failed to load package\"\n",
             "WARN [config_reader] The configuration option `run.skip-dirs` is deprecated\n",
             "main.go:3:6: func `unusedHelper` is unused (unused)\n",
-            "func unusedHelper() {}\n",
-            "     ^\n",
             "1 issues:\n",
             "* unused: 1\n",
         )
