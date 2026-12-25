@@ -561,7 +561,7 @@ fn transparent_runner_classification_supports_four_layers_and_fails_closed_after
 }
 
 #[test]
-fn bundle_exec_and_php_run_the_tool_they_name() {
+fn commands_that_start_a_tool_run_the_tool_they_name() {
     for (line, logical) in [
         ("bundle exec rspec -fd", 2),
         ("bundle exec --keep-file-descriptors rubocop", 3),
@@ -569,7 +569,14 @@ fn bundle_exec_and_php_run_the_tool_they_name() {
         ("php vendor/bin/pest --parallel", 1),
         ("php artisan test --filter Foo", 1),
         ("php -d memory_limit=-1 vendor/bin/phpunit", 3),
+        ("coverage run --source=app -m pytest -q", 4),
+        ("nyc --reporter text mocha", 3),
+        ("c8 vitest run", 1),
+        ("pdm run pytest", 2),
+        ("hatch run ruff check", 2),
         // Other subcommands and scripts are not runners.
+        ("pdm install", 0),
+        ("coverage report", 0),
         ("bundle install", 0),
         ("php -l phpunit", 0),
         ("php artisan migrate", 0),
