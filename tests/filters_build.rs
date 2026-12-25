@@ -38,8 +38,6 @@ fn make_ninja_go_and_zig_builds_match_the_pinned_wrapper_oracles() {
             0,
             concat!(
                 "src/baz.c:18:12: warning: unused variable 'tmp' [-Wunused-variable]\n",
-                "   18 |     int tmp = 0;\n",
-                "      |         ^~~\n",
                 "Compiled 5 (make)\n",
             )
             .as_bytes(),
@@ -50,8 +48,6 @@ fn make_ninja_go_and_zig_builds_match_the_pinned_wrapper_oracles() {
             0,
             concat!(
                 "main.c:1:22: warning: unused variable 'unused' [-Wunused-variable]\n",
-                "    1 | int main(void) { int unused = 1; return 0; }\n",
-                "      |                      ^~~~~~\n",
                 "1 warning generated.\n",
                 "built 2 (ninja)\n",
             )
@@ -1205,11 +1201,7 @@ fn large_build_fixtures_match_the_pinned_wrapper_oracles() {
 
     let make_expected = concat!(
         "src/mod_150.c:32:12: warning: unused variable 'tmp' [-Wunused-variable]\n",
-        "   32 |     int tmp = 0;\n",
-        "      |         ^~~\n",
         "src/mod_350.c:18:9: warning: implicit declaration of function 'do_thing' [-Wimplicit-function-declaration]\n",
-        "   18 |     do_thing();\n",
-        "      |     ^~~~~~~~\n",
         "Compiled 501 (make)\n",
     );
     assert_eq!(
@@ -1251,4 +1243,44 @@ fn cargo_tree_keeps_section_headers_with_the_entries_they_describe() {
             .unwrap();
 
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+}
+
+#[test]
+fn compiler_errors_in_a_build_lose_their_source_and_keep_their_notes() {
+    let build = concat!(
+        "[1/3] Building C object ok.c.o\n",
+        "[2/3] Building C object a.c.o\n",
+        "FAILED: a.c.o\n",
+        "/usr/bin/cc -Wall -o a.c.o -c ../a.c\n",
+        "../a.c: In function 'main':\n",
+        "../a.c:8:11: error: too few arguments to function 'add'\n",
+        "    8 |   int r = add(1);\n",
+        "      |           ^~~\n",
+        "../a.h:3:5: note: declared here\n",
+        "    3 | int add(int a, int b);\n",
+        "      |     ^~~\n",
+        "ninja: build stopped: subcommand failed.\n",
+    );
+    let output =
+        build::dispatch_streams_argv(&[b"ninja"], build.as_bytes(), b"", 1, false).unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        concat!(
+            "FAILED: a.c.o\n",
+            "/usr/bin/cc -Wall -o a.c.o -c ../a.c\n",
+            "../a.c: In function 'main':\n",
+            "../a.c:8:11: error: too few arguments to function 'add'\n",
+            "    ../a.h:3:5 note: declared here\n",
+            "ninja: build stopped: subcommand failed.\n",
+        )
+    );
+
+    // Lines of other tools in the same recipe stay exactly as they are.
+    let report = "a.c:8:11: warning: unused variable 'r' [-Wunused-variable]\n    8 |   int r;\n      |       ^\n\n  | a | b |  \n";
+    let output =
+        build::dispatch_streams_argv(&[b"make"], b"", report.as_bytes(), 0, false).unwrap();
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "a.c:8:11: warning: unused variable 'r' [-Wunused-variable]\n\n  | a | b |  \n"
+    );
 }

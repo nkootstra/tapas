@@ -228,11 +228,13 @@ pub(super) fn classify_ty(input: &[u8]) -> Option<RecognizedStream> {
         .then(|| RecognizedStream::Diagnostics(findings.finish()))
 }
 
-/// Clang and gcc: `path:line:column: error: text` with the source below it.
+/// Clang and gcc print `path:line:column: error: text` with the source below
+/// it. Every other line stays as it is, since `make` prints them too.
 pub(super) fn classify_compiler(input: &[u8]) -> Option<RecognizedStream> {
     let mut findings = Findings::default();
-    let mut in_finding = false;
-    for raw in input.split(is_newline) {
+    // The file of the error or warning that notes and labels belong to.
+    let mut current = None;
+    for raw in input.strip_suffix(b"\n").unwrap_or(input).split(is_newline) {
         let clean = strip_ansi_csi(raw);
         let line = clean.trim_ascii_end();
         if let Some((path, place, text)) = split_location(line, true)
@@ -246,15 +248,26 @@ pub(super) fn classify_compiler(input: &[u8]) -> Option<RecognizedStream> {
                 ],
             )
         {
-            findings.add(path, place, &text[1..]);
-            in_finding = true;
-        } else if in_finding && let Some(label) = frame_label(line) {
+            match &current {
+                Some(current) if text.starts_with(b" note: ") => {
+                    let path = if current == path { &b""[..] } else { path };
+                    let separator = if path.is_empty() { &b""[..] } else { b":" };
+                    findings.note(&[b"    ", path, separator, place, text].concat());
+                }
+                _ => {
+                    findings.add(path, place, &text[1..]);
+                    current = Some(path.to_vec());
+                }
+            }
+        } else if current.is_some()
+            && let Some(label) = frame_label(line)
+        {
             if !label.is_empty() {
                 findings.note(&[b"    | ", label].concat());
             }
-        } else if !line.is_empty() {
-            findings.line(line);
-            in_finding = false;
+        } else {
+            findings.line(&clean);
+            current = None;
         }
     }
     findings

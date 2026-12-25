@@ -79,6 +79,15 @@ pub(super) fn split_location(line: &[u8], require_column: bool) -> Option<(&[u8]
     None
 }
 
+/// Shortens the errors and warnings of a C or C++ compiler in the output of a
+/// build tool. Returns `None` when there are none.
+pub(crate) fn compact_compiler_reports(input: &[u8]) -> Option<Vec<u8>> {
+    match classify_compiler(input)? {
+        RecognizedStream::Diagnostics(output) => Some(output),
+        _ => None,
+    }
+}
+
 pub(crate) fn handles_argv(argv: &[&[u8]]) -> bool {
     crate::catalog::family_handles!(argv, crate::catalog::DIAGNOSTICS_FILTER_COMMANDS)
 }
