@@ -2,6 +2,66 @@
 
 All notable changes to Tapas are recorded here.
 
+## [1.2.0](https://github.com/nkootstra/tapas/compare/v1.1.0...v1.2.0) - 2026-12-26
+
+### Minor changes
+
+- support prek ([#543](https://github.com/nkootstra/tapas/pull/543))
+- count repeated Postgres messages and server lines in job logs ([#532](https://github.com/nkootstra/tapas/pull/532))
+- show what image builds print with plain progress ([#517](https://github.com/nkootstra/tapas/pull/517))
+- shorten more reports after tail, such as job logs and Maven builds ([#510](https://github.com/nkootstra/tapas/pull/510))
+- leave standard library frames out of Rust backtraces ([#508](https://github.com/nkootstra/tapas/pull/508))
+- show what several failed jobs print once ([#507](https://github.com/nkootstra/tapas/pull/507))
+- show repeated Maven and NuGet warnings once ([#506](https://github.com/nkootstra/tapas/pull/506))
+- group flake8 findings in scripts ([#505](https://github.com/nkootstra/tapas/pull/505))
+- sum up Vite chunks in scripts of any name ([#504](https://github.com/nkootstra/tapas/pull/504))
+- shorten PHPStan reports ([#503](https://github.com/nkootstra/tapas/pull/503))
+- shorten svelte-check and astro check ([#502](https://github.com/nkootstra/tapas/pull/502))
+- shorten tools started in containers and by more launchers ([#501](https://github.com/nkootstra/tapas/pull/501))
+- support poetry and pdm installs ([#500](https://github.com/nkootstra/tapas/pull/500))
+- support Nx, Lerna and vue-tsc ([#497](https://github.com/nkootstra/tapas/pull/497))
+- see through coverage, c8, nyc, pdm run and hatch run ([#495](https://github.com/nkootstra/tapas/pull/495))
+- support Pest and artisan test ([#494](https://github.com/nkootstra/tapas/pull/494))
+- support deno test, bundle install and sphinx-build ([#493](https://github.com/nkootstra/tapas/pull/493))
+- show only failures and printed text of deno test in scripts ([#492](https://github.com/nkootstra/tapas/pull/492))
+- leave installed packages and image layers out of script output ([#490](https://github.com/nkootstra/tapas/pull/490))
+
+### Patch changes
+
+- name the hooks that pre-commit skipped ([#542](https://github.com/nkootstra/tapas/pull/542))
+- shorten what RSpec repeats in a report with failures ([#540](https://github.com/nkootstra/tapas/pull/540))
+- keep the source that flake8 --show-source and pytest --tb=long ask for ([#539](https://github.com/nkootstra/tapas/pull/539))
+- shorten playbook runs that print a warning ([#538](https://github.com/nkootstra/tapas/pull/538))
+- show the command of a failed ninja step and the output of ninja -t ([#537](https://github.com/nkootstra/tapas/pull/537))
+- count the new cops that RuboCop lists on every run ([#536](https://github.com/nkootstra/tapas/pull/536))
+- leave progress bars out of Playwright browser downloads ([#535](https://github.com/nkootstra/tapas/pull/535))
+- leave passed tests out of failed ctest runs ([#534](https://github.com/nkootstra/tapas/pull/534))
+- show what explains a job that fails with a bare exit 1 ([#533](https://github.com/nkootstra/tapas/pull/533))
+- say when text printed by passed Go tests was left out ([#531](https://github.com/nkootstra/tapas/pull/531))
+- show the skipped test files when a filter matches no Jest or Vitest test ([#530](https://github.com/nkootstra/tapas/pull/530))
+- name every package in short Poetry and script installs ([#529](https://github.com/nkootstra/tapas/pull/529))
+- show the commands that dry runs and verbose builds print ([#528](https://github.com/nkootstra/tapas/pull/528))
+- keep every error of long web builds and more names in ls ([#527](https://github.com/nkootstra/tapas/pull/527))
+- show full commit messages in short git logs ([#526](https://github.com/nkootstra/tapas/pull/526))
+- show all names in tree and keep values and details in listings ([#525](https://github.com/nkootstra/tapas/pull/525))
+- keep the hints of Biome and the lines they point to ([#524](https://github.com/nkootstra/tapas/pull/524))
+- keep text printed by examples in RSpec documentation output ([#523](https://github.com/nkootstra/tapas/pull/523))
+- keep Node.js warnings, task totals and failed commands of builds ([#522](https://github.com/nkootstra/tapas/pull/522))
+- show skipped tests and package paths of Maven builds ([#521](https://github.com/nkootstra/tapas/pull/521))
+- keep deprecation messages and all package names of installs ([#520](https://github.com/nkootstra/tapas/pull/520))
+- show authors and dates in git log ([#519](https://github.com/nkootstra/tapas/pull/519))
+- keep sent headers, address and certificate dates of curl -v ([#518](https://github.com/nkootstra/tapas/pull/518))
+- keep lines of Prettier that are not a known status ([#516](https://github.com/nkootstra/tapas/pull/516))
+- show why cargo tests were ignored ([#515](https://github.com/nkootstra/tapas/pull/515))
+- show what linters and tests printed in a passed JavaScript test run ([#514](https://github.com/nkootstra/tapas/pull/514))
+- show what tests printed in a passed pytest run ([#513](https://github.com/nkootstra/tapas/pull/513))
+- show the tests that did not run in a passed Go test run ([#512](https://github.com/nkootstra/tapas/pull/512))
+- keep what successful Gradle and Maven tasks print ([#511](https://github.com/nkootstra/tapas/pull/511))
+- keep the reason of every failed Gradle or Maven build ([#509](https://github.com/nkootstra/tapas/pull/509))
+- leave the function table for debuggers out of the macOS binary ([#499](https://github.com/nkootstra/tapas/pull/499))
+- shorten coloured Vitest, Playwright, RSpec and stylelint reports ([#498](https://github.com/nkootstra/tapas/pull/498))
+- drop passing mocha and Node tests from coloured output ([#496](https://github.com/nkootstra/tapas/pull/496))
+
 ## [1.1.0](https://github.com/nkootstra/tapas/compare/v1.0.0...v1.1.0) - 2026-12-25
 
 ### Minor changes
